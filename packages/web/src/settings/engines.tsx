@@ -1,6 +1,6 @@
-// Adapted from Rakazo (https://github.com/elie222/rakazo), commit a167bc0, Apache-2.0. Changed for RightThere; see NOTICE.
+// Adapted from Rakazo (https://github.com/elie222/rakazo), commit a167bc0, and OpenMausBot (https://github.com/milind-soni/openmausbot), commit 5998f3b, both Apache-2.0. Changed for RightThere; see NOTICE.
 import { useQueryClient } from "@tanstack/react-query";
-import { KeyRound, Server, SquareTerminal } from "lucide-react";
+import { Check, KeyRound, Server, SquareTerminal } from "lucide-react";
 import { useId, useState } from "react";
 import { api, type EngineInfo, errorText, useEngines, useSave } from "../lib/api.ts";
 import { PROVIDERS, providerName } from "../lib/providers.ts";
@@ -61,7 +61,7 @@ export function EngineRows({ short = false }: { short?: boolean }) {
         title={short ? undefined : "Your plans"}
         action={
           <Button
-            variant="outline"
+            variant="secondary"
             size="sm"
             disabled={engines.isFetching}
             onClick={() => void refresh()}
@@ -99,13 +99,13 @@ export function EngineRows({ short = false }: { short?: boolean }) {
               description={describe(info)}
               control={
                 info.state === "signed_out" ? (
-                  <Button variant="outline" size="sm" onClick={() => setConnecting(info.engine)}>
+                  <Button variant="secondary" size="sm" onClick={() => setConnecting(info.engine)}>
                     Connect
                   </Button>
                 ) : (
                   <span className="flex items-center gap-3">
                     <State ready={info.state === "ready"} />
-                    <Button variant="outline" size="sm" onClick={() => setRemoving(info.engine)}>
+                    <Button variant="secondary" size="sm" onClick={() => setRemoving(info.engine)}>
                       Remove
                     </Button>
                   </span>
@@ -116,7 +116,7 @@ export function EngineRows({ short = false }: { short?: boolean }) {
         </SettingsGroup>
       ) : null}
       {keyed.length && all ? (
-        <p className="mt-2 px-1 text-body-sm text-muted-foreground">
+        <p className="mt-2 px-4 text-label text-ink-secondary">
           Optional. Providers bill a key by use, apart from any plan.
         </p>
       ) : null}
@@ -146,10 +146,14 @@ export function EngineRows({ short = false }: { short?: boolean }) {
 }
 
 function State({ ready }: { ready: boolean }) {
-  return (
-    <span className="flex items-center gap-2 text-body-sm text-muted-foreground">
-      <span className={`size-2 rounded-full ${ready ? "bg-success" : "bg-warning"}`} />
-      {ready ? "Ready" : "Needs you"}
+  return ready ? (
+    <span className="inline-flex h-[22px] items-center gap-1 rounded-full bg-success/12 px-2 text-label font-medium text-success">
+      <Check aria-hidden="true" className="size-3" />
+      Ready
+    </span>
+  ) : (
+    <span className="inline-flex h-[22px] items-center rounded-full bg-warning/12 px-2 text-label font-medium text-warning">
+      Needs you
     </span>
   );
 }
@@ -216,7 +220,7 @@ function ConnectDialog({
             />
           </Field>
           {connect.isError ? (
-            <p role="alert" className="text-body-sm text-destructive">
+            <p role="alert" className="text-body-sm text-danger">
               {errorText(connect.error, "Could not save it.")}
             </p>
           ) : null}

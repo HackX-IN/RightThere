@@ -1,4 +1,4 @@
-// Adapted from Rakazo (https://github.com/elie222/rakazo), commit a167bc0, Apache-2.0. Changed for RightThere; see NOTICE.
+// Adapted from Rakazo (https://github.com/elie222/rakazo), commit a167bc0, and OpenMausBot (https://github.com/milind-soni/openmausbot), commit 5998f3b, both Apache-2.0. Changed for RightThere; see NOTICE.
 
 import type * as React from "react";
 import { cn } from "../lib/utils.ts";
@@ -9,7 +9,7 @@ function Textarea({ className, ...props }: React.ComponentProps<"textarea">) {
       data-slot="textarea"
       className={cn(
         // off-scale: 16px below md stops iOS Safari zooming into a focused field.
-        "flex field-sizing-content min-h-16 w-full rounded-lg border border-input bg-transparent dark:bg-input/30 px-3 py-2 text-[16px]/6 text-foreground transition-colors outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:bg-input/50 disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 md:text-body dark:disabled:bg-input/80 dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40",
+        "flex field-sizing-content min-h-16 w-full rounded-lg border border-(--button-line) bg-ink/[0.04] px-3 py-2 text-[16px]/6 text-foreground transition-colors outline-none placeholder:text-muted-foreground focus-visible:border-focus disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-destructive md:text-body",
         className,
       )}
       {...props}

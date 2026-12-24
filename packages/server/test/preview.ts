@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { serve } from "@hono/node-server";
 import { createApp } from "../src/app.ts";
 import { createEngines } from "../src/providers.ts";
-import { artifacts, messages } from "../src/schema.ts";
+import { approvals, artifacts, auditLog, messages, toolSources, tools } from "../src/schema.ts";
 import { start } from "./helpers.ts";
 
 const port = Number(process.argv[2] ?? 8799);
@@ -131,6 +131,72 @@ if (!process.argv.includes("--empty")) {
     [null, "Good. Show me what I spent this year too."],
     [mira, "I made a chart, a table of the trains and a packing list."],
   ]);
+  const mail = db
+    .insert(toolSources)
+    .values({ name: "gmail", kind: "mcp", target: "https://gmailmcp.googleapis.com/mcp/v1" })
+    .returning()
+    .get();
+  for (const [name, description, changes, rule] of [
+    ["search_messages", "Find emails by words, sender or date.", false, "allow"],
+    ["read_message", "Read one email in full.", false, "ask"],
+    ["send_email", "Send an email from your account.", true, "ask"],
+  ] as const) {
+    db.insert(tools)
+      .values({
+        sourceId: mail.id,
+        name,
+        description,
+        changes,
+        rule,
+        inputSchema: { type: "object" },
+        fingerprint: name,
+      })
+      .run();
+  }
+  await api.tools.setBot({ id: mail.id, botId: mira, on: true });
+  await say(direct.id, [
+    [null, "Send Ana my arrival time."],
+    [mira, "The email to Ana is ready. It goes out when you allow it."],
+  ]);
+  const last = db.select().from(messages).all().at(-1);
+  const ask = {
+    threadId: direct.id,
+    messageId: last?.id ?? 0,
+    botId: mira,
+    sourceId: mail.id,
+    source: "gmail",
+    expiresAt: Date.now() + 1_800_000,
+  };
+  db.insert(approvals)
+    .values([
+      {
+        ...ask,
+        tool: "search_messages",
+        fingerprint: "search_messages",
+        status: "done",
+        input: { query: "from:ana lisbon" },
+      },
+      {
+        ...ask,
+        tool: "send_email",
+        fingerprint: "send_email",
+        input: {
+          to: "ana@example.com",
+          subject: "Friday",
+          body: "Hi Ana,\n\nI arrive at 11:58 with the IC 512. See you at the station!",
+        },
+      },
+    ])
+    .run();
+  const log = { bot: "Mira", source: "gmail", by: "rule" };
+  db.insert(auditLog)
+    .values([
+      { ...log, tool: "search_messages", decision: "allowed", result: "done" },
+      { ...log, tool: "send_email", decision: "declined", result: "none" },
+      { ...log, tool: "send_email", decision: "approved", result: "unknown" },
+      { ...log, tool: "send_email", decision: "asked", result: "none" },
+    ])
+    .run();
   await api.memories.add({ botId: mira, text: "Prefers to arrive before noon." });
   await api.memories.add({ botId: mira, text: "Travels with hand luggage only." });
   await api.skills.save({

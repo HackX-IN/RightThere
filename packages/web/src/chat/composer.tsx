@@ -1,7 +1,7 @@
-// Adapted from Rakazo (https://github.com/elie222/rakazo), commit a167bc0, Apache-2.0. Changed for RightThere; see NOTICE.
+// Adapted from Rakazo (https://github.com/elie222/rakazo), commit a167bc0, and OpenMausBot (https://github.com/milind-soni/openmausbot), commit 5998f3b, both Apache-2.0. Changed for RightThere; see NOTICE.
 import { ArrowUp, AtSign, FileText, Plus, ScrollText, Square } from "lucide-react";
-import { type CSSProperties, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import { BotAvatar, chatColors, readLook } from "../bots/avatar.tsx";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { BotAvatar, readLook } from "../bots/avatar.tsx";
 import { api, type Bot, errorText, type Thread, useSave } from "../lib/api.ts";
 import { Button } from "../ui/button.tsx";
 import {
@@ -10,15 +10,12 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "../ui/dropdown-menu.tsx";
+import { ApprovalBar, useWaiting } from "./actions.tsx";
 import { fileBlock } from "./file-blocks.ts";
 import { insertMention, mentionQuery } from "./mentions.ts";
 
 const TEXT = "thin-scroll whitespace-pre-wrap break-words px-0.5 py-0.5 text-body-lg";
 const MAX_CHARS = 32_000;
-const NEUTRAL = {
-  "--chat-user": "var(--primary)",
-  "--chat-user-foreground": "var(--primary-foreground)",
-} as CSSProperties;
 const draftKey = (threadId: string) => `draft:${threadId}`;
 
 export function Composer({
@@ -61,8 +58,8 @@ export function Composer({
   });
   const stop = useSave(() => api.messages.stop({ threadId: thread.id }));
   const running = thread.last?.status === "queued" || thread.last?.status === "running";
-  const [bot] = members;
-  const tint = thread.kind === "direct" && bot ? chatColors(readLook(bot.avatar, bot.id)) : NEUTRAL;
+  const direct = thread.kind === "direct";
+  const waiting = useWaiting(thread.id);
   const canSend = draft.trim() !== "" && !send.isPending && connected;
 
   const submit = () => {
@@ -138,18 +135,16 @@ export function Composer({
   return (
     <fieldset
       aria-label="Message composer"
-      className="relative z-30 m-0 min-w-0 border-0 px-3 pt-0 pb-4 md:px-[max(1.5rem,calc((100%_-_60rem)/2))] md:pb-6"
+      className="relative z-30 mx-auto w-full max-w-[45rem] min-w-0 border-0 px-4 pt-0 pb-3.5 max-[52rem]:max-w-none"
     >
+      <ApprovalBar key={waiting[0]?.id} waiting={waiting} />
       {fileProblem ? (
-        <p role="alert" className="mb-2 px-1 text-body-sm text-muted-foreground">
+        <p role="alert" className="mb-2 px-1 text-body-sm text-ink-secondary">
           {fileProblem}
         </p>
       ) : null}
       {send.isError ? (
-        <div
-          role="alert"
-          className="mb-3 rounded-[14px] border border-destructive/40 bg-destructive/10 px-4 py-2 text-body-sm text-foreground"
-        >
+        <div role="alert" className="elevated mb-2 rounded-xl px-4 py-2.5 text-body-sm text-ink">
           {errorText(send.error, "Your message was not sent. It is still in the box below.")}
         </div>
       ) : null}
@@ -158,7 +153,7 @@ export function Composer({
           id={listId}
           role="listbox"
           aria-label="Mentions"
-          className="mb-2 max-h-80 animate-in overflow-y-auto rounded-[14px] border border-border bg-popover p-1.5 shadow-sm duration-150 fade-in-0 slide-in-from-bottom-1 motion-reduce:animate-none"
+          className="mb-2 max-h-80 overflow-y-auto rounded-xl border border-hairline/50 bg-menu p-1.5 shadow-popover"
         >
           {options.map((bot, index) => (
             <button
@@ -171,7 +166,7 @@ export function Composer({
               onMouseDown={(event) => event.preventDefault()}
               onMouseMove={() => setActive(index)}
               onClick={() => pick(bot)}
-              className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-start text-body ${index === current ? "bg-accent" : ""}`}
+              className={`flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-start text-body ${index === current ? "bg-menu-hover" : ""}`}
             >
               <BotAvatar look={readLook(bot.avatar, bot.id)} size={22} />
               <span className="truncate font-medium">{bot.name}</span>
@@ -181,20 +176,20 @@ export function Composer({
       ) : null}
       <div
         data-expanded={expanded}
-        className={`grid content-end items-center rounded-[26px] border border-border bg-background ps-2.5 pe-2.5 transition-[border-color,box-shadow] focus-within:border-input focus-within:shadow-[0_0_0_4px_color-mix(in_srgb,var(--foreground)_4%,transparent)] data-[expanded=true]:rounded-[18px] dark:bg-card ${expanded ? "grid-cols-[max-content_1fr] gap-2 pt-3 pb-[9px]" : "grid-cols-[max-content_minmax(0,1fr)_max-content] gap-x-3 py-[9px]"}`}
+        className={`elevated grid content-end items-center p-2 shadow-composer ring-[0.5px] ring-ink/10 transition-[border-radius,box-shadow] duration-[300ms,150ms] focus-within:ring-ink/[0.22] hover:ring-ink/[0.22] ${expanded ? "grid-cols-[max-content_1fr] gap-2 rounded-[18px]" : "grid-cols-[max-content_minmax(0,1fr)_max-content] gap-x-2 rounded-[22px]"}`}
       >
         <DropdownMenu>
           <DropdownMenuTrigger
             render={
               <Button
-                variant="outline"
-                size="icon"
+                variant="round"
+                size="icon-sm"
                 aria-label="Add to message"
-                className={`rounded-full text-foreground/80 ${expanded ? "row-start-2" : ""}`}
+                className={expanded ? "row-start-2" : ""}
               />
             }
           >
-            <Plus size={16} strokeWidth={1.75} />
+            <Plus />
           </DropdownMenuTrigger>
           <DropdownMenuContent side="top" align="start" className="w-[220px]">
             <DropdownMenuItem onClick={() => picker.current?.click()}>
@@ -234,7 +229,7 @@ export function Composer({
           dir="auto"
           name="chat-message"
           autoComplete="off"
-          placeholder={`Message ${name}`}
+          placeholder={waiting.length ? "Answer the approval above to continue" : `Message ${name}`}
           aria-label={`Message ${name}`}
           role="combobox"
           aria-autocomplete="list"
@@ -272,31 +267,30 @@ export function Composer({
             }
             if (event.key === "Escape" && running) stop.mutate(undefined);
           }}
-          className={`${TEXT} ${expanded ? "col-span-2 row-start-1 px-1.5" : ""} block max-h-50 min-h-[24px] w-full resize-none overflow-y-auto bg-transparent caret-foreground outline-none placeholder:text-muted-foreground selection:bg-ring/30`}
+          className={`${TEXT} ${expanded ? "col-span-2 row-start-1 px-1.5" : ""} block max-h-50 min-h-[24px] w-full resize-none overflow-y-auto bg-transparent outline-none placeholder:text-ink-tertiary`}
         />
         <div className={`flex items-center gap-2 justify-self-end ${second}`}>
-          <Button
-            size="icon"
-            aria-label="Send"
-            disabled={!canSend}
-            onClick={submit}
-            style={tint}
-            className="shrink-0 rounded-full bg-chat-user text-chat-user-foreground transition-transform hover:bg-chat-user/90 active:scale-95 disabled:bg-primary-disabled disabled:text-foreground/30 disabled:opacity-100"
-          >
-            <ArrowUp size={16} strokeWidth={2.2} />
-          </Button>
-          {running ? (
+          {running && draft.trim() === "" ? (
             <Button
-              variant="outline"
-              size="icon"
+              variant={direct ? "bot" : "default"}
+              size="icon-sm"
               aria-label="Stop"
               disabled={stop.isPending}
               onClick={() => stop.mutate(undefined)}
-              className="rounded-full border border-border bg-muted text-foreground/80 shadow-sm transition-colors hover:bg-accent hover:text-foreground"
             >
-              <Square size={11} strokeWidth={0} fill="currentColor" />
+              <Square size={10} strokeWidth={0} fill="currentColor" />
             </Button>
-          ) : null}
+          ) : (
+            <Button
+              variant={direct ? "bot" : "default"}
+              size="icon-sm"
+              aria-label="Send"
+              disabled={!canSend}
+              onClick={submit}
+            >
+              <ArrowUp strokeWidth={2.2} />
+            </Button>
+          )}
         </div>
       </div>
     </fieldset>

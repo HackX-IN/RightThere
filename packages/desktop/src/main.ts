@@ -12,6 +12,7 @@ import {
   session,
   shell,
 } from "electron";
+import { z } from "zod";
 import {
   accessKey,
   type Current,
@@ -22,8 +23,7 @@ import {
 } from "./connection.ts";
 import { LocalServer, ServerError } from "./local-server.ts";
 
-/** The same height as the strip in the page's styles. */
-const TITLE_BAR = 32;
+const windowAction = z.enum(["close", "minimize", "maximize"]);
 const CHECK_TIMEOUT_MS = 10_000;
 
 let window: BrowserWindow | undefined;
@@ -101,6 +101,16 @@ async function start(): Promise<void> {
     return null;
   });
 
+  // Windows has no round buttons of its own, so the page draws them and asks for the action here.
+  handle("window", (_from, input) => {
+    const action = windowAction.parse(input);
+    if (action === "close") window?.close();
+    else if (action === "minimize") window?.minimize();
+    else if (window?.isMaximized()) window.unmaximize();
+    else window?.maximize();
+    return null;
+  });
+
   const remote = await loadRemote();
   if (remote) await open(remote);
   else await openLocal();
@@ -160,10 +170,10 @@ function createWindow(): BrowserWindow {
     minWidth: 380,
     minHeight: 480,
     show: false,
-    backgroundColor: "#0a0a0a",
+    backgroundColor: "#171717",
     title: "RightThere",
     titleBarStyle: process.platform === "darwin" ? "hiddenInset" : "hidden",
-    titleBarOverlay: { color: "#00000000", symbolColor: "#8c8c8c", height: TITLE_BAR },
+    trafficLightPosition: { x: 16, y: 24 },
     webPreferences: {
       preload: join(import.meta.dirname, "preload.cjs"),
       contextIsolation: true,

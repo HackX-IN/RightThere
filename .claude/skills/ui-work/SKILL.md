@@ -19,8 +19,8 @@ Load only the skills for the step you are on, at most three at once.
 RightThere rules win over any skill:
 
 - Layout: bots on the left, chat in the middle, details or artifacts on the right.
-- Follow Rakazo's screen for the same job: layout, components, sizes, spacing, states and motion. Read
-  its source first with `reference-study`. Use OpenMausBot's where Rakazo has none. Do not propose an
+- Copy OpenMausBot's screen for the same job: layout, components, sizes, spacing, states and motion. Read
+  its source first with `reference-study`. Build new screens from the same parts. Never read its `enterprise/` folder. Do not propose an
   original design. This wins over the design skills, which are for polish and gaps only.
 - Ours: name, logo, bot avatars, accent colour and wording. Leave out screens our scope excludes.
 - Approvals show the exact action, who asked and what will change. Deny is as easy as allow.

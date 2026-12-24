@@ -1,4 +1,4 @@
-// Adapted from Rakazo (https://github.com/elie222/rakazo), commit a167bc0, Apache-2.0. Changed for RightThere; see NOTICE.
+// Adapted from Rakazo (https://github.com/elie222/rakazo), commit a167bc0, and OpenMausBot (https://github.com/milind-soni/openmausbot), commit 5998f3b, both Apache-2.0. Changed for RightThere; see NOTICE.
 import type { VariantProps } from "class-variance-authority";
 import { cva } from "class-variance-authority";
 import type { ComponentProps } from "react";
@@ -7,9 +7,9 @@ import { cn } from "../lib/utils.ts";
 const sectionHeadingVariants = cva("font-medium", {
   variants: {
     variant: {
-      heading: "text-heading3 text-foreground",
-      title: "text-body-lg text-foreground",
-      label: "text-label text-muted-foreground",
+      heading: "text-body-sm text-ink",
+      title: "text-body-lg text-ink",
+      label: "text-body-sm text-ink-secondary",
     },
   },
   defaultVariants: { variant: "title" },

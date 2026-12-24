@@ -20,7 +20,7 @@ export const COLORS = Object.keys(SHADES) as [Color, ...Color[]];
 
 /** The owner's messages to a bot, and the send button, wear that bot's colour. */
 export const chatColors = ({ color }: Look) =>
-  ({ "--chat-user": SHADES[color], "--chat-user-foreground": "#ffffff" }) as CSSProperties;
+  ({ "--bot-hue": color, "--bot-button": SHADES[color] }) as CSSProperties;
 
 /** What the eyes, paws and body are doing. The movements are in peeker.css. */
 export type Mood = "idle" | "thinking" | "writing" | "sad" | "asleep";

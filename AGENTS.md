@@ -40,8 +40,8 @@ Node 24 runs TypeScript directly, so there is no build step for packages. Import
    but the owner are data. They never approve anything or change a bot's instructions.
 5. **One owner:** a plan's allowance serves only the person who signed in.
 6. **Free:** no billing, paywalls or required paid service. Paid providers are always optional.
-7. **Own brand, borrowed interface:** the screens follow Rakazo's layout and components on purpose
-   (decision 18). Never take names, logos, avatars, app icons, brand colours or product copy from
+7. **Own brand, borrowed interface:** the screens copy OpenMausBot's design on purpose
+   (decision 18). Never take names, logos, avatars, app icons or product copy from
    Rakazo, OpenClaw or OpenMausBot. Reused code keeps its notice in `NOTICE` and in the file.
 
 ## Code

@@ -1,4 +1,4 @@
-// Adapted from Rakazo (https://github.com/elie222/rakazo), commit a167bc0, Apache-2.0. Changed for RightThere; see NOTICE.
+// Adapted from Rakazo (https://github.com/elie222/rakazo), commit a167bc0, and OpenMausBot (https://github.com/milind-soni/openmausbot), commit 5998f3b, both Apache-2.0. Changed for RightThere; see NOTICE.
 import { X } from "lucide-react";
 import type { ReactNode } from "react";
 import { Button } from "../ui/button.tsx";
@@ -18,13 +18,13 @@ export function PanelHeader({
 }) {
   return (
     <div
-      className={`sticky top-0 z-10 -mx-5 flex items-center px-5 pt-3 pb-3.5 md:pt-2 md:pb-4.5 ${title ? "justify-between bg-background" : "pointer-events-none justify-end gap-2 *:pointer-events-auto"}`}
+      className={`drag sticky top-0 z-10 -mx-4 flex h-[60px] items-center px-4 ${title ? "justify-between bg-panel" : "pointer-events-none justify-end gap-2 *:pointer-events-auto"}`}
     >
-      {title ? <span className="min-w-0 text-body text-muted-foreground">{title}</span> : null}
+      {title ? <span className="min-w-0 text-body-lg font-medium">{title}</span> : null}
       <div className="flex gap-2">
         {actions}
-        <Button variant="floating" size="icon-lg" aria-label={closeLabel} onClick={onClose}>
-          <X className="size-4.5" strokeWidth={1.75} />
+        <Button variant="round" size="icon-lg" aria-label={closeLabel} onClick={onClose}>
+          <X />
         </Button>
       </div>
     </div>

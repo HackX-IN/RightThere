@@ -1,4 +1,4 @@
-// Adapted from Rakazo (https://github.com/elie222/rakazo), commit a167bc0, Apache-2.0. Changed for RightThere; see NOTICE.
+// Adapted from Rakazo (https://github.com/elie222/rakazo), commit a167bc0, and OpenMausBot (https://github.com/milind-soni/openmausbot), commit 5998f3b, both Apache-2.0. Changed for RightThere; see NOTICE.
 
 import { ChevronRight } from "lucide-react";
 import type { ReactNode } from "react";
@@ -8,7 +8,7 @@ import { Label } from "../ui/label.tsx";
 import { SectionHeading } from "../ui/section-heading.tsx";
 import { Switch } from "../ui/switch.tsx";
 
-export const SETTINGS_CONTENT_WIDTH = "max-w-2xl";
+export const SETTINGS_CONTENT_WIDTH = "max-w-[640px]";
 
 /**
  * A titled list of settings rows sharing one bordered surface. Pass `as="ul"` or `as="ol"` when
@@ -33,7 +33,7 @@ export function SettingsGroup({
   return (
     <section data-testid={testId} className={className}>
       {title || action ? (
-        <div className="mb-2.5 flex min-h-7 items-center justify-end gap-3">
+        <div className="mb-1 flex min-h-7 items-center justify-end gap-3 px-4">
           {title ? (
             <SectionHeading data-setting-label variant="heading" className="me-auto">
               {title}
@@ -42,7 +42,9 @@ export function SettingsGroup({
           {action}
         </div>
       ) : null}
-      <List className="divide-y divide-border rounded-xl border border-border">{children}</List>
+      <List className="settings-card divide-y-[0.5px] divide-edge rounded-xl bg-menu">
+        {children}
+      </List>
     </section>
   );
 }
@@ -58,7 +60,7 @@ export function SettingsCard({
   "data-testid"?: string;
 }) {
   return (
-    <div data-testid={testId} className={cn("rounded-xl border border-border p-4", className)}>
+    <div data-testid={testId} className={cn("settings-card rounded-xl bg-menu p-4", className)}>
       {children}
     </div>
   );
@@ -68,7 +70,7 @@ export function IconTile({ children }: { children: ReactNode }) {
   return (
     <span
       aria-hidden="true"
-      className="grid size-9 shrink-0 place-items-center rounded-lg bg-foreground/[0.07] text-foreground/85 [&_svg]:size-[18px] [&_svg]:stroke-[1.75]"
+      className="grid size-8 shrink-0 place-items-center rounded-lg bg-ink/[0.06] text-ink-secondary [&_svg]:size-[18px] [&_svg]:stroke-[1.75]"
     >
       {children}
     </span>
@@ -98,8 +100,8 @@ export function SettingsRow({
   children?: ReactNode;
 }) {
   return (
-    <div data-slot="settings-row" className="px-4 py-3">
-      <div className="flex min-h-9 flex-wrap items-center gap-x-3.5 gap-y-2">
+    <div data-slot="settings-row" className="px-4 py-2.5">
+      <div className="flex min-h-7 flex-wrap items-center gap-x-3 gap-y-2">
         {icon ? <IconTile>{icon}</IconTile> : null}
         <div className="min-w-0 flex-1 basis-32">
           {labelFor ? (
@@ -107,7 +109,7 @@ export function SettingsRow({
               data-setting-label
               id={`${labelFor}-label`}
               htmlFor={labelFor}
-              className="text-body font-normal text-foreground"
+              className="text-body leading-5 font-normal text-ink"
             >
               {label}
             </Label>
@@ -119,7 +121,7 @@ export function SettingsRow({
           {description ? (
             <div
               id={labelFor ? `${labelFor}-description` : undefined}
-              className="mt-0.5 text-body-sm text-muted-foreground"
+              className="mt-0.5 text-body-sm text-ink-secondary"
             >
               {description}
             </div>
@@ -200,15 +202,12 @@ export function SettingsListRow({
       disabled={disabled}
       onClick={onClick}
       className={cn(
-        "flex min-h-[52px] w-full items-center gap-2.5 py-2 ps-3 pe-3 text-start outline-none first:rounded-t-xl hover:bg-accent/50 focus-visible:ring-3 focus-visible:ring-ring/50",
+        "flex min-h-[52px] w-full items-center gap-3 px-4 py-2 text-start outline-none first:rounded-t-xl last:rounded-b-xl hover:bg-ink/[0.03] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus",
         className,
       )}
     >
       {leading}
-      <span
-        data-testid={labelTestId}
-        className="min-w-0 flex-1 truncate text-body-lg text-foreground"
-      >
+      <span data-testid={labelTestId} className="min-w-0 flex-1 truncate text-body text-ink">
         {label}
       </span>
       {children}

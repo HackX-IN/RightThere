@@ -43,6 +43,16 @@ export const Markdown = memo(function Markdown({ text }: { text: string }) {
             ) : (
               <span>{children}</span>
             ),
+          table: ({ children }) => (
+            <div className="table-card thin-scroll">
+              <table>{children}</table>
+            </div>
+          ),
+          pre: ({ children }) => (
+            <div className="code-block">
+              <pre className="thin-scroll">{children}</pre>
+            </div>
+          ),
           // Loading a remote picture would already send its address out.
           img: ({ alt, src }) => <span>[Picture: {alt || src || "no description"}]</span>,
         }}

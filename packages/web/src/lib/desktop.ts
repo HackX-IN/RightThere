@@ -12,6 +12,7 @@ export interface Desktop {
   openServer: (address: string, key: string) => Promise<string | null>;
   openThisComputer: () => Promise<null>;
   saveKey: (key: string) => Promise<null>;
+  window: (action: "close" | "minimize" | "maximize") => Promise<null>;
 }
 
 declare global {

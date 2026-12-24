@@ -1,5 +1,5 @@
-// Adapted from Rakazo (https://github.com/elie222/rakazo), commit a167bc0, Apache-2.0. Changed for RightThere; see NOTICE.
-import { ChevronDown, MoreHorizontal, Pencil, Plus, Trash2 } from "lucide-react";
+// Adapted from Rakazo (https://github.com/elie222/rakazo), commit a167bc0, and OpenMausBot (https://github.com/milind-soni/openmausbot), commit 5998f3b, both Apache-2.0. Changed for RightThere; see NOTICE.
+import { MoreHorizontal, Pencil, Plus, Trash2 } from "lucide-react";
 import { type ReactNode, useId, useState } from "react";
 import { ArtifactCard } from "../chat/artifact.tsx";
 import {
@@ -14,6 +14,7 @@ import {
   useSkills,
 } from "../lib/api.ts";
 import { SettingsGroup, SettingsSwitchRow } from "../settings/rows.tsx";
+import { BotTools } from "../settings/tools.tsx";
 import { ConfirmDialog, RenameDialog } from "../shell/dialogs.tsx";
 import { PanelHeader } from "../shell/panel-header.tsx";
 import { openThread } from "../shell/route.ts";
@@ -40,15 +41,16 @@ export function BotPanel({
   thread,
   onClose,
   onOpen,
+  onOpenTools,
 }: {
   bot: Bot;
   thread: Thread;
   onClose: () => void;
   onOpen: (threadId: string) => void;
+  onOpenTools: () => void;
 }) {
   const [dialog, setDialog] = useState<"duplicate" | "delete" | "delete-chat" | null>(null);
-  const [settingsOpen, setSettingsOpen] = useState(true);
-  const settingsId = useId();
+  const [tab, setTab] = useState<Tab>("Details");
   const artifacts = useArtifacts(thread.id);
   const save = useSave((change: Change) => api.bots.update({ id: bot.id, ...change }));
   const newChat = useSave(
@@ -67,9 +69,9 @@ export function BotPanel({
         actions={
           <DropdownMenu>
             <DropdownMenuTrigger
-              render={<Button variant="floating" size="icon-lg" aria-label="More actions" />}
+              render={<Button variant="round" size="icon-lg" aria-label="More actions" />}
             >
-              <MoreHorizontal className="size-4.5" strokeWidth={1.75} />
+              <MoreHorizontal />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-52">
               <DropdownMenuItem onClick={() => newChat.mutate(undefined)}>
@@ -92,9 +94,9 @@ export function BotPanel({
         <Popover>
           <PopoverTrigger
             aria-label="Change how it looks"
-            className="mb-4 rounded-full outline-none transition-transform hover:scale-105 focus-visible:ring-3 focus-visible:ring-ring/50"
+            className="mb-3 rounded-2xl outline-none transition-transform hover:scale-105 focus-visible:outline-2 focus-visible:outline-focus"
           >
-            <BotAvatar key={look.kind} look={look} size={76} />
+            <BotAvatar key={look.kind} look={look} size={88} />
           </PopoverTrigger>
           <PopoverContent className="w-80 p-4">
             <LookPicker
@@ -105,39 +107,15 @@ export function BotPanel({
         </Popover>
         <InlineName value={bot.name} maxLength={40} onSave={(name) => save.mutate({ name })} />
         {save.isError ? (
-          <p role="alert" className="mt-2 text-body-sm text-destructive">
+          <p role="alert" className="mt-2 text-body-sm text-danger">
             {errorText(save.error, "Could not save that change.")}
           </p>
         ) : null}
       </div>
-      <div className="space-y-6">
-        {artifacts.data?.length ? (
-          <PanelSection label="Artifacts">
-            <div className="space-y-2">
-              {artifacts.data.map((artifact) => (
-                <ArtifactCard key={artifact.id} artifact={artifact} wide />
-              ))}
-            </div>
-          </PanelSection>
-        ) : null}
-        <Memories bot={bot} />
-        <div>
-          <SectionHeading variant="label" className="flex min-h-6 items-center">
-            <button
-              type="button"
-              aria-expanded={settingsOpen}
-              aria-controls={settingsId}
-              onClick={() => setSettingsOpen(!settingsOpen)}
-              className="-my-2 flex min-h-10 w-full items-center gap-1 rounded-sm outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              Settings
-              <ChevronDown
-                aria-hidden="true"
-                className={`size-3.5 transition-transform ${settingsOpen ? "rotate-180" : ""}`}
-              />
-            </button>
-          </SectionHeading>
-          <div id={settingsId} hidden={!settingsOpen} className="space-y-6 pt-2">
+      <Tabs value={tab} onChange={setTab} />
+      <div className="mt-5 space-y-6">
+        {tab === "Details" ? (
+          <>
             <ModelSettings bot={bot} onChange={(change) => save.mutate(change)} />
             <LongText
               label="Instructions"
@@ -145,10 +123,30 @@ export function BotPanel({
               value={bot.role}
               onSave={(role) => api.bots.update({ id: bot.id, role })}
             />
+            <BotTools botId={bot.id} onManage={onOpenTools} />
             <SkillSwitches bot={bot} onChange={(skillIds) => save.mutate({ skillIds })} />
+          </>
+        ) : null}
+        {tab === "Memory" ? (
+          <>
+            <Memories bot={bot} />
             {thread.summary ? <Summary thread={thread} /> : null}
+          </>
+        ) : null}
+        {tab === "Library" ? (
+          <div className="space-y-2">
+            {artifacts.data?.map((artifact) => (
+              <ArtifactCard key={artifact.id} artifact={artifact} wide />
+            ))}
+            {artifacts.data?.length ? null : (
+              <p className="px-1 text-center text-body-sm text-ink-secondary">
+                {artifacts.isError
+                  ? "Could not load this."
+                  : `Documents, tables and charts that ${bot.name} makes in this chat appear here.`}
+              </p>
+            )}
           </div>
-        </div>
+        ) : null}
       </div>
       {dialog === "duplicate" ? (
         <RenameDialog
@@ -181,6 +179,28 @@ export function BotPanel({
   );
 }
 
+const TABS = ["Details", "Memory", "Library"] as const;
+type Tab = (typeof TABS)[number];
+
+function Tabs({ value, onChange }: { value: Tab; onChange: (tab: Tab) => void }) {
+  return (
+    <div role="tablist" className="flex justify-center gap-1">
+      {TABS.map((tab) => (
+        <button
+          key={tab}
+          type="button"
+          role="tab"
+          aria-selected={tab === value}
+          onClick={() => onChange(tab)}
+          className={`h-7 rounded-full px-3 text-body-sm outline-none focus-visible:outline-2 focus-visible:outline-focus ${tab === value ? "bg-ink/[0.1] font-medium" : "text-ink-secondary hover:bg-ink/[0.06] hover:text-ink"}`}
+        >
+          {tab}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 export function PanelSection({
   label,
   action,
@@ -192,7 +212,7 @@ export function PanelSection({
 }) {
   return (
     <section>
-      <div className="mb-2 flex min-h-6 items-center justify-between">
+      <div className="mb-1 flex min-h-7 items-center justify-between px-4">
         <SectionHeading variant="label">{label}</SectionHeading>
         {action}
       </div>
@@ -218,12 +238,12 @@ export function LongText({
   const save = useSave(onSave, () => setDraft(null));
   return (
     <div className="space-y-2">
-      <label htmlFor={id} className="block text-label font-medium text-muted-foreground">
+      <label htmlFor={id} className="block px-4 text-body-sm font-medium">
         {label}
       </label>
       <Textarea
         id={id}
-        className="field-sizing-content max-h-96 min-h-20 resize-none"
+        className="field-sizing-content max-h-96 min-h-24 resize-none rounded-xl border-transparent bg-menu px-4 py-3 settings-card"
         placeholder={placeholder}
         maxLength={8000}
         value={draft ?? value}
@@ -233,7 +253,7 @@ export function LongText({
         }}
       />
       {save.isError ? (
-        <p role="alert" className="text-body-sm text-destructive">
+        <p role="alert" className="text-body-sm text-danger">
           Could not save. Your text is still here.
         </p>
       ) : null}
@@ -273,23 +293,21 @@ function SkillSwitches({ bot, onChange }: { bot: Bot; onChange: (ids: string[]) 
   const skills = useSkills();
   if (!skills.data?.length) return null;
   return (
-    <PanelSection label="Skills">
-      <SettingsGroup>
-        {skills.data.map((skill) => (
-          <SettingsSwitchRow
-            key={skill.id}
-            label={skill.name}
-            description={skill.description}
-            checked={bot.skillIds.includes(skill.id)}
-            onCheckedChange={(on) =>
-              onChange(
-                on ? [...bot.skillIds, skill.id] : bot.skillIds.filter((id) => id !== skill.id),
-              )
-            }
-          />
-        ))}
-      </SettingsGroup>
-    </PanelSection>
+    <SettingsGroup title="Skills">
+      {skills.data.map((skill) => (
+        <SettingsSwitchRow
+          key={skill.id}
+          label={skill.name}
+          description={skill.description}
+          checked={bot.skillIds.includes(skill.id)}
+          onCheckedChange={(on) =>
+            onChange(
+              on ? [...bot.skillIds, skill.id] : bot.skillIds.filter((id) => id !== skill.id),
+            )
+          }
+        />
+      ))}
+    </SettingsGroup>
   );
 }
 
@@ -312,7 +330,7 @@ function Memories({ bot }: { bot: Bot }) {
       }
     >
       {memories.data?.length ? (
-        <ul className="divide-y divide-border rounded-xl border border-border">
+        <ul className="settings-card divide-y-[0.5px] divide-edge rounded-xl bg-menu">
           {memories.data.map((memory) => (
             <li key={memory.id} className="group/memory flex items-start gap-1 py-2.5 ps-3.5 pe-2">
               <span dir="auto" className="min-w-0 flex-1 py-0.5 text-body wrap-anywhere">
@@ -321,7 +339,7 @@ function Memories({ bot }: { bot: Bot }) {
               <Button
                 variant="ghost"
                 size="icon-xs"
-                className="text-muted-foreground"
+                className="text-ink-secondary"
                 aria-label={`Edit: ${memory.text}`}
                 onClick={() => setEditing(memory)}
               >
@@ -340,7 +358,7 @@ function Memories({ bot }: { bot: Bot }) {
           ))}
         </ul>
       ) : (
-        <p className="text-body-sm text-muted-foreground">
+        <p className="text-body-sm text-ink-secondary">
           {memories.isError
             ? "Could not load its memory."
             : `Nothing yet. ${bot.name} saves what matters as you talk.`}

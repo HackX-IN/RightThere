@@ -1,4 +1,4 @@
-// Adapted from Rakazo (https://github.com/elie222/rakazo), commit a167bc0, Apache-2.0. Changed for RightThere; see NOTICE.
+// Adapted from Rakazo (https://github.com/elie222/rakazo), commit a167bc0, and OpenMausBot (https://github.com/milind-soni/openmausbot), commit 5998f3b, both Apache-2.0. Changed for RightThere; see NOTICE.
 import { useId, useState } from "react";
 import { ArtifactCard } from "../chat/artifact.tsx";
 import { api, type Bot, type Thread, useArtifacts, useSave } from "../lib/api.ts";
@@ -36,18 +36,18 @@ export function CreateGroupPanel({
     <>
       <PanelHeader title="New group" closeLabel="Cancel new group" onClose={onClose} />
       <form
-        className="flex h-[calc(100%-3.875rem)] min-h-0 flex-col"
+        className="flex h-[calc(100%-60px)] min-h-0 flex-col"
         onSubmit={(event) => {
           event.preventDefault();
           create.mutate(undefined);
         }}
       >
         {create.isError ? (
-          <p role="alert" className="mb-3 text-body text-destructive">
+          <p role="alert" className="mb-3 text-body text-danger">
             Could not create the group.
           </p>
         ) : null}
-        <label htmlFor={nameId} className="block text-body text-muted-foreground">
+        <label htmlFor={nameId} className="block text-body text-ink-secondary">
           Name
         </label>
         <Input
@@ -58,7 +58,7 @@ export function CreateGroupPanel({
           maxLength={60}
           className="mt-2"
         />
-        <div className="mt-5 text-body text-muted-foreground">Members ({picked.length})</div>
+        <div className="mt-5 text-body text-ink-secondary">Members ({picked.length})</div>
         <Input
           value={query}
           onChange={(event) => setQuery(event.target.value)}
@@ -66,7 +66,7 @@ export function CreateGroupPanel({
           aria-label="Filter bots"
           className="mt-2"
         />
-        <p className="mt-2 text-body text-muted-foreground">
+        <p className="mt-2 text-body text-ink-secondary">
           Pick {MIN}–{MAX}
         </p>
         <div className="thin-scroll mt-2 min-h-0 flex-1 space-y-1 overflow-x-hidden overflow-y-auto">
@@ -76,10 +76,10 @@ export function CreateGroupPanel({
               // biome-ignore lint/a11y/noLabelWithoutControl: Base UI's checkbox renders the input.
               <label
                 key={bot.id}
-                className={`flex w-full cursor-pointer items-center gap-3 rounded-xl px-2.5 py-2.5 ${checked ? "bg-accent" : "hover:bg-accent"}`}
+                className={`flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-2 py-2 ${checked ? "bg-raised" : "hover:bg-ink/[0.06]"}`}
               >
                 <BotAvatar look={readLook(bot.avatar, bot.id)} size={32} />
-                <span className="flex-1 truncate text-body-lg text-foreground" dir="auto">
+                <span className="flex-1 truncate text-body font-medium" dir="auto">
                   {bot.name}
                 </span>
                 <Checkbox
@@ -93,7 +93,7 @@ export function CreateGroupPanel({
             );
           })}
           {shown.length === 0 ? (
-            <p className="px-2.5 py-2.5 text-body text-muted-foreground">No bots match</p>
+            <p className="px-2.5 py-2.5 text-body text-ink-secondary">No bots match</p>
           ) : null}
         </div>
         <Button
@@ -127,7 +127,7 @@ export function GroupPanel({
         <GroupAvatar members={members.map(({ avatar, id }) => readLook(avatar, id))} size={76} />
         <InlineName value={thread.title} maxLength={120} onSave={(title) => rename.mutate(title)} />
         {rename.isError ? (
-          <p role="alert" className="text-body-sm text-destructive">
+          <p role="alert" className="text-body-sm text-danger">
             Could not save that name.
           </p>
         ) : null}
@@ -138,7 +138,7 @@ export function GroupPanel({
             {members.map((bot) => (
               <li key={bot.id} className="flex items-center gap-3 py-1.5">
                 <BotAvatar look={readLook(bot.avatar, bot.id)} size={32} />
-                <span className="truncate text-body-lg" dir="auto">
+                <span className="truncate text-body font-medium" dir="auto">
                   {bot.name}
                 </span>
               </li>

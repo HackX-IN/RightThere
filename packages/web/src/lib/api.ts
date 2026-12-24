@@ -12,6 +12,7 @@ export type Message = Awaited<ReturnType<Api["messages"]["list"]>>["messages"][n
 export type Memory = Awaited<ReturnType<Api["memories"]["list"]>>[number];
 export type Skill = Awaited<ReturnType<Api["skills"]["list"]>>[number];
 export type Artifact = Awaited<ReturnType<Api["artifacts"]["list"]>>[number];
+export type ToolSource = Awaited<ReturnType<Api["tools"]["list"]>>[number];
 export type EngineInfo = Awaited<ReturnType<Api["engines"]["status"]>>[number];
 
 const KEY = "access-key";
@@ -70,6 +71,7 @@ export const useModels = (engine: string) =>
     staleTime: 600_000,
     retry: false,
   });
+export const useTools = () => useQuery({ queryKey: ["tools"], queryFn: () => api.tools.list() });
 export const useMemories = (botId: string) =>
   useQuery({ queryKey: ["memories", botId], queryFn: () => api.memories.list({ botId }) });
 export const useArtifacts = (threadId: string) =>

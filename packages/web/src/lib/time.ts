@@ -4,7 +4,7 @@ function startOfDay(time: number): number {
   return new Date(time).setHours(0, 0, 0, 0);
 }
 
-const clock = (time: number) =>
+export const clock = (time: number) =>
   new Date(time).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
 
 /** Short, for the chat list: 14:05, Yesterday, Mon, 3 Dec. */
@@ -29,11 +29,11 @@ export function separatorTime(time: number, now = Date.now()): string {
   return `${day}, ${clock(time)}`;
 }
 
-/** A new line starts the chat, a new day, or a pause of an hour. */
+/** A new line starts the chat, a new day, or a pause of a quarter of an hour. */
 export function needsSeparator(previous: number | undefined, time: number): boolean {
   return (
     previous === undefined ||
-    time - previous > DAY / 24 ||
+    time - previous > DAY / 96 ||
     startOfDay(previous) !== startOfDay(time)
   );
 }

@@ -1,4 +1,4 @@
-// Adapted from Rakazo (https://github.com/elie222/rakazo), commit a167bc0, Apache-2.0. Changed for RightThere; see NOTICE.
+// Adapted from Rakazo (https://github.com/elie222/rakazo), commit a167bc0, and OpenMausBot (https://github.com/milind-soni/openmausbot), commit 5998f3b, both Apache-2.0. Changed for RightThere; see NOTICE.
 import { useRef, useState } from "react";
 import { api, errorText, useEngines, useModels, useSave } from "../lib/api.ts";
 import { PROVIDERS, startingEngine } from "../lib/providers.ts";
@@ -44,7 +44,7 @@ export function CreateBotDialog({
       <DialogContent
         showCloseButton={false}
         initialFocus={input}
-        className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-md"
+        className="max-h-[calc(100dvh-2rem)] overflow-y-auto bg-app sm:max-w-[440px]"
       >
         <form
           className="contents"
@@ -68,10 +68,10 @@ export function CreateBotDialog({
             disabled={create.isPending}
             value={name}
             onChange={(event) => setName(event.target.value)}
-            className="text-center"
+            className="text-center text-body-lg"
           />
           {create.isError ? (
-            <p role="alert" className="text-body-sm text-destructive">
+            <p role="alert" className="text-body-sm text-danger">
               {errorText(
                 create.error,
                 "Could not create the bot. Names can use letters, numbers and spaces.",

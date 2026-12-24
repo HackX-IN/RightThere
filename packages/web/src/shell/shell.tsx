@@ -1,10 +1,10 @@
-// Adapted from Rakazo (https://github.com/elie222/rakazo), commit a167bc0, Apache-2.0. Changed for RightThere; see NOTICE.
+// Adapted from Rakazo (https://github.com/elie222/rakazo), commit a167bc0, and OpenMausBot (https://github.com/milind-soni/openmausbot), commit 5998f3b, both Apache-2.0. Changed for RightThere; see NOTICE.
 import { useEffect, useMemo, useState } from "react";
 import { BotPanel } from "../bots/bot-panel.tsx";
 import { CreateBotDialog } from "../bots/create-bot-dialog.tsx";
 import { CreateGroupPanel, GroupPanel } from "../bots/group-panel.tsx";
 import { ChatColumn } from "../chat/chat-column.tsx";
-import { type Bot, useThreads } from "../lib/api.ts";
+import { api, type Bot, useSave, useThreads } from "../lib/api.ts";
 import { useLive } from "../lib/live.ts";
 import { SettingsDialog, type SettingsSection } from "../settings/settings-dialog.tsx";
 import { SkillsDialog } from "../settings/skills-dialog.tsx";
@@ -46,6 +46,11 @@ export function Shell({ bots, onSignOut }: { bots: Bot[]; onSignOut: () => void 
     openThread(id);
   };
 
+  const newChat = useSave(
+    (botId: string) => api.threads.create({ title: "New chat", botIds: [botId] }),
+    ({ id }) => open(id),
+  );
+
   return (
     <div className="relative flex h-full min-w-0 overflow-hidden">
       <Sidebar
@@ -81,6 +86,7 @@ export function Shell({ bots, onSignOut }: { bots: Bot[]; onSignOut: () => void 
         onTogglePanel={() => setPanel((current) => (current === "details" ? null : "details"))}
         onOpenModels={() => setSettings("models")}
         onOpenSkills={() => setSkillsOpen(true)}
+        onNewChat={() => firstBot && !newChat.isPending && newChat.mutate(firstBot.id)}
       />
       <SidePanel
         open={panel === "create-group" || (panel === "details" && thread !== undefined)}
@@ -102,6 +108,7 @@ export function Shell({ bots, onSignOut }: { bots: Bot[]; onSignOut: () => void 
             thread={thread}
             onClose={() => setPanel(null)}
             onOpen={open}
+            onOpenTools={() => setSettings("tools")}
           />
         ) : null}
       </SidePanel>

@@ -1,4 +1,4 @@
-// Adapted from Rakazo (https://github.com/elie222/rakazo), commit a167bc0, Apache-2.0. Changed for RightThere; see NOTICE.
+// Adapted from Rakazo (https://github.com/elie222/rakazo), commit a167bc0, and OpenMausBot (https://github.com/milind-soni/openmausbot), commit 5998f3b, both Apache-2.0. Changed for RightThere; see NOTICE.
 import {
   ChartColumn,
   Check,
@@ -49,20 +49,20 @@ export function ArtifactCard({ artifact, wide }: { artifact: Artifact; wide?: bo
   return (
     <>
       <div
-        className={`flex max-w-full overflow-hidden rounded-xl transition-colors border border-border bg-background text-start text-foreground dark:bg-card ${wide ? "w-full" : "w-80"}`}
+        className={`flex max-w-full overflow-hidden rounded-xl bg-app text-start text-ink inset-ring-[0.5px] inset-ring-ink/15 ${wide ? "w-full" : "w-80"}`}
       >
         <button
           type="button"
           aria-label={`Open ${artifact.title}`}
           onClick={() => setOpen(true)}
-          className="flex min-w-0 flex-1 items-center gap-3 px-4 py-3 text-start outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+          className="flex min-w-0 flex-1 items-center gap-3 px-4 py-3 text-start outline-none hover:bg-ink/[0.04] focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
         >
-          <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-foreground/[0.07] text-foreground/90">
+          <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-ink/[0.06] text-ink-secondary">
             <Icon size={21} strokeWidth={1.8} />
           </span>
           <span className="min-w-0">
             <span className="block truncate text-body font-medium">{artifact.title}</span>
-            <span className="mt-0.5 block text-body-sm text-muted-foreground">{label}</span>
+            <span className="mt-0.5 block text-body-sm text-ink-secondary">{label}</span>
           </span>
         </button>
         <IconTooltip label="Download">
@@ -70,7 +70,7 @@ export function ArtifactCard({ artifact, wide }: { artifact: Artifact; wide?: bo
             type="button"
             aria-label={`Download ${artifact.title}`}
             onClick={() => download(artifact)}
-            className="grid w-14 shrink-0 place-items-center border-s border-border text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+            className="grid w-14 shrink-0 place-items-center border-s-[0.5px] border-edge text-ink-secondary outline-none hover:bg-ink/[0.04] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
           >
             <Download size={19} strokeWidth={1.8} />
           </button>
@@ -85,14 +85,14 @@ function ArtifactDialog({ artifact, onClose }: { artifact: Artifact; onClose: ()
   const [copied, copy] = useCopy();
   const [deleting, setDeleting] = useState(false);
   const remove = useSave(() => api.artifacts.delete({ id: artifact.id }), onClose);
-  const action = "rounded-full text-muted-foreground";
+  const action = "rounded-full text-ink-secondary";
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent
         showCloseButton={false}
         className="flex h-[min(88vh,900px)] w-[min(960px,94vw)] flex-col gap-0 overflow-hidden p-0 sm:max-w-none"
       >
-        <header className="flex h-14 shrink-0 items-center gap-1 border-b border-border ps-5 pe-3">
+        <header className="flex h-14 shrink-0 items-center gap-1 border-b border-edge ps-5 pe-3">
           <DialogTitle className="min-w-0 flex-1 truncate text-body font-medium text-foreground">
             {artifact.title}
           </DialogTitle>
@@ -157,7 +157,7 @@ function Preview({ artifact: { kind, content, title } }: { artifact: Artifact })
     if (!data) {
       return (
         <div className="p-6">
-          <p className="mb-3 text-body text-muted-foreground">
+          <p className="mb-3 text-body text-ink-secondary">
             This chart can't be drawn. Here is what the bot wrote.
           </p>
           <pre className="whitespace-pre-wrap text-body-sm wrap-anywhere">{content}</pre>
@@ -194,7 +194,7 @@ function CsvTable({ rows }: { rows: string[][] }) {
         <tr>
           {head.map((cell, index) => (
             // biome-ignore lint/suspicious/noArrayIndexKey: columns never move.
-            <th key={index} className="border-b border-border px-4 py-2.5 text-start font-medium">
+            <th key={index} className="border-b border-edge px-4 py-2.5 text-start font-medium">
               {cell}
             </th>
           ))}
@@ -203,7 +203,7 @@ function CsvTable({ rows }: { rows: string[][] }) {
       <tbody>
         {body.map((row, at) => (
           // biome-ignore lint/suspicious/noArrayIndexKey: rows never move.
-          <tr key={at} className="border-b border-border last:border-0">
+          <tr key={at} className="border-b border-edge last:border-0">
             {row.map((cell, index) => (
               // biome-ignore lint/suspicious/noArrayIndexKey: columns never move.
               <td key={index} className="px-4 py-2.5">

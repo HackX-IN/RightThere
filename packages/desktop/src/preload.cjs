@@ -6,5 +6,6 @@ contextBridge.exposeInMainWorld("desktop", {
   connection: () => ipcRenderer.invoke("connection"),
   openServer: (address, key) => ipcRenderer.invoke("use-server", { address, key }),
   openThisComputer: () => ipcRenderer.invoke("use-this-computer"),
+  window: (action) => ipcRenderer.invoke("window", action),
   saveKey: (key) => ipcRenderer.invoke("save-key", key),
 });

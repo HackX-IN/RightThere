@@ -1,31 +1,31 @@
-// Adapted from Rakazo (https://github.com/elie222/rakazo), commit a167bc0, Apache-2.0. Changed for RightThere; see NOTICE.
+// Adapted from Rakazo (https://github.com/elie222/rakazo), commit a167bc0, and OpenMausBot (https://github.com/milind-soni/openmausbot), commit 5998f3b, both Apache-2.0. Changed for RightThere; see NOTICE.
 import {
-  ChevronDown,
-  CircleAlert,
-  Database,
-  KeyRound,
+  CalendarDays,
+  ChevronLeft,
   LogOut,
-  PanelLeft,
+  Mail,
+  MoreHorizontal,
   Pencil,
+  Pin,
+  PinOff,
   Plus,
-  ScrollText,
   Search,
-  Settings,
+  Sparkles,
   Trash2,
   UserRound,
   Users,
-  X,
 } from "lucide-react";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { BotAvatar, GroupAvatar, type Mood, readLook } from "../bots/avatar.tsx";
 import { api, type Bot, type Thread, useSave } from "../lib/api.ts";
-import { desktop, onThisComputer } from "../lib/desktop.ts";
+import { desktop } from "../lib/desktop.ts";
 import { rosterTime } from "../lib/time.ts";
-import type { SettingsSection } from "../settings/settings-dialog.tsx";
+import { cn } from "../lib/utils.ts";
+import { type SettingsSection, settingsPages } from "../settings/settings-dialog.tsx";
 import { Button } from "../ui/button.tsx";
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "../ui/collapsible.tsx";
 import {
   Command,
+  CommandDialog,
   CommandEmpty,
   CommandGroup,
   CommandInput,
@@ -39,18 +39,20 @@ import {
   ContextMenuItem,
   ContextMenuTrigger,
 } from "../ui/context-menu.tsx";
-import { IconTooltip } from "../ui/icon-tooltip.tsx";
 import {
-  InputGroup,
-  InputGroupAddon,
-  InputGroupButton,
-  InputGroupInput,
-} from "../ui/input-group.tsx";
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "../ui/dropdown-menu.tsx";
+import { IconTooltip } from "../ui/icon-tooltip.tsx";
 import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover.tsx";
 import { ConfirmDialog, RenameDialog } from "./dialogs.tsx";
 import { openThread } from "./route.ts";
 import { isUnread } from "./unread.ts";
 import { useWidth } from "./use-width.ts";
+import { WindowButtons } from "./window-buttons.tsx";
 
 interface Props {
   bots: Bot[];
@@ -70,28 +72,49 @@ interface Props {
   onSignOut: () => void;
 }
 
-const MINI = 72;
+const MINI = 84;
+const PINS = "pinned-chats";
 
 export function Sidebar(props: Props) {
   const { threads, bots, drawer, onCloseDrawer } = props;
-  const { width, handle } = useWidth("sidebar-width", 316, 240, 420, 1);
+  const { width, handle } = useWidth("sidebar-width", 280, 240, 400, 1);
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem("sidebar") === "mini");
   const [searching, setSearching] = useState(false);
-  const [query, setQuery] = useState("");
+  const [pins, setPins] = useState<string[]>(readPins);
   const mini = collapsed && !drawer;
-  const needle = searching ? query.trim().toLowerCase() : "";
-  const names = (thread: Thread) =>
-    [thread.title, ...thread.botIds.map((id) => bots.find((bot) => bot.id === id)?.name ?? "")]
-      .join(" ")
-      .toLowerCase();
-  const shown = threads?.filter((thread) => !needle || names(thread).includes(needle));
+  const togglePin = (id: string) => {
+    const next = pins.includes(id) ? pins.filter((pin) => pin !== id) : [...pins, id];
+    localStorage.setItem(PINS, JSON.stringify(next));
+    setPins(next);
+  };
+  useEffect(() => {
+    const open = (event: KeyboardEvent) => {
+      if (event.key.toLowerCase() !== "k" || !(event.ctrlKey || event.metaKey)) return;
+      event.preventDefault();
+      setSearching((shown) => !shown);
+    };
+    addEventListener("keydown", open);
+    return () => removeEventListener("keydown", open);
+  }, []);
+  const pinned = pins.flatMap((id) => threads?.find((thread) => thread.id === id) ?? []);
+  const row = (thread: Thread) => (
+    <Row
+      key={thread.id}
+      {...props}
+      thread={thread}
+      shape={mini ? "mini" : pins.includes(thread.id) ? "tile" : "row"}
+      onPin={() => togglePin(thread.id)}
+    />
+  );
+  const rest = threads?.filter(({ id }) => !pins.includes(id));
+  const groups = rest?.filter(({ kind }) => kind === "group") ?? [];
 
   return (
     <>
       <div
         aria-hidden="true"
         onClick={onCloseDrawer}
-        className={`absolute inset-0 z-30 bg-overlay transition-opacity duration-150 ease-out motion-reduce:transition-none md:hidden ${drawer ? "" : "pointer-events-none opacity-0"}`}
+        className={`absolute inset-0 z-30 bg-overlay transition-opacity duration-200 ease-out motion-reduce:transition-none md:hidden ${drawer ? "" : "pointer-events-none opacity-0"}`}
       />
       <nav
         aria-label="Chats"
@@ -100,129 +123,155 @@ export function Sidebar(props: Props) {
           if (event.key === "Escape" && drawer && inside) onCloseDrawer();
         }}
         style={{ width: drawer ? "min(calc(100% - 48px), 316px)" : mini ? MINI : width }}
-        className={`title-gap z-40 min-h-0 shrink-0 flex-col border-e border-sidebar-border bg-sidebar text-sidebar-foreground md:relative md:flex ${drawer ? "absolute inset-y-0 start-0 flex" : "hidden"}`}
+        className={`z-40 min-h-0 shrink-0 flex-col border-e-[0.5px] border-edge bg-panel text-ink md:relative md:flex ${drawer ? "absolute inset-y-0 start-0 flex animate-panel-in" : "hidden"}`}
       >
         <div
-          className={`flex items-center [&_button]:text-foreground/80 ${mini ? "flex-col gap-1 pt-2 pb-2" : "justify-end gap-1 px-3 pt-2 pb-2.5"}`}
+          className={`drag flex shrink-0 ${mini ? "flex-col items-center gap-2 pt-[18px] pb-2" : "h-[60px] items-center gap-2 px-4"}`}
         >
-          {mini ? null : (
-            <span className="me-auto ps-2.5 text-body-lg font-semibold tracking-[-0.02em]">
-              RightThere
-            </span>
-          )}
-          <IconTooltip
-            label={drawer ? "Close" : mini ? "Expand sidebar" : "Collapse sidebar"}
-            side="right"
-          >
-            <Button
-              variant="ghost"
-              size="icon-lg"
-              aria-label={
-                drawer ? "Close navigation" : mini ? "Expand sidebar" : "Collapse sidebar"
-              }
-              onClick={() => {
-                if (drawer) return onCloseDrawer();
-                localStorage.setItem("sidebar", collapsed ? "full" : "mini");
-                setCollapsed(!collapsed);
-              }}
+          <WindowButtons className={mini ? "mb-2" : "me-auto"} />
+          {desktop?.platform === "darwin" ? (
+            <span className={mini ? "h-3" : "me-auto w-15"} />
+          ) : null}
+          {desktop || mini ? (
+            <IconTooltip label="Search" side="bottom">
+              <Button
+                variant="round"
+                size="icon-lg"
+                aria-label="Search"
+                onClick={() => setSearching(true)}
+              >
+                <Search />
+              </Button>
+            </IconTooltip>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setSearching(true)}
+              className="flex h-9 min-w-0 flex-1 items-center gap-2 rounded-full bg-ink/[0.06] ps-3 pe-1.5 text-body-sm text-ink-secondary outline-none hover:bg-ink/[0.09] focus-visible:outline-2 focus-visible:outline-focus"
             >
-              <PanelLeft className="size-4" strokeWidth={1.75} />
-            </Button>
-          </IconTooltip>
-          <div className={`flex items-center gap-1 ${mini ? "flex-col" : ""}`}>
-            {mini ? null : (
-              <IconTooltip label="Search">
-                <Button
-                  variant="ghost"
-                  size="icon-lg"
-                  aria-label="Search"
-                  aria-pressed={searching}
-                  onClick={() => {
-                    setSearching(!searching);
-                    setQuery("");
-                  }}
-                >
-                  <Search className="size-4" strokeWidth={1.75} />
-                </Button>
-              </IconTooltip>
-            )}
-            <CreateMenu {...props} mini={mini} />
-          </div>
+              <Search className="size-4" aria-hidden="true" />
+              Search
+            </button>
+          )}
+          <CreateMenu {...props} mini={mini} />
         </div>
-        {searching && !mini ? (
-          <InputGroup className="mx-2.5 mb-3 w-auto rounded-xl border border-border bg-card text-muted-foreground focus-within:border-ring dark:bg-input">
-            <InputGroupAddon>
-              <Search className="size-4" strokeWidth={1.75} />
-            </InputGroupAddon>
-            <InputGroupInput
-              autoFocus
-              aria-label="Search chats"
-              placeholder="Search"
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Escape") setSearching(false);
-              }}
-            />
-            {query ? (
-              <InputGroupAddon align="inline-end">
-                <InputGroupButton
-                  size="icon-xs"
-                  aria-label="Clear search"
-                  onClick={() => setQuery("")}
-                >
-                  <X />
-                </InputGroupButton>
-              </InputGroupAddon>
-            ) : null}
-          </InputGroup>
-        ) : null}
-        <div className="thin-scroll flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-2.5 pb-2.5">
-          {(["direct", "group"] as const).map((kind) => {
-            const rows = shown
-              ?.filter((thread) => thread.kind === kind)
-              .map((thread) => <Row key={thread.id} {...props} thread={thread} mini={mini} />);
-            if (!rows?.length) return null;
-            if (mini) return rows;
-            return (
-              <Section key={kind} name={kind === "direct" ? "Bots" : "Groups"} open={needle !== ""}>
-                {rows}
-              </Section>
-            );
-          })}
+        <div className="thin-scroll flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-2 pb-2">
+          {pinned.length > 0 ? (
+            <div className={mini ? "contents" : "mb-1 flex flex-wrap justify-center gap-1"}>
+              {pinned.map(row)}
+            </div>
+          ) : null}
+          {rest?.filter(({ kind }) => kind === "direct").map(row)}
+          {groups.length > 0 && !mini ? (
+            <h2 className="flex items-center gap-2 px-2 pt-4 pb-1.5 text-label font-medium text-ink-secondary after:h-px after:flex-1 after:bg-edge">
+              Group chats
+            </h2>
+          ) : null}
+          {groups.map(row)}
           {threads === undefined && !props.failed && !mini
-            ? [0, 1, 2].map((row) => (
-                <div key={row} className="flex items-center gap-3 px-2.5 py-[10px]">
-                  <span className="size-10 rounded-full bg-muted" />
-                  <span className="h-3 flex-1 rounded bg-muted" />
+            ? [0, 1, 2].map((index) => (
+                <div key={index} className="flex h-[54px] items-center gap-2.5 px-2">
+                  <span className="size-9 rounded-full bg-ink/[0.06]" />
+                  <span className="h-3 flex-1 rounded-full bg-ink/[0.06]" />
                 </div>
               ))
             : null}
           {props.failed && !mini ? (
-            <div role="alert" className="px-2.5 py-2 text-body-sm text-muted-foreground">
+            <div role="alert" className="px-2 py-2 text-body-sm text-ink-secondary">
               Could not load your chats.
               <Button variant="outline" size="sm" className="mt-2 flex" onClick={props.onRetry}>
                 Try again
               </Button>
             </div>
           ) : null}
-          {shown?.length === 0 && !mini ? (
-            <p className="px-2.5 py-2 text-body-sm text-muted-foreground">
-              {needle ? "No chats match" : "No chats yet. Use + to start one."}
+          {threads?.length === 0 && !mini ? (
+            <p className="px-2 py-2 text-body-sm text-ink-secondary">
+              No chats yet. Use + to start one.
             </p>
           ) : null}
         </div>
+        <Offline connected={props.connected} mini={mini} />
         <Footer {...props} mini={mini} />
         {mini ? null : (
           <hr
             {...handle}
             aria-label="Resize sidebar"
-            className="absolute inset-y-0 -end-1 z-50 m-0 hidden h-full w-2 cursor-col-resize touch-none select-none border-0 hover:bg-sidebar-border focus-visible:bg-sidebar-border focus-visible:outline-none md:block"
+            className="absolute inset-y-0 -end-1 z-50 m-0 hidden h-full w-2 cursor-col-resize touch-none border-0 select-none hover:bg-edge focus-visible:bg-edge focus-visible:outline-none md:block"
           />
         )}
+        <button
+          type="button"
+          aria-label={mini ? "Expand sidebar" : "Collapse sidebar"}
+          onClick={() => {
+            localStorage.setItem("sidebar", collapsed ? "full" : "mini");
+            setCollapsed(!collapsed);
+          }}
+          className="absolute top-3.5 -end-3.5 z-50 hidden h-8 w-3.5 place-items-center rounded-e-md border-[0.5px] border-s-0 border-edge bg-panel text-ink-tertiary outline-none hover:text-ink focus-visible:text-ink focus-visible:outline-2 focus-visible:outline-focus md:grid"
+        >
+          <ChevronLeft className={`size-3 ${mini ? "rotate-180" : ""}`} aria-hidden="true" />
+        </button>
       </nav>
+      <CommandDialog open={searching} onOpenChange={setSearching} title="Search">
+        <Command>
+          <CommandInput placeholder="Search chats and settings" />
+          <CommandList>
+            <CommandEmpty>Nothing found</CommandEmpty>
+            <CommandGroup heading="Chats">
+              {threads?.map((thread) => {
+                const { name, look } = describe(thread, bots);
+                return (
+                  <CommandItem
+                    key={thread.id}
+                    value={`${name} ${thread.title} ${thread.id}`}
+                    onSelect={() => {
+                      setSearching(false);
+                      props.onOpen(thread.id);
+                    }}
+                  >
+                    {look ? <BotAvatar look={look} size={22} /> : <Users />}
+                    <span className="truncate">{name}</span>
+                    {name === thread.title ? null : (
+                      <span className="truncate text-ink-tertiary">{thread.title}</span>
+                    )}
+                  </CommandItem>
+                );
+              })}
+            </CommandGroup>
+            <CommandGroup heading="Settings">
+              {settingsPages.map(({ id, label, icon: Icon }) => (
+                <CommandItem
+                  key={id}
+                  onSelect={() => {
+                    setSearching(false);
+                    props.onSettings(id);
+                  }}
+                >
+                  <Icon />
+                  {label}
+                </CommandItem>
+              ))}
+            </CommandGroup>
+          </CommandList>
+        </Command>
+      </CommandDialog>
     </>
   );
+}
+
+function readPins(): string[] {
+  try {
+    const saved: unknown = JSON.parse(localStorage.getItem(PINS) ?? "[]");
+    return Array.isArray(saved) ? saved.filter((id) => typeof id === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+function describe(thread: Thread, bots: Bot[]) {
+  const bot = thread.kind === "direct" ? bots.find(({ id }) => id === thread.botIds[0]) : undefined;
+  return bot
+    ? { name: bot.name, look: readLook(bot.avatar, bot.id) }
+    : { name: thread.title, look: undefined };
 }
 
 export function moodOf(thread: Thread, connected: boolean): Mood {
@@ -246,30 +295,25 @@ function previewOf({ last, kind }: Thread): string {
   return kind === "group" ? `${last.authorName}: ${text}` : text || "Sent an artifact";
 }
 
-function Section({ name, open, children }: { name: string; open: boolean; children: ReactNode }) {
-  const key = `closed-section:${name}`;
-  const [closed, setClosed] = useState(() => localStorage.getItem(key) !== null);
-  return (
-    <Collapsible
-      open={open || !closed}
-      onOpenChange={(next) => {
-        setClosed(!next);
-        if (next) localStorage.removeItem(key);
-        else localStorage.setItem(key, "1");
-      }}
-      className="flex flex-col gap-0.5"
-    >
-      <CollapsibleTrigger className="group mt-2 flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-start text-body-sm text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
-        {name}
-        <ChevronDown
-          size={14}
-          aria-hidden="true"
-          className="-rotate-90 transition-transform group-data-panel-open:rotate-0 motion-reduce:transition-none"
-        />
-      </CollapsibleTrigger>
-      <CollapsibleContent className="flex flex-col gap-0.5">{children}</CollapsibleContent>
-    </Collapsible>
-  );
+/** How a chat is doing, on the corner of its character. */
+function Badge({ thread, unread, tile }: { thread: Thread; unread: boolean; tile: boolean }) {
+  const status = thread.last?.status;
+  const colour =
+    status === "running"
+      ? "bg-success"
+      : status === "queued"
+        ? "bg-ink-tertiary"
+        : status === "failed"
+          ? "bg-danger"
+          : unread
+            ? "bg-blue"
+            : null;
+  return colour ? (
+    <span
+      aria-hidden="true"
+      className={`absolute -end-0.5 -bottom-0.5 rounded-full ring-2 ring-(--tile) ${tile ? "size-3" : "size-2.5"} ${colour}`}
+    />
+  ) : null;
 }
 
 function Row({
@@ -278,10 +322,11 @@ function Row({
   threads,
   openId,
   seen,
-  mini,
+  shape,
   connected,
   onOpen,
-}: Props & { thread: Thread; mini: boolean }) {
+  onPin,
+}: Props & { thread: Thread; shape: "row" | "tile" | "mini"; onPin: () => void }) {
   const [dialog, setDialog] = useState<"rename" | "delete" | null>(null);
   const members = thread.botIds.flatMap((id) => bots.find((bot) => bot.id === id) ?? []);
   const [bot] = members;
@@ -295,87 +340,124 @@ function Row({
         (other) => other.id !== thread.id && other.kind === "direct" && other.botIds[0] === bot.id,
       ));
   const unread = isUnread(thread, seen);
-  const failed = thread.last?.status === "failed";
   const mood = moodOf(thread, connected);
-  const size = 40;
-  const row = (
+  const selected = thread.id === openId;
+  const size = shape === "tile" ? 60 : 36;
+  const pinned = shape === "tile";
+  const face = (
+    <span className="relative shrink-0">
+      {direct ? (
+        <BotAvatar look={readLook(bot.avatar, bot.id)} size={size} mood={mood} />
+      ) : (
+        <GroupAvatar
+          members={members.map(({ avatar, id }) => readLook(avatar, id))}
+          size={size}
+          mood={mood}
+        />
+      )}
+      <Badge thread={thread} unread={unread} tile={pinned} />
+    </span>
+  );
+  const button = (
     <ContextMenuTrigger
       render={<button type="button" />}
-      aria-label={mini ? `${name}${unread ? " (unread)" : ""}` : undefined}
-      aria-current={thread.id === openId ? "page" : undefined}
+      aria-label={shape === "row" ? undefined : `${name}${unread ? " (unread)" : ""}`}
+      aria-current={selected ? "page" : undefined}
       onClick={() => onOpen(thread.id)}
-      className={`flex items-center text-start outline-none focus-visible:ring-2 focus-visible:ring-ring ${mini ? "mx-auto size-12 justify-center rounded-xl" : "w-full gap-3 rounded-xl px-2.5 py-[10px]"} ${thread.id === openId ? "bg-sidebar-accent" : "hover:bg-accent"}`}
+      className={cn(
+        "press flex items-center rounded-xl text-start outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus",
+        selected
+          ? "bg-raised [--tile:var(--raised)]"
+          : "[--tile:var(--panel)] hover:bg-ink/[0.06] hover:[--tile:color-mix(in_srgb,var(--panel),var(--ink)_6%)]",
+        shape === "tile" && "h-[88px] w-[95px] flex-col justify-end px-2 pt-1 pb-1",
+        shape === "mini" && "mx-auto size-13 shrink-0 justify-center",
+        shape === "row" && "h-[54px] w-full gap-2.5 px-2",
+      )}
     >
-      <span className="relative shrink-0">
-        {direct ? (
-          <BotAvatar look={readLook(bot.avatar, bot.id)} size={size} mood={mood} />
-        ) : (
-          <GroupAvatar
-            members={members.map(({ avatar, id }) => readLook(avatar, id))}
-            size={size}
-            mood={mood}
-          />
-        )}
-        {mini && unread ? (
-          <span className="absolute -end-0.5 top-0 size-2 rounded-full bg-unread ring-2 ring-sidebar" />
-        ) : null}
-      </span>
-      {mini ? null : (
+      {face}
+      {shape === "tile" ? (
+        <span dir="auto" className="w-full truncate text-center text-label">
+          {name}
+        </span>
+      ) : null}
+      {shape === "row" ? (
         <span className="block min-w-0 flex-1">
-          <span className="flex items-center justify-between gap-1.5">
-            <span className="flex min-w-0 items-center gap-1.5 overflow-hidden">
-              <span
-                dir="auto"
-                className={`max-w-full shrink-0 truncate text-body-sm text-foreground ${unread ? "font-semibold" : "font-medium"}`}
-              >
-                {name}
-              </span>
-              {titled ? (
-                <span className="truncate text-label text-muted-foreground">{thread.title}</span>
-              ) : null}
-              {unread ? <span className="sr-only"> (unread)</span> : null}
+          <span className="flex items-center gap-1.5">
+            <span dir="auto" className="shrink-0 max-w-full truncate text-body font-medium">
+              {name}
             </span>
-            <span className="flex shrink-0 items-center gap-1.5">
-              <span className="text-label text-faint-foreground tabular-nums">
-                {rosterTime(thread.updatedAt)}
+            {titled ? (
+              <span className="min-w-0 truncate text-body-sm text-ink-secondary">
+                {thread.title}
               </span>
-              {unread ? (
-                <span aria-hidden="true" className="inline-block size-2 rounded-full bg-unread" />
-              ) : null}
+            ) : null}
+            {unread ? <span className="sr-only"> (unread)</span> : null}
+            <span className="ms-auto shrink-0 text-label text-ink-tertiary tabular-nums group-focus-within/row:opacity-0 group-hover/row:opacity-0">
+              {rosterTime(thread.updatedAt)}
             </span>
           </span>
           <span
             dir="auto"
-            className={`mt-1 flex items-center gap-1 text-label ${failed ? "font-medium text-destructive" : unread ? "font-medium text-foreground/75" : "text-muted-foreground"}`}
+            className={`block truncate text-body-sm ${thread.last?.status === "failed" ? "text-danger" : unread ? "text-ink" : "text-ink-secondary"}`}
           >
-            {failed ? <CircleAlert size={12} aria-hidden="true" className="shrink-0" /> : null}
-            <span className="truncate">{previewOf(thread)}</span>
+            {previewOf(thread)}
           </span>
         </span>
-      )}
+      ) : null}
     </ContextMenuTrigger>
   );
+  const actions = [
+    { icon: pinned ? PinOff : Pin, label: pinned ? "Unpin" : "Pin", run: onPin },
+    { icon: Pencil, label: "Rename chat", run: () => setDialog("rename") },
+    { icon: Trash2, label: "Delete chat", run: () => setDialog("delete"), danger: true },
+  ];
   return (
     <>
-      <ContextMenu>
-        {mini ? (
-          <IconTooltip label={name} side="right">
-            {row}
-          </IconTooltip>
-        ) : (
-          row
-        )}
-        <ContextMenuContent className="w-[220px]">
-          <ContextMenuItem onClick={() => setDialog("rename")}>
-            <Pencil />
-            Rename chat
-          </ContextMenuItem>
-          <ContextMenuItem variant="destructive" onClick={() => setDialog("delete")}>
-            <Trash2 />
-            Delete chat
-          </ContextMenuItem>
-        </ContextMenuContent>
-      </ContextMenu>
+      <div className={shape === "tile" ? "group/row relative" : "group/row relative shrink-0"}>
+        <ContextMenu>
+          {shape === "mini" ? (
+            <IconTooltip label={name} side="right">
+              {button}
+            </IconTooltip>
+          ) : (
+            button
+          )}
+          <ContextMenuContent className="w-48">
+            {actions.map(({ icon: Icon, label, run, danger }) => (
+              <ContextMenuItem
+                key={label}
+                variant={danger ? "destructive" : "default"}
+                onClick={run}
+              >
+                <Icon />
+                {label}
+              </ContextMenuItem>
+            ))}
+          </ContextMenuContent>
+        </ContextMenu>
+        {shape === "row" ? (
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              aria-label={`More for ${name}`}
+              className="absolute end-[5px] top-[7px] grid size-6 place-items-center rounded-lg text-ink-secondary opacity-0 outline-none group-hover/row:opacity-100 hover:bg-ink/[0.08] hover:text-ink focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-focus data-popup-open:opacity-100"
+            >
+              <MoreHorizontal className="size-4" aria-hidden="true" />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-48">
+              {actions.map(({ icon: Icon, label, run, danger }) => (
+                <DropdownMenuItem
+                  key={label}
+                  variant={danger ? "destructive" : "default"}
+                  onClick={run}
+                >
+                  <Icon />
+                  {label}
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        ) : null}
+      </div>
       {dialog === "rename" ? (
         <RenameDialog
           title="Rename chat"
@@ -434,8 +516,8 @@ function CreateMenu({
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <IconTooltip label="Create" side={mini ? "right" : "top"}>
-        <PopoverTrigger render={<Button variant="ghost" size="icon-lg" />} aria-label="Create">
-          <Plus className="size-4" strokeWidth={1.75} />
+        <PopoverTrigger render={<Button variant="round" size="icon-lg" />} aria-label="Create">
+          <Plus />
         </PopoverTrigger>
       </IconTooltip>
       <PopoverContent
@@ -485,72 +567,72 @@ function CreateMenu({
   );
 }
 
-function Footer({ mini, connected, onSettings, onSkills, onSignOut }: Props & { mini: boolean }) {
-  const [open, setOpen] = useState(false);
-  const item = (icon: ReactNode, label: string, action: () => void) => (
-    <Button
-      variant="ghost"
-      size="lg"
-      className="w-full justify-start gap-2.5 font-normal [&_svg]:text-muted-foreground"
-      onClick={() => {
-        setOpen(false);
-        action();
-      }}
-    >
-      {icon}
-      {label}
-    </Button>
-  );
+function Footer({ mini, onSettings, onSkills, onSignOut }: Props & { mini: boolean }) {
   return (
     <div
-      className={`flex shrink-0 items-center bg-transparent ${mini ? "flex-col gap-2 px-1 py-2" : "gap-3 px-2.5 py-3"}`}
+      className={`flex shrink-0 items-center gap-2 px-4 pt-2 pb-4 ${mini ? "flex-col px-1" : ""}`}
     >
-      <Popover open={open} onOpenChange={setOpen}>
-        <PopoverTrigger
-          aria-label="Menu"
-          className="grid size-9 shrink-0 place-items-center overflow-hidden rounded-full border border-border bg-secondary bg-clip-padding text-secondary-foreground outline-none hover:ring-2 hover:ring-foreground/15 focus-visible:ring-3 focus-visible:ring-ring/50"
-        >
-          <UserRound size={18} aria-hidden="true" />
-        </PopoverTrigger>
-        <PopoverContent align="start" className="w-[295px] max-w-[calc(100vw-69px)] gap-0 p-1">
-          {item(<Settings strokeWidth={1.75} />, "Settings", () => onSettings("general"))}
-          {item(<ScrollText strokeWidth={1.75} />, "Skills", onSkills)}
-          {item(<KeyRound strokeWidth={1.75} />, "Vault", () => onSettings("vault"))}
-          {item(<Database strokeWidth={1.75} />, "Backup", () => onSettings("backup"))}
+      <DropdownMenu>
+        <DropdownMenuTrigger render={<Button variant="round" size="icon-lg" />} aria-label="Menu">
+          <UserRound />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent side="top" align="start" className="w-56">
+          {settingsPages.map(({ id, label, icon: Icon }) => (
+            <DropdownMenuItem key={id} onClick={() => onSettings(id)}>
+              <Icon />
+              {id === "general" ? "Settings" : label}
+            </DropdownMenuItem>
+          ))}
           {desktop ? null : (
             <>
-              <div className="my-1 border-t border-border" />
-              {item(<LogOut strokeWidth={1.75} />, "Sign out", onSignOut)}
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onClick={onSignOut}>
+                <LogOut />
+                Sign out
+              </DropdownMenuItem>
             </>
           )}
-        </PopoverContent>
-      </Popover>
-      {mini ? null : <Connection connected={connected} onModels={() => onSettings("models")} />}
+        </DropdownMenuContent>
+      </DropdownMenu>
+      {mini ? null : (
+        <Button
+          variant="ghost"
+          size="lg"
+          className="min-w-0 flex-1 px-3"
+          onClick={() => onSettings("tools")}
+        >
+          Connect apps
+          <span aria-hidden="true" className="flex items-center gap-1 text-ink-tertiary">
+            <Mail className="size-3.5" />
+            <CalendarDays className="size-3.5" />
+          </span>
+        </Button>
+      )}
+      <IconTooltip label="Skills" side={mini ? "right" : "top"}>
+        <Button variant="ghost" size="icon-lg" aria-label="Skills" onClick={onSkills}>
+          <Sparkles />
+        </Button>
+      </IconTooltip>
     </div>
   );
 }
 
-function Connection({ connected, onModels }: { connected: boolean; onModels: () => void }) {
-  const [shown, setShown] = useState(connected);
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+function Offline({ connected, mini }: { connected: boolean; mini: boolean }) {
+  const [shown, setShown] = useState(false);
   // A short break is not worth telling.
   useEffect(() => {
-    clearTimeout(timer.current);
-    if (connected) setShown(true);
-    else timer.current = setTimeout(() => setShown(false), 1500);
-    return () => clearTimeout(timer.current);
+    if (connected) return setShown(false);
+    const timer = setTimeout(() => setShown(true), 1500);
+    return () => clearTimeout(timer);
   }, [connected]);
   return (
-    <Button
-      variant="ghost"
-      size="lg"
-      className="min-w-0 flex-1 justify-start gap-2.5 rounded-xl bg-secondary px-3 font-normal"
-      onClick={onModels}
-    >
-      <span className={`size-2 rounded-full ${shown ? "bg-working-dot" : "bg-warning"}`} />
-      <span role="status" className="truncate">
-        {shown ? (onThisComputer ? "On this computer" : "On your server") : "Reconnecting…"}
-      </span>
-    </Button>
+    <div role="status" className="px-3">
+      {shown ? (
+        <p className="flex items-center gap-2 rounded-xl border border-edge px-3 py-2 text-body-sm text-ink-secondary">
+          <span className="size-2 shrink-0 animate-pulse rounded-full bg-warning" />
+          <span className={mini ? "sr-only" : ""}>Reconnecting…</span>
+        </p>
+      ) : null}
+    </div>
   );
 }

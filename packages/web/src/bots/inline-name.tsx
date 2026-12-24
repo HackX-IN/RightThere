@@ -1,4 +1,4 @@
-// Adapted from Rakazo (https://github.com/elie222/rakazo), commit a167bc0, Apache-2.0. Changed for RightThere; see NOTICE.
+// Adapted from Rakazo (https://github.com/elie222/rakazo), commit a167bc0, and OpenMausBot (https://github.com/milind-soni/openmausbot), commit 5998f3b, both Apache-2.0. Changed for RightThere; see NOTICE.
 import { useRef, useState } from "react";
 import { Input } from "../ui/input.tsx";
 
@@ -14,7 +14,7 @@ export function InlineName({
 }) {
   const [draft, setDraft] = useState<string | null>(null);
   const cancelled = useRef(false);
-  const text = "text-heading2 font-semibold";
+  const text = "text-heading3 font-medium";
   if (draft === null) {
     return (
       <button

@@ -4,6 +4,7 @@ import { onThisComputer } from "./lib/desktop.ts";
 import { Onboarding } from "./shell/onboarding.tsx";
 import { Shell } from "./shell/shell.tsx";
 import { SignIn } from "./shell/sign-in.tsx";
+import { WindowStrip } from "./shell/window-buttons.tsx";
 import { Button } from "./ui/button.tsx";
 import { Spinner } from "./ui/spinner.tsx";
 
@@ -29,6 +30,7 @@ function Main({ onSignedOut }: { onSignedOut: () => void }) {
   }
   return (
     <main className="grid h-full place-items-center p-6 text-center">
+      <WindowStrip />
       {bots.isError ? (
         <div>
           <h1 className="text-heading2 font-medium">Can't reach RightThere</h1>

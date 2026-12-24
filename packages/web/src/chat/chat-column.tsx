@@ -1,8 +1,9 @@
-// Adapted from Rakazo (https://github.com/elie222/rakazo), commit a167bc0, Apache-2.0. Changed for RightThere; see NOTICE.
+// Adapted from Rakazo (https://github.com/elie222/rakazo), commit a167bc0, and OpenMausBot (https://github.com/milind-soni/openmausbot), commit 5998f3b, both Apache-2.0. Changed for RightThere; see NOTICE.
 import { useQuery } from "@tanstack/react-query";
-import { ArrowDown, Menu } from "lucide-react";
+import { ArrowDown, ChevronDown, Menu, SquarePen } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { BotAvatar, chatColors, GroupAvatar, readLook } from "../bots/avatar.tsx";
+import { ModelMenu } from "../bots/model-picker.tsx";
 import {
   type Artifact,
   api,
@@ -14,13 +15,14 @@ import {
 } from "../lib/api.ts";
 import { needsSeparator, separatorTime } from "../lib/time.ts";
 import { moodOf } from "../shell/sidebar.tsx";
+import { WindowButtons } from "../shell/window-buttons.tsx";
 import { Button } from "../ui/button.tsx";
-import { SectionHeading } from "../ui/section-heading.tsx";
+import { IconTooltip } from "../ui/icon-tooltip.tsx";
 import { Spinner } from "../ui/spinner.tsx";
 import { Composer } from "./composer.tsx";
 import { MessageView } from "./message-view.tsx";
 
-const CONTENT_PADDING = "px-4 md:px-[max(1.75rem,calc((100%_-_60rem)/2))]";
+export const COLUMN = "mx-auto w-full max-w-[45rem] max-[52rem]:max-w-none";
 
 interface Props {
   thread: Thread | undefined;
@@ -34,62 +36,84 @@ interface Props {
   onTogglePanel: () => void;
   onOpenModels: () => void;
   onOpenSkills: () => void;
+  onNewChat: () => void;
 }
 
 export function ChatColumn(props: Props) {
   const { thread, members, connected } = props;
   const looks = members.map((bot) => readLook(bot.avatar, bot.id));
   const [first] = looks;
+  const [bot] = members;
   const mood = thread ? moodOf(thread, connected) : "idle";
+  const direct = thread?.kind === "direct";
+  const tint = direct && first ? chatColors(first) : undefined;
   return (
     <main
       inert={props.drawerOpen}
-      className="title-gap relative isolate flex min-w-0 flex-1 flex-col bg-background"
+      style={tint}
+      className="relative isolate flex min-w-0 flex-1 flex-col bg-app"
     >
       <div className="relative flex min-h-0 flex-1 flex-col">
         <div
           aria-hidden="true"
           className="header-fade pointer-events-none absolute inset-x-0 top-0 z-[5] h-(--chat-top-clearance)"
         />
-        <div className="pointer-events-none absolute inset-x-0 top-0 z-10 grid grid-cols-[1fr_minmax(0,auto)_1fr] items-center gap-2 px-3 pt-2 pb-3 md:px-[22px] [&_button]:pointer-events-auto">
-          <div>
+        <header className="drag absolute inset-x-0 top-0 z-10 grid h-[60px] grid-cols-[1fr_minmax(0,auto)_1fr] items-center gap-2 px-4">
+          <div className="flex items-center gap-3 md:hidden">
+            <WindowButtons />
             <Button
               variant="floating"
               size="icon-lg"
               aria-label="Open navigation"
               onClick={props.onOpenDrawer}
-              className="md:hidden"
             >
-              <Menu strokeWidth={1.75} className="size-4" />
+              <Menu />
             </Button>
           </div>
+          <div className="hidden md:block" />
           {thread && first ? (
             <Button
               variant="floating"
-              size="lg"
               aria-expanded={props.panelOpen}
               aria-label={`${thread.kind === "group" ? "Group" : "Bot"} details`}
               onClick={props.onTogglePanel}
-              className="min-w-0 gap-2 ps-1.5 pe-3.5"
+              className="h-[39px] min-w-0 gap-2 ps-[3.5px] pe-3"
             >
               {thread.kind === "group" ? (
-                <GroupAvatar members={looks} size={26} mood={mood} />
+                <GroupAvatar members={looks} size={32} mood={mood} />
               ) : (
-                <BotAvatar look={first} size={26} mood={mood} />
+                <BotAvatar look={first} size={32} mood={mood} />
               )}
-              <span className="block truncate text-body-lg font-medium text-foreground" dir="auto">
-                {thread.kind === "group" ? thread.title : members[0]?.name}
+              <span className="block truncate text-body font-medium text-ink" dir="auto">
+                {thread.kind === "group" ? thread.title : bot?.name}
               </span>
+              <ChevronDown className="size-3.5 text-ink-tertiary" />
             </Button>
           ) : (
             <div />
           )}
-          <div />
-        </div>
+          <div className="flex min-w-0 items-center justify-end gap-1.5">
+            {direct && bot ? (
+              <>
+                <ModelMenu bot={bot} />
+                <IconTooltip label="New chat" side="bottom">
+                  <Button
+                    variant="ghost"
+                    size="icon-lg"
+                    aria-label={`New chat with ${bot.name}`}
+                    onClick={props.onNewChat}
+                  >
+                    <SquarePen />
+                  </Button>
+                </IconTooltip>
+              </>
+            ) : null}
+          </div>
+        </header>
         {thread ? (
           <Transcript {...props} thread={thread} />
         ) : (
-          <div className="grid flex-1 place-items-center p-6 text-center text-body text-muted-foreground">
+          <div className="grid flex-1 place-items-center p-6 text-center text-body text-ink-secondary">
             {props.loading ? <Spinner className="size-5" /> : "Choose a chat, or start one with +."}
           </div>
         )}
@@ -177,11 +201,6 @@ function Transcript({
     <>
       <div
         ref={scroller}
-        style={
-          thread.kind === "direct" && members[0]
-            ? chatColors(readLook(members[0].avatar, members[0].id))
-            : undefined
-        }
         onScroll={({ currentTarget: box }) => {
           const end = box.scrollHeight - box.scrollTop - box.clientHeight < 48;
           following.current = end;
@@ -193,13 +212,13 @@ function Transcript({
           ref={content}
           role="log"
           aria-label="Messages"
-          className={`flex min-h-full flex-col gap-2 pt-(--chat-top-clearance) pb-12 md:pb-13 ${CONTENT_PADDING}`}
+          className={`flex min-h-full flex-col px-4 pt-(--chat-top-clearance) pb-8 ${COLUMN}`}
         >
           {hasMore ? (
             <Button
               variant="outline"
               size="sm"
-              className="self-center text-muted-foreground"
+              className="self-center text-ink-secondary"
               disabled={loadOlder.isPending}
               onClick={() => {
                 const box = scroller.current;
@@ -213,12 +232,12 @@ function Transcript({
           ) : null}
           {recent.isPending ? (
             <div className="grid flex-1 place-items-center">
-              <Spinner className="size-5 text-muted-foreground" />
+              <Spinner className="size-5 text-ink-secondary" />
             </div>
           ) : null}
           {recent.isError && messages.length === 0 ? (
             <div className="grid flex-1 place-items-center text-center">
-              <div role="alert" className="text-body text-muted-foreground">
+              <div role="alert" className="text-body text-ink-secondary">
                 Could not load this chat.
                 <Button
                   variant="outline"
@@ -236,27 +255,27 @@ function Transcript({
           ) : null}
           {messages.map((message, index) => {
             const previous = messages[index - 1];
+            const next = messages[index + 1];
             const separate = needsSeparator(previous?.createdAt, message.createdAt);
+            const speaker = ({ author, authorName }: Message) => `${author} ${authorName}`;
+            const first = separate || !previous || speaker(previous) !== speaker(message);
+            const last =
+              !next ||
+              speaker(next) !== speaker(message) ||
+              needsSeparator(message.createdAt, next.createdAt);
             return (
               <div key={message.id} className="contents">
                 {separate ? (
-                  <SectionHeading
-                    variant="label"
-                    className="mt-5 select-none text-center font-normal"
-                  >
+                  <p className="pt-5 pb-1 text-center text-label font-medium text-ink-secondary select-none">
                     {separatorTime(message.createdAt)}
-                  </SectionHeading>
+                  </p>
                 ) : null}
                 <MessageView
                   message={message}
                   bot={bots.find(({ id }) => id === message.botId)}
-                  named={
-                    thread.kind === "group" &&
-                    message.author === "bot" &&
-                    (separate ||
-                      previous?.author !== "bot" ||
-                      previous.authorName !== message.authorName)
-                  }
+                  named={thread.kind === "group" && message.author === "bot" && first}
+                  first={first}
+                  last={last}
                   artifacts={byMessage.get(message.id)}
                   latest={index === messages.length - 1}
                   onOpenModels={onOpenModels}
@@ -273,7 +292,7 @@ function Transcript({
         aria-hidden={atEnd}
         tabIndex={atEnd ? -1 : 0}
         onClick={() => toEnd("smooth")}
-        className={`absolute bottom-11 left-1/2 z-20 -translate-x-1/2 shadow-md transition-[opacity,transform,background-color] duration-200 ease-[cubic-bezier(.22,1,.36,1)] motion-reduce:transition-none ${atEnd ? "pointer-events-none translate-y-2 opacity-0" : "translate-y-0 opacity-100"}`}
+        className={`absolute bottom-3 left-1/2 z-20 -translate-x-1/2 shadow-md transition-[opacity,transform,background-color] duration-200 ease-[cubic-bezier(.22,1,.36,1)] motion-reduce:transition-none ${atEnd ? "pointer-events-none translate-y-2 opacity-0" : "translate-y-0 opacity-100"}`}
       >
         <ArrowDown strokeWidth={1.8} className="size-[17px]" />
       </Button>
@@ -304,7 +323,7 @@ function Empty({
         <h2 className="text-heading2 font-medium">
           {thread.kind === "group" ? thread.title : members[0]?.name}
         </h2>
-        <p className="mt-1 text-body text-muted-foreground">
+        <p className="mt-1 text-body text-ink-secondary">
           {thread.kind === "group"
             ? "Mention a bot with @ to ask it directly."
             : "Right there. What do you need?"}

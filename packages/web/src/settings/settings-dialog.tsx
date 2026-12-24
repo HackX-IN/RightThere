@@ -1,12 +1,15 @@
-// Adapted from Rakazo (https://github.com/elie222/rakazo), commit a167bc0, Apache-2.0. Changed for RightThere; see NOTICE.
+// Adapted from Rakazo (https://github.com/elie222/rakazo), commit a167bc0, and OpenMausBot (https://github.com/milind-soni/openmausbot), commit 5998f3b, both Apache-2.0. Changed for RightThere; see NOTICE.
 
 import { useQuery } from "@tanstack/react-query";
 import {
+  Blocks,
   Brain,
   Cpu,
   Database,
+  History,
   KeyRound,
   type LucideIcon,
+  Search,
   Settings,
   Trash2,
   XIcon,
@@ -26,11 +29,14 @@ import {
 import { Field, FieldDescription, FieldLabel } from "../ui/field.tsx";
 import { Input } from "../ui/input.tsx";
 import { OptionSelect } from "../ui/option-select.tsx";
+import { ActivityLog } from "./activity.tsx";
 import { EngineRows } from "./engines.tsx";
 import { SETTINGS_CONTENT_WIDTH, SettingsGroup, SettingsRow, SettingsSwitchRow } from "./rows.tsx";
 import { ServerRow } from "./server-row.tsx";
+import { ToolSettings } from "./tools.tsx";
 
-export type SettingsSection = "general" | "models" | "memory" | "vault" | "backup";
+export type SettingsSection =
+  "general" | "models" | "tools" | "activity" | "memory" | "vault" | "backup";
 
 const SECTIONS: Record<
   SettingsSection,
@@ -42,6 +48,18 @@ const SECTIONS: Record<
     icon: Cpu,
     description: "The AI your bots think with.",
     content: () => <EngineRows />,
+  },
+  tools: {
+    label: "Apps and tools",
+    icon: Blocks,
+    description: "What your bots can use. Anything that changes something asks you first.",
+    content: () => <ToolSettings />,
+  },
+  activity: {
+    label: "Activity",
+    icon: History,
+    description: "Every action a bot asked for, and what became of it.",
+    content: () => <ActivityLog />,
   },
   memory: {
     label: "Memory",
@@ -63,6 +81,12 @@ const SECTIONS: Record<
   },
 };
 
+export const settingsPages = (Object.keys(SECTIONS) as SettingsSection[]).map((id) => ({
+  id,
+  label: SECTIONS[id].label,
+  icon: SECTIONS[id].icon,
+}));
+
 export function SettingsDialog({
   section,
   onSection,
@@ -73,59 +97,60 @@ export function SettingsDialog({
   onClose: () => void;
 }) {
   const { label, description, content } = SECTIONS[section];
+  const [query, setQuery] = useState("");
+  const needle = query.trim().toLowerCase();
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent
         showCloseButton={false}
-        className="flex h-[min(760px,calc(100%-2rem))] max-h-[calc(100%-2rem)] w-[min(936px,calc(100%-2rem))] flex-col gap-0 overflow-hidden rounded-2xl p-0 sm:max-w-[936px]"
+        className="flex h-[min(760px,calc(100%-3rem))] w-[min(1040px,calc(100%-3rem))] max-w-none flex-col gap-0 overflow-hidden bg-app p-0 max-md:h-full max-md:w-full max-md:rounded-none sm:max-w-none md:flex-row"
       >
-        <div className="flex min-h-0 flex-1 flex-col md:flex-row">
-          <nav
-            aria-label="Settings"
-            className="flex shrink-0 gap-1 overflow-x-auto border-b border-border p-3 md:w-[216px] md:flex-col md:overflow-y-auto md:border-e md:border-b-0 md:bg-sidebar"
-          >
-            {(Object.keys(SECTIONS) as SettingsSection[]).map((id) => {
-              const { icon: Icon, label: name } = SECTIONS[id];
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  aria-current={id === section ? "page" : undefined}
-                  onClick={() => onSection(id)}
-                  className={`flex shrink-0 items-center gap-2.5 rounded-lg px-2.5 py-2 text-start text-body outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring ${id === section ? "bg-sidebar-accent text-foreground" : "text-muted-foreground hover:bg-accent hover:text-foreground"}`}
-                >
-                  <Icon className="size-4 shrink-0" strokeWidth={1.75} />
-                  {name}
-                </button>
-              );
-            })}
-          </nav>
-          <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-            <header className="flex shrink-0 items-start justify-between gap-4 border-b border-border px-6 pt-6 pb-5 sm:px-8 sm:pt-7">
-              <div className="min-w-0">
-                <DialogTitle className="text-heading2 font-medium text-foreground">
-                  {label}
-                </DialogTitle>
-                {description ? (
-                  <DialogDescription className="mt-1 text-body text-muted-foreground">
-                    {description}
-                  </DialogDescription>
-                ) : null}
-              </div>
-              <DialogClose
-                aria-label="Close settings"
-                render={<Button variant="ghost" size="icon-sm" />}
+        <nav
+          aria-label="Settings"
+          className="thin-scroll flex shrink-0 gap-0.5 overflow-x-auto border-edge bg-panel p-3 pe-14 max-md:border-b-[0.5px] md:w-[216px] md:flex-col md:overflow-y-auto md:border-e-[0.5px] md:pe-3"
+        >
+          <label className="mb-2 hidden h-9 items-center gap-2 rounded-full bg-ink/[0.06] ps-3 pe-2 text-body-sm md:flex">
+            <Search aria-hidden="true" className="size-4 shrink-0 text-ink-secondary" />
+            <input
+              aria-label="Search settings"
+              placeholder="Search"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              className="min-w-0 flex-1 bg-transparent outline-none placeholder:text-ink-secondary"
+            />
+          </label>
+          {settingsPages
+            .filter((page) => page.label.toLowerCase().includes(needle))
+            .map(({ id, icon: Icon, label: name }) => (
+              <button
+                key={id}
+                type="button"
+                aria-current={id === section ? "page" : undefined}
+                onClick={() => onSection(id)}
+                className={`flex h-8 shrink-0 items-center gap-2 rounded-lg px-2 text-start text-body-sm whitespace-nowrap outline-none focus-visible:outline-2 focus-visible:outline-focus ${id === section ? "bg-menu-active font-medium" : "hover:bg-menu-hover"}`}
               >
-                <XIcon />
-              </DialogClose>
+                <Icon className="size-4 shrink-0 text-ink-secondary" aria-hidden="true" />
+                {name}
+              </button>
+            ))}
+        </nav>
+        <div className="thin-scroll min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain px-4 pt-6 pb-12 md:ps-8 md:pe-16">
+          <div key={section} className={`mx-auto space-y-6 ${SETTINGS_CONTENT_WIDTH}`}>
+            <header className="px-4">
+              <DialogTitle className="text-heading3 font-semibold">{label}</DialogTitle>
+              {description ? (
+                <DialogDescription className="mt-1">{description}</DialogDescription>
+              ) : null}
             </header>
-            <div className="thin-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 pt-6 pb-6 sm:px-8 sm:pb-8">
-              <div key={section} className={`space-y-8 ${SETTINGS_CONTENT_WIDTH}`}>
-                {content()}
-              </div>
-            </div>
+            {content()}
           </div>
         </div>
+        <DialogClose
+          aria-label="Close settings"
+          render={<Button variant="round" size="icon" className="absolute end-4 top-4" />}
+        >
+          <XIcon />
+        </DialogClose>
       </DialogContent>
     </Dialog>
   );
@@ -275,7 +300,7 @@ function VaultSettings() {
         )}
       </SettingsGroup>
       <form
-        className="space-y-4"
+        className="space-y-4 [&>:not(section)]:mx-4"
         onSubmit={(event) => {
           event.preventDefault();
           add.mutate(undefined);
@@ -364,7 +389,7 @@ function Backup() {
   return (
     <>
       <form
-        className="space-y-4"
+        className="space-y-4 [&>:not(section)]:mx-4"
         onSubmit={(event) => {
           event.preventDefault();
           create.mutate(undefined);
@@ -401,7 +426,7 @@ function Backup() {
         </Button>
       </form>
       <form
-        className="space-y-4"
+        className="space-y-4 [&>:not(section)]:mx-4"
         onSubmit={(event) => {
           event.preventDefault();
           restore.reset();
@@ -422,7 +447,7 @@ function Backup() {
                 />
                 <label
                   htmlFor={ids.file}
-                  className="cursor-pointer rounded-lg border border-border px-2.5 py-1.5 text-body font-medium peer-focus-visible:ring-3 peer-focus-visible:ring-ring/50 hover:bg-accent"
+                  className="cursor-pointer rounded-full bg-ink/[0.06] px-3 py-[5px] text-body-sm font-medium peer-focus-visible:outline-2 peer-focus-visible:outline-focus hover:bg-ink/[0.1]"
                 >
                   Choose file
                 </label>

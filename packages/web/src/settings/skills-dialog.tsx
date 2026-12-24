@@ -1,4 +1,4 @@
-// Adapted from Rakazo (https://github.com/elie222/rakazo), commit a167bc0, Apache-2.0. Changed for RightThere; see NOTICE.
+// Adapted from Rakazo (https://github.com/elie222/rakazo), commit a167bc0, and OpenMausBot (https://github.com/milind-soni/openmausbot), commit 5998f3b, both Apache-2.0. Changed for RightThere; see NOTICE.
 import { ArrowLeft, ChevronRight, Plus, ScrollText, XIcon } from "lucide-react";
 import { useId, useState } from "react";
 import { api, errorText, type Skill, useSave, useSkills } from "../lib/api.ts";
@@ -30,40 +30,37 @@ export function SkillsDialog({ onClose }: { onClose: () => void }) {
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent
         showCloseButton={false}
-        className="flex h-[min(760px,calc(100%-2rem))] max-h-[calc(100%-2rem)] w-[min(760px,calc(100%-2rem))] flex-col gap-0 overflow-hidden rounded-2xl p-0 sm:max-w-[760px]"
+        className="flex h-[min(760px,calc(100%-2rem))] max-h-[calc(100%-2rem)] w-[min(760px,calc(100%-2rem))] flex-col gap-0 overflow-hidden bg-app p-0 sm:max-w-[760px]"
       >
-        <header className="flex shrink-0 items-start justify-between gap-4 border-b border-border px-6 pt-6 pb-5 sm:px-8 sm:pt-7">
+        <header className="flex shrink-0 items-start justify-between gap-4 px-6 pt-6 pb-4 sm:px-8">
           <div>
-            <DialogTitle className="text-heading2 font-medium">Skills</DialogTitle>
-            <DialogDescription className="mt-1 text-body text-muted-foreground">
+            <DialogTitle className="text-heading3 font-semibold">Skills</DialogTitle>
+            <DialogDescription className="mt-1">
               Ways of working that you write once and give to any bot.
             </DialogDescription>
           </div>
-          <div className="flex items-center gap-1">
+          <div className="flex items-center gap-2">
             {editing ? null : (
               <Button variant="outline" size="sm" onClick={() => setEditing("new")}>
                 <Plus />
                 New skill
               </Button>
             )}
-            <DialogClose
-              aria-label="Close skills"
-              render={<Button variant="ghost" size="icon-sm" />}
-            >
+            <DialogClose aria-label="Close skills" render={<Button variant="round" size="icon" />}>
               <XIcon />
             </DialogClose>
           </div>
         </header>
-        <div className="thin-scroll min-h-0 flex-1 overflow-y-auto px-6 py-6 sm:px-8">
+        <div className="thin-scroll min-h-0 flex-1 overflow-y-auto px-6 pt-1 pb-8 sm:px-8">
           {editing ? (
             <SkillForm skill={editing === "new" ? null : editing} onBack={() => setEditing(null)} />
           ) : (
             <>
               <Input
-                size="xl"
+                size="lg"
                 aria-label="Search skills"
                 placeholder="Search skills"
-                className="mb-6"
+                className="mb-5 rounded-full px-4"
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
               />
@@ -71,7 +68,7 @@ export function SkillsDialog({ onClose }: { onClose: () => void }) {
                 Your skills
               </SectionHeading>
               {skills.isPending ? (
-                <Spinner className="mx-auto my-10 size-5 text-muted-foreground" />
+                <Spinner className="mx-auto my-10 size-5 text-ink-secondary" />
               ) : null}
               {shown?.map((skill) => (
                 <Button
@@ -88,24 +85,24 @@ export function SkillsDialog({ onClose }: { onClose: () => void }) {
                       {skill.name}
                     </span>
                     <span
-                      className="mt-0.5 block truncate text-body-sm font-normal text-muted-foreground"
+                      className="mt-0.5 block truncate text-body-sm font-normal text-ink-secondary"
                       dir="auto"
                     >
                       {skill.description}
                     </span>
                   </span>
-                  <ChevronRight className="text-muted-foreground" />
+                  <ChevronRight className="text-ink-secondary" />
                 </Button>
               ))}
               {shown?.length === 0 ? (
-                <p role="status" className="text-body text-muted-foreground">
+                <p role="status" className="text-body text-ink-secondary">
                   {needle
                     ? "No skills match your search."
                     : "None yet. For example, how you like reports written."}
                 </p>
               ) : null}
               {skills.isError ? (
-                <p role="alert" className="text-body text-muted-foreground">
+                <p role="alert" className="text-body text-ink-secondary">
                   Could not load your skills.
                 </p>
               ) : null}
@@ -142,7 +139,7 @@ function SkillForm({ skill, onBack }: { skill: Skill | null; onBack: () => void 
         <Button
           variant="ghost"
           size="icon-sm"
-          className="-ms-2 text-muted-foreground"
+          className="-ms-2 text-ink-secondary"
           aria-label="Back"
           onClick={onBack}
         >
@@ -182,7 +179,7 @@ function SkillForm({ skill, onBack }: { skill: Skill | null; onBack: () => void 
         <FieldDescription>Turn it on for a bot in that bot's settings.</FieldDescription>
       </Field>
       {save.isError ? (
-        <p role="alert" className="text-body-sm text-destructive">
+        <p role="alert" className="text-body-sm text-danger">
           {errorText(save.error, "Could not save. Names use letters, numbers and spaces.")}
         </p>
       ) : null}
