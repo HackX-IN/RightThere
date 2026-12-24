@@ -6,7 +6,8 @@
   "type": "module",
   "scripts": {
     "meeting:loopback": "node meeting-join/loopback.ts",
-    "meeting:join": "node meeting-join/join-meet.ts",
+    "meeting:join": "node --env-file-if-exists=../.env meeting-join/join-meet.ts",
+    "miniapp:check": "node miniapp-mic/local-check.ts",
     "miniapp": "node --env-file-if-exists=../.env miniapp-mic/server.ts",
     "speech": "node local-speech/bench.ts",
     "claude": "node claude-cli.ts"

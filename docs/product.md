@@ -43,10 +43,10 @@ has not confirmed it yet.
 
 ## Phase 0 risks
 
-| Risk          | Question to answer                                                                    |
-| ------------- | ------------------------------------------------------------------------------------- |
-| Claude CLI    | Does a reply stream through the real CLI on the owner's plan, and how fast?           |
-| Codex CLI     | Same, through `codex app-server`.                                                     |
-| Telegram mic  | Does the microphone work in a Telegram Mini App on iPhone and Android?                |
-| Local speech  | Are speech-to-text and text-to-speech faster than real time on a Ryzen 5 5600GT?      |
-| Meeting audio | Can a bot join a real Google Meet, be heard without a virtual cable, and hear others? |
+| Risk          | Question to answer                                                                    | Result                                                                                                                                        |
+| ------------- | ------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| Claude CLI    | Does a reply stream through the real CLI on the owner's plan, and how fast?           | Yes, 2026-12-25. First text after 1.8 and 2.1 s with Haiku, about 670 input tokens for a short question. The bot can see the account's email. |
+| Codex CLI     | Same, through `codex app-server`.                                                     | Not run. Codex is not installed.                                                                                                              |
+| Telegram mic  | Does the microphone work in a Telegram Mini App on iPhone and Android?                | Page works in desktop Chrome with a fake microphone. No phone tried.                                                                          |
+| Local speech  | Are speech-to-text and text-to-speech faster than real time on a Ryzen 5 5600GT?      | Not run. Needs the models.                                                                                                                    |
+| Meeting audio | Can a bot join a real Google Meet, be heard without a virtual cable, and hear others? | Audio works both ways between two Chrome sessions on a stand-in page with a strict script policy. Real Meet not tried.                        |

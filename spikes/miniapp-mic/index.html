@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Microphone test</title>
+    <style>
+      body { font: 17px/1.5 system-ui; margin: 24px; color-scheme: light dark; }
+      button { font: inherit; padding: 14px 20px; width: 100%; }
+      pre { white-space: pre-wrap; }
+    </style>
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    <script src="/client.js" defer></script>
+  </head>
+  <body>
+    <h1>Microphone test</h1>
+    <p>Records for 4 seconds, sends it to your PC and plays it back.</p>
+    <button id="start" type="button">Record</button>
+    <pre id="log" role="status"></pre>
+  </body>
+</html>
