@@ -21,6 +21,26 @@ export type EngineStatus =
   | { state: "signed_out"; version?: string }
   | { state: "error"; message: string };
 
+export interface ToolSpec {
+  /** Letters, digits, "_" and "-", at most 46 characters: some engines add a prefix. */
+  name: string;
+  description: string;
+  /** JSON Schema of an object. */
+  inputSchema: Record<string, unknown>;
+}
+
+export interface ToolResult {
+  text: string;
+  isError?: boolean;
+}
+
+/** An engine only passes on what the model asks for. `call` decides whether anything happens. */
+export interface Tools {
+  specs: ToolSpec[];
+  /** Never rejects for a refused or failed tool: it says so in the result. */
+  call(name: string, input: unknown): Promise<ToolResult>;
+}
+
 export interface EngineRequest {
   model: string;
   system: string;
@@ -30,6 +50,8 @@ export interface EngineRequest {
    * this is set. Set it only when the owner alone will see the reply.
    */
   revealAccountEmail?: boolean;
+  /** What the model may call. Left out, it can only write. */
+  tools?: Tools;
 }
 
 export type EngineEvent =

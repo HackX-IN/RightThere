@@ -9,5 +9,8 @@ export {
   type EngineRequest,
   type EngineStatus,
   type ModelInfo,
+  type ToolResult,
+  type ToolSpec,
+  type Tools,
 } from "./engine.ts";
 export { OpenAiApiEngine, type OpenAiApiOptions } from "./openai-api.ts";

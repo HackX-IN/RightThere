@@ -25,3 +25,9 @@ export function withoutEmails(message: string): string {
 export function isMissingFile(error: unknown): boolean {
   return error instanceof Error && (error as NodeJS.ErrnoException).code === "ENOENT";
 }
+
+/** Goes between what a model writes before and after using a tool. */
+export const PARAGRAPH = "\n\n";
+
+/** The rounds of tool use in one reply, in case a model never stops asking. */
+export const MAX_ROUNDS = 40;

@@ -12,12 +12,14 @@ import {
   type EngineStatus,
   type ModelInfo,
 } from "./engine.ts";
-import { asObject, count, isMissingFile, parseObject, withoutEmails } from "./parse.ts";
-import { EmailRedactor } from "./redact.ts";
+import { asObject, count, isMissingFile, PARAGRAPH, parseObject, withoutEmails } from "./parse.ts";
+import { EmailRedactor, withoutAccount } from "./redact.ts";
+import { startToolServer, type ToolServer } from "./tool-server.ts";
 
 const STATUS_TIMEOUT_MS = 20_000;
 const DEFAULT_IDLE_TIMEOUT_MS = 120_000;
 const STDERR_TAIL_CHARS = 2_000;
+const TOOL_SERVER = "rightthere";
 
 /** RightThere owns memory, instructions and tools, so the CLI must not add its own. */
 const ISOLATION_ENV = {
@@ -26,6 +28,8 @@ const ISOLATION_ENV = {
   CLAUDE_CODE_DISABLE_CLAUDE_MDS: "1",
   // Without this, "@path" anywhere in a prompt makes the CLI read that file, even with no tools.
   CLAUDE_CODE_DISABLE_ATTACHMENTS: "1",
+  // A slow tool ends by our own limits, not by the CLI's.
+  MCP_TOOL_TIMEOUT: "900000",
 };
 
 const EMAIL_RULE =
@@ -94,6 +98,7 @@ export class ClaudeCliEngine implements Engine {
     const folder = await mkdtemp(join(tmpdir(), "rightthere-claude-"));
     let child: ReturnType<typeof startCli> | undefined;
     let idleTimer: NodeJS.Timeout | undefined;
+    let toolServer: ToolServer | undefined;
     let onAbort: (() => void) | undefined;
     try {
       const systemFile = join(folder, "system.md");
@@ -109,7 +114,37 @@ export class ClaudeCliEngine implements Engine {
         : this.#emailRedactor(cli, signal);
       redactor.catch(() => {});
 
-      const running = startCli(cli, claudeArgs(request.model, systemFile), {
+      let calls = 0;
+      let mcpFile: string | undefined;
+      const tools = request.tools;
+      if (tools?.specs.length) {
+        toolServer = await startToolServer({
+          specs: tools.specs,
+          call: async (name, input) => {
+            calls++;
+            clearTimeout(idleTimer);
+            try {
+              const filter = await redactor;
+              return await tools.call(
+                name,
+                filter ? withoutAccount(input, filter, request) : input,
+              );
+            } finally {
+              calls--;
+              restartIdleTimer();
+            }
+          },
+        });
+        // A file and not an argument, because other programs can read arguments.
+        mcpFile = join(folder, "mcp.json");
+        const { url, token } = toolServer;
+        const server = { type: "http", url, headers: { Authorization: `Bearer ${token}` } };
+        await writeFile(mcpFile, JSON.stringify({ mcpServers: { [TOOL_SERVER]: server } }), {
+          mode: 0o600,
+        });
+      }
+
+      const running = startCli(cli, claudeArgs(request.model, systemFile, mcpFile), {
         cwd,
         env: this.#env(),
       });
@@ -117,6 +152,7 @@ export class ClaudeCliEngine implements Engine {
       let timedOut = false;
       const restartIdleTimer = () => {
         clearTimeout(idleTimer);
+        if (calls > 0 || running.exitCode !== null) return;
         idleTimer = setTimeout(() => {
           timedOut = true;
           stopCli(running);
@@ -138,12 +174,18 @@ export class ClaudeCliEngine implements Engine {
       running.stdin.on("error", () => {}).end(request.prompt);
 
       let finished = false;
+      let wrote = false;
       for await (const line of createInterface({ input: running.stdout })) {
         restartIdleTimer();
         const event = readEvent(line);
         if (!event) continue;
         const filter = await redactor;
+        if (event.type === "block") {
+          if (wrote) yield { type: "text", text: filter?.push(PARAGRAPH) ?? PARAGRAPH };
+          continue;
+        }
         if (event.type === "text") {
+          wrote = true;
           const text = filter ? filter.push(event.text) : event.text;
           if (text) yield { type: "text", text };
           continue;
@@ -169,6 +211,7 @@ export class ClaudeCliEngine implements Engine {
       clearTimeout(idleTimer);
       if (onAbort) signal?.removeEventListener("abort", onAbort);
       if (child) stopCli(child);
+      toolServer?.close();
       // Windows can hold the working folder briefly after the process ends.
       await rm(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }).catch(
         () => {},
@@ -217,7 +260,7 @@ export class ClaudeCliEngine implements Engine {
   }
 }
 
-function claudeArgs(model: string, systemFile: string): string[] {
+function claudeArgs(model: string, systemFile: string, mcpFile?: string): string[] {
   return [
     "-p",
     "--output-format",
@@ -228,10 +271,11 @@ function claudeArgs(model: string, systemFile: string): string[] {
     model,
     "--system-prompt-file",
     systemFile,
-    // No built-in tools, MCP servers, settings or commands: only RightThere may act.
+    // No built-in tools, settings, commands or MCP servers but ours: only RightThere may act.
     "--tools",
     "",
     "--strict-mcp-config",
+    ...(mcpFile ? ["--mcp-config", mcpFile, "--allowedTools", `mcp__${TOOL_SERVER}`] : []),
     "--setting-sources",
     "",
     "--disable-slash-commands",
@@ -242,11 +286,14 @@ function claudeArgs(model: string, systemFile: string): string[] {
   ];
 }
 
-function readEvent(line: string): EngineEvent | undefined {
+function readEvent(line: string): EngineEvent | { type: "block" } | undefined {
   const message = parseObject(line);
   if (message?.type === "stream_event") {
     const event = asObject(message.event);
     const delta = asObject(event?.delta);
+    if (event?.type === "content_block_start") {
+      return asObject(event.content_block)?.type === "text" ? { type: "block" } : undefined;
+    }
     if (event?.type === "content_block_delta" && delta?.type === "text_delta") {
       return typeof delta.text === "string" ? { type: "text", text: delta.text } : undefined;
     }

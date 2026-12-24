@@ -11,9 +11,10 @@ import {
   type EngineRequest,
   type EngineStatus,
   type ModelInfo,
+  type Tools,
 } from "./engine.ts";
-import { asObject, count, isMissingFile, parseObject, withoutEmails } from "./parse.ts";
-import { EmailRedactor } from "./redact.ts";
+import { asObject, count, isMissingFile, PARAGRAPH, parseObject, withoutEmails } from "./parse.ts";
+import { EmailRedactor, withoutAccount } from "./redact.ts";
 
 const CALL_TIMEOUT_MS = 20_000;
 const DEFAULT_IDLE_TIMEOUT_MS = 120_000;
@@ -115,6 +116,12 @@ export class CodexCliEngine implements Engine {
           ? new EmailRedactor(account.email)
           : undefined;
 
+      const tools = request.tools;
+      if (tools?.specs.length) {
+        codex.answer = (name, input) =>
+          tools.call(name, redactor ? withoutAccount(input, redactor, request) : input);
+      }
+
       const started = await codex.call("thread/start", {
         cwd: codex.cwd,
         model: request.model,
@@ -123,6 +130,9 @@ export class CodexCliEngine implements Engine {
         sandbox: "read-only",
         approvalPolicy: "never",
         baseInstructions: request.system,
+        ...(tools?.specs.length && {
+          dynamicTools: tools.specs.map((spec) => ({ type: "function", ...spec })),
+        }),
       });
       const threadId = asObject(started.thread)?.id;
       await codex.call("turn/start", {
@@ -132,11 +142,14 @@ export class CodexCliEngine implements Engine {
 
       let usage: Json | undefined;
       let failure: unknown;
+      let item: unknown;
       const idleMs = this.#options.idleTimeoutMs ?? DEFAULT_IDLE_TIMEOUT_MS;
       for (;;) {
         const { method, params } = await codex.next(idleMs);
         if (method === "item/agentMessage/delta" && typeof params?.delta === "string") {
-          const text = redactor ? redactor.push(params.delta) : params.delta;
+          const added = item && item !== params.itemId ? PARAGRAPH + params.delta : params.delta;
+          item = params.itemId;
+          const text = redactor ? redactor.push(added) : added;
           if (text) yield { type: "text", text };
         } else if (method === "thread/tokenUsage/updated") {
           usage = asObject(asObject(params?.tokenUsage)?.total);
@@ -199,6 +212,9 @@ class AppServer {
   #ended: Error | undefined;
   #nextId = 1;
   readonly #removeAbort: () => void;
+  #calls = 0;
+  /** Set only when the run has tools. Everything else that Codex asks for is refused. */
+  answer: Tools["call"] | undefined;
 
   private constructor(cwd: string, child: ReturnType<typeof startCli>, signal?: AbortSignal) {
     this.cwd = cwd;
@@ -229,7 +245,8 @@ class AppServer {
       signal?.throwIfAborted();
       await server.call("initialize", {
         clientInfo: { name: "rightthere", title: "RightThere", version: "0.0.0" },
-        capabilities: null,
+        // The tools a client offers are still marked experimental.
+        capabilities: { experimentalApi: true, requestAttestation: false },
       });
       server.#send({ method: "initialized" });
       return server;
@@ -264,14 +281,16 @@ class AppServer {
 
   /** The next notification. */
   async next(timeoutMs: number): Promise<{ method: unknown; params: Json | undefined }> {
-    if (this.#queue.length === 0 && !this.#ended) {
+    while (this.#queue.length === 0 && !this.#ended) {
       let timer: NodeJS.Timeout | undefined;
-      await new Promise<void>((resolve) => {
-        this.#wake = resolve;
-        timer = setTimeout(resolve, timeoutMs);
+      const late = await new Promise<boolean>((resolve) => {
+        this.#wake = () => resolve(false);
+        timer = setTimeout(() => resolve(true), timeoutMs);
       });
       clearTimeout(timer);
       this.#wake = undefined;
+      // Codex is quiet while it waits for one of our tools.
+      if (late && this.#calls === 0) break;
     }
     const message = this.#queue.shift();
     if (message) return { method: message.method, params: asObject(message.params) };
@@ -291,8 +310,7 @@ class AppServer {
     const message = parseObject(line);
     if (!message) return;
     if (typeof message.method === "string" && message.id !== undefined) {
-      // Codex asks for permission or for a tool here. Nothing of its own may ever act.
-      this.#send({ id: message.id, error: { code: -32601, message: "Not supported." } });
+      void this.#answer(message);
     } else if (message.id !== undefined) {
       this.#waiting.get(message.id)?.(message);
       this.#waiting.delete(message.id);
@@ -300,6 +318,23 @@ class AppServer {
       this.#queue.push(message);
       this.#wake?.();
     }
+  }
+
+  async #answer({ id, method, params }: Json): Promise<void> {
+    const { tool, arguments: input } = asObject(params) ?? {};
+    if (method !== "item/tool/call" || !this.answer || typeof tool !== "string") {
+      // Codex asks for permission here. Nothing of its own may ever act.
+      this.#send({ id, error: { code: -32601, message: "Not supported." } });
+      return;
+    }
+    this.#calls++;
+    const { text, isError } = await this.answer(tool, input);
+    this.#calls--;
+    this.#wake?.();
+    this.#send({
+      id,
+      result: { contentItems: [{ type: "inputText", text }], success: !isError },
+    });
   }
 
   #send(message: Json): void {

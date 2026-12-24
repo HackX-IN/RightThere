@@ -6,7 +6,7 @@ import {
   type EngineStatus,
   type ModelInfo,
 } from "./engine.ts";
-import { asObject, count, parseObject } from "./parse.ts";
+import { asObject, count, MAX_ROUNDS, PARAGRAPH, parseObject } from "./parse.ts";
 
 const CHECK_TIMEOUT_MS = 15_000;
 const DEFAULT_IDLE_TIMEOUT_MS = 120_000;
@@ -72,45 +72,90 @@ export class OpenAiApiEngine implements Engine {
     signal?.throwIfAborted();
     const idle = new AbortController();
     const idleMs = this.#options.idleTimeoutMs ?? DEFAULT_IDLE_TIMEOUT_MS;
-    let timer = setTimeout(() => idle.abort(), idleMs);
+    let timer: NodeJS.Timeout | undefined;
+    const restartTimer = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => idle.abort(), idleMs);
+    };
+    const tools = request.tools?.specs.length ? request.tools : undefined;
+    const messages: object[] = [
+      { role: "system", content: request.system },
+      { role: "user", content: request.prompt },
+    ];
+    const total = { inputTokens: 0, outputTokens: 0 };
+    let wrote = false;
     try {
-      const response = await this.#request(
-        "/chat/completions",
-        signal ? AbortSignal.any([signal, idle.signal]) : idle.signal,
-        {
-          model: request.model,
-          stream: true,
-          stream_options: { include_usage: true },
-          messages: [
-            { role: "system", content: request.system },
-            { role: "user", content: request.prompt },
-          ],
-        },
-      );
-      let usage: Record<string, unknown> | undefined;
-      let finished = false;
-      for await (const data of serverEvents(response)) {
-        clearTimeout(timer);
-        timer = setTimeout(() => idle.abort(), idleMs);
-        if (data === "[DONE]") {
-          finished = true;
-          break;
+      for (let round = 0; round < MAX_ROUNDS; round++) {
+        restartTimer();
+        const response = await this.#request(
+          "/chat/completions",
+          signal ? AbortSignal.any([signal, idle.signal]) : idle.signal,
+          {
+            model: request.model,
+            stream: true,
+            stream_options: { include_usage: true },
+            messages,
+            ...(tools && {
+              tools: tools.specs.map(({ name, description, inputSchema }) => ({
+                type: "function",
+                function: { name, description, parameters: inputSchema },
+              })),
+            }),
+          },
+        );
+        let usage: Record<string, unknown> | undefined;
+        let finished = false;
+        let content = "";
+        const calls = new Map<number, ToolCall>();
+        for await (const data of serverEvents(response)) {
+          restartTimer();
+          if (data === "[DONE]") {
+            finished = true;
+            break;
+          }
+          const chunk = parseObject(data);
+          if (chunk?.error) throw new EngineError("failed", "The provider stopped with an error.");
+          usage = asObject(chunk?.usage) ?? usage;
+          const choice = asObject(Array.isArray(chunk?.choices) ? chunk.choices[0] : undefined);
+          const delta = asObject(choice?.delta);
+          const text = delta?.content;
+          if (typeof text === "string" && text) {
+            if (wrote && !content) yield { type: "text", text: PARAGRAPH };
+            wrote = true;
+            content += text;
+            yield { type: "text", text };
+          }
+          if (Array.isArray(delta?.tool_calls)) collectCalls(calls, delta.tool_calls);
+          if (typeof choice?.finish_reason === "string") {
+            finished = true;
+            // The arguments may be cut off, so nothing may run.
+            if (choice.finish_reason === "length") calls.clear();
+          }
         }
-        const chunk = parseObject(data);
-        if (chunk?.error) throw new EngineError("failed", "The provider stopped with an error.");
-        usage = asObject(chunk?.usage) ?? usage;
-        const choice = asObject(Array.isArray(chunk?.choices) ? chunk.choices[0] : undefined);
-        const text = asObject(choice?.delta)?.content;
-        if (typeof text === "string" && text) yield { type: "text", text };
-        if (typeof choice?.finish_reason === "string") finished = true;
+        // A connection that closes early must not look like a complete answer.
+        if (!finished) throw new EngineError("failed", "The reply was cut off.");
+        total.inputTokens += count(usage?.prompt_tokens);
+        total.outputTokens += count(usage?.completion_tokens);
+        if (!tools || calls.size === 0) {
+          yield { type: "done", ...total };
+          return;
+        }
+        clearTimeout(timer);
+        messages.push({
+          role: "assistant",
+          content: content || null,
+          tool_calls: [...calls.values()],
+        });
+        for (const { id, function: wanted } of calls.values()) {
+          signal?.throwIfAborted();
+          const input = wanted.arguments ? parseObject(wanted.arguments) : {};
+          const result = input
+            ? await tools.call(wanted.name, input)
+            : { text: "The arguments were not valid JSON. Nothing was done." };
+          messages.push({ role: "tool", tool_call_id: id, content: result.text });
+        }
       }
-      // A connection that closes early must not look like a complete answer.
-      if (!finished) throw new EngineError("failed", "The reply was cut off.");
-      yield {
-        type: "done",
-        inputTokens: count(usage?.prompt_tokens),
-        outputTokens: count(usage?.completion_tokens),
-      };
+      throw new EngineError("failed", "The bot used tools without coming to an answer.");
     } catch (error) {
       signal?.throwIfAborted();
       if (idle.signal.aborted) throw new EngineError("timeout", "The provider stopped responding.");
@@ -142,6 +187,33 @@ export class OpenAiApiEngine implements Engine {
     await response.body?.cancel();
     // Gemini answers 400 to a wrong key, and these plain reads have nothing else to get wrong.
     throw httpError(!body && response.status === 400 ? 401 : response.status);
+  }
+}
+
+interface ToolCall {
+  id: string;
+  type: "function";
+  function: { name: string; arguments: string };
+  /** Gemini puts a signature here and refuses the next request without it. */
+  extra_content?: unknown;
+}
+
+/** A call arrives in pieces: first its name, then its arguments bit by bit. */
+function collectCalls(calls: Map<number, ToolCall>, pieces: unknown[]): void {
+  for (const [position, piece] of pieces.entries()) {
+    const { index, id, function: part, extra_content } = asObject(piece) ?? {};
+    const at = typeof index === "number" && index >= 0 && index < 100 ? index : position;
+    const call = calls.get(at) ?? {
+      id: `call-${at}`,
+      type: "function",
+      function: { name: "", arguments: "" },
+    };
+    calls.set(at, call);
+    const { name, arguments: more } = asObject(part) ?? {};
+    if (typeof id === "string" && id) call.id = id;
+    if (typeof name === "string") call.function.name += name;
+    if (typeof more === "string") call.function.arguments += more;
+    if (extra_content !== undefined) call.extra_content = extra_content;
   }
 }
 

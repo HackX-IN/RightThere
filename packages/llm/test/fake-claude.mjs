@@ -37,6 +37,30 @@ if (args[0] === "--version") {
     ]) {
       text(piece);
     }
+  } else if (prompt.startsWith("tool")) {
+    const config = JSON.parse(readFileSync(args[args.indexOf("--mcp-config") + 1], "utf8"));
+    const { url, headers } = config.mcpServers.rightthere;
+    const ask = async (body, use = headers) => {
+      const response = await fetch(url, {
+        method: "POST",
+        headers: use,
+        body: JSON.stringify(body),
+      });
+      return response.ok ? (await response.json()).result : response.status;
+    };
+    text("Looking.");
+    const stranger = await ask({ id: 1, method: "tools/list" }, {});
+    const { tools } = await ask({ id: 2, method: "tools/list" });
+    const { content } = await ask({
+      id: 3,
+      method: "tools/call",
+      params: { name: tools[0].name, arguments: { q: "owner@example.com" } },
+    });
+    print({
+      type: "stream_event",
+      event: { type: "content_block_start", content_block: { type: "text" } },
+    });
+    text(`${stranger} ${content[0].text}`);
   } else if (prompt === "email-error") {
     fail("Something failed for owner@example.com");
   } else if (prompt === "hang") {

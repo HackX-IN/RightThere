@@ -5,10 +5,12 @@ export const REDACTED_EMAIL = "[private email]";
  * the address and its common spellings. A model could still hint at it in other words.
  */
 export class EmailRedactor {
+  readonly #email: string;
   readonly #needles: string[];
   #held = "";
 
   constructor(email: string) {
+    this.#email = email;
     const [local = "", domain = ""] = email.toLowerCase().split("@");
     this.#needles = ["@", "%40", " @ ", " at ", " (at) ", "(at)", " [at] ", "[at]"].map(
       (at) => local + at + domain,
@@ -44,7 +46,27 @@ export class EmailRedactor {
     return rest;
   }
 
+  /** Cleans a whole text, apart from the stream. */
+  clean(text: string): string {
+    const fresh = new EmailRedactor(this.#email);
+    return fresh.push(text) + fresh.end();
+  }
+
   #longest(): number {
     return Math.max(...this.#needles.map((needle) => needle.length));
   }
+}
+
+/**
+ * Keeps the account's address out of tool calls, which can send it anywhere. An address that is
+ * already in the chat stays: the owner may well want a mail sent to themselves.
+ */
+export function withoutAccount(
+  input: unknown,
+  redactor: EmailRedactor,
+  { system, prompt }: { system: string; prompt: string },
+): unknown {
+  const chat = system + prompt;
+  if (input === undefined || redactor.clean(chat) !== chat) return input;
+  return JSON.parse(redactor.clean(JSON.stringify(input)));
 }

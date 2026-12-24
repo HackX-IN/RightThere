@@ -8,6 +8,7 @@ import {
   type ModelInfo,
 } from "./engine.ts";
 import { httpError } from "./openai-api.ts";
+import { MAX_ROUNDS, PARAGRAPH } from "./parse.ts";
 
 const CHECK_TIMEOUT_MS = 15_000;
 const DEFAULT_IDLE_TIMEOUT_MS = 120_000;
@@ -51,36 +52,77 @@ export class AnthropicApiEngine implements Engine {
     signal?.throwIfAborted();
     const idle = new AbortController();
     const idleMs = this.#options.idleTimeoutMs ?? DEFAULT_IDLE_TIMEOUT_MS;
-    let timer = setTimeout(() => idle.abort(), idleMs);
+    let timer: NodeJS.Timeout | undefined;
+    const restartTimer = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => idle.abort(), idleMs);
+    };
+    const tools = request.tools?.specs.length ? request.tools : undefined;
+    const messages: Anthropic.MessageParam[] = [{ role: "user", content: request.prompt }];
+    const total = { inputTokens: 0, outputTokens: 0 };
+    let wrote = false;
     try {
-      const stream = this.#client().messages.stream(
-        {
-          model: request.model,
-          max_tokens: MAX_TOKENS,
-          system: request.system,
-          messages: [{ role: "user", content: request.prompt }],
-        },
-        { signal: signal ? AbortSignal.any([signal, idle.signal]) : idle.signal },
-      );
-      for await (const event of stream) {
-        clearTimeout(timer);
-        timer = setTimeout(() => idle.abort(), idleMs);
-        if (event.type === "content_block_delta" && event.delta.type === "text_delta") {
-          yield { type: "text", text: event.delta.text };
+      const client = this.#client();
+      for (let round = 0; round < MAX_ROUNDS; round++) {
+        restartTimer();
+        const stream = client.messages.stream(
+          {
+            model: request.model,
+            max_tokens: MAX_TOKENS,
+            system: request.system,
+            messages,
+            // Later rounds send the same start again, which the cache makes cheap.
+            ...(tools && {
+              cache_control: { type: "ephemeral" as const },
+              tools: tools.specs.map(({ name, description, inputSchema }) => ({
+                name,
+                description,
+                input_schema: { ...inputSchema, type: "object" as const },
+              })),
+            }),
+          },
+          { signal: signal ? AbortSignal.any([signal, idle.signal]) : idle.signal },
+        );
+        for await (const event of stream) {
+          restartTimer();
+          if (event.type === "content_block_start" && event.content_block.type === "text") {
+            if (wrote) yield { type: "text", text: PARAGRAPH };
+          }
+          if (event.type === "content_block_delta" && event.delta.type === "text_delta") {
+            wrote = true;
+            yield { type: "text", text: event.delta.text };
+          }
         }
-      }
-      const { usage, stop_reason } = await stream.finalMessage();
-      if (stop_reason === "refusal") {
-        throw new EngineError("failed", "Claude declined to answer this.");
-      }
-      yield {
-        type: "done",
-        inputTokens:
+        const { content, usage, stop_reason } = await stream.finalMessage();
+        if (stop_reason === "refusal") {
+          throw new EngineError("failed", "Claude declined to answer this.");
+        }
+        total.inputTokens +=
           usage.input_tokens +
           (usage.cache_creation_input_tokens ?? 0) +
-          (usage.cache_read_input_tokens ?? 0),
-        outputTokens: usage.output_tokens,
-      };
+          (usage.cache_read_input_tokens ?? 0);
+        total.outputTokens += usage.output_tokens;
+        // Only this reason says that the arguments are complete.
+        if (!tools || stop_reason !== "tool_use") {
+          yield { type: "done", ...total };
+          return;
+        }
+        clearTimeout(timer);
+        const results: Anthropic.ToolResultBlockParam[] = [];
+        for (const block of content) {
+          if (block.type !== "tool_use") continue;
+          signal?.throwIfAborted();
+          const { text, isError = false } = await tools.call(block.name, block.input);
+          results.push({
+            type: "tool_result",
+            tool_use_id: block.id,
+            content: text,
+            is_error: isError,
+          });
+        }
+        messages.push({ role: "assistant", content }, { role: "user", content: results });
+      }
+      throw new EngineError("failed", "The bot used tools without coming to an answer.");
     } catch (error) {
       signal?.throwIfAborted();
       if (idle.signal.aborted) throw new EngineError("timeout", "Anthropic stopped responding.");

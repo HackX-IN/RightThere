@@ -49,6 +49,14 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     if (mode === "asks") {
       return send({ id: 99, method: "item/commandExecution/requestApproval", params: {} });
     }
+    if (mode === "tool") {
+      notify("item/agentMessage/delta", { itemId: "a", delta: "Looking." });
+      return send({
+        id: 98,
+        method: "item/tool/call",
+        params: { tool: started.dynamicTools[0].name, arguments: { q: "owner@example.com" } },
+      });
+    }
     if (mode === "echo") {
       text(JSON.stringify({ args, started, turn: params }));
     } else {
@@ -59,6 +67,13 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       tokenUsage: { total: { inputTokens: 7, outputTokens: 3 } },
     });
     return completed({ status: "completed", error: null });
+  }
+  if (id === 98) {
+    notify("item/agentMessage/delta", {
+      itemId: "b",
+      delta: `${message.result.success} ${message.result.contentItems[0].text}`,
+    });
+    completed({ status: "completed", error: null });
   }
   if (id === 99) {
     text(JSON.stringify(message));

@@ -1,0 +1,187 @@
+import { join } from "node:path";
+import { expect, test } from "vitest";
+import { AnthropicApiEngine } from "../src/anthropic-api.ts";
+import { ClaudeCliEngine } from "../src/claude-cli.ts";
+import { CodexCliEngine } from "../src/codex-cli.ts";
+import type { Engine, EngineEvent, Tools } from "../src/engine.ts";
+import { OpenAiApiEngine } from "../src/openai-api.ts";
+
+const cli = (file: string) => ({
+  command: process.execPath,
+  prefixArgs: [join(import.meta.dirname, file)],
+});
+
+const sse = (events: { type?: string }[]) =>
+  new Response(
+    events
+      .map((e) => `${e.type ? `event: ${e.type}\n` : ""}data: ${JSON.stringify(e)}\n\n`)
+      .join(""),
+    { headers: { "content-type": "text/event-stream" } },
+  );
+
+function lookup(reply = "sunny") {
+  const calls: [string, unknown][] = [];
+  const tools: Tools = {
+    specs: [{ name: "lookup", description: "Looks up.", inputSchema: { type: "object" } }],
+    call: async (name, input) => {
+      calls.push([name, input]);
+      return { text: reply };
+    },
+  };
+  return { calls, tools };
+}
+
+async function read(engine: Engine, tools: Tools, prompt = "Weather?") {
+  const events: EngineEvent[] = [];
+  for await (const event of engine.run({ model: "m", system: "s", prompt, tools })) {
+    events.push(event);
+  }
+  const text = events.map((event) => (event.type === "text" ? event.text : "")).join("");
+  return { text, done: events.at(-1) };
+}
+
+test("Claude Code reaches the tools through a server that keeps strangers out", async () => {
+  const { calls, tools } = lookup();
+  const engine = new ClaudeCliEngine({ cli: cli("fake-claude.mjs") });
+  expect((await read(engine, tools, "tool")).text).toBe("Looking.\n\n401 sunny");
+  // The account's address must not leave through a tool.
+  expect(calls).toEqual([["lookup", { q: "[private email]" }]]);
+});
+
+test("an address that is already in the chat may be used in a tool", async () => {
+  const { calls, tools } = lookup();
+  const engine = new ClaudeCliEngine({ cli: cli("fake-claude.mjs") });
+  await read(engine, tools, "tool: mail owner@example.com");
+  expect(calls).toEqual([["lookup", { q: "owner@example.com" }]]);
+});
+
+test("Codex gets its tools from us", async () => {
+  const { calls, tools } = lookup();
+  const env = { ...process.env, CODEX_HOME: "tool" };
+  const engine = new CodexCliEngine({ cli: cli("fake-codex.mjs"), env });
+  expect((await read(engine, tools)).text).toBe("Looking.\n\ntrue sunny");
+  expect(calls).toEqual([["lookup", { q: "[private email]" }]]);
+});
+
+const openAi = (rounds: object[][], sent: { messages: object[] }[] = []) =>
+  new OpenAiApiEngine({
+    id: "x",
+    baseUrl: () => "https://provider.example/v1",
+    key: () => "k",
+    needsKey: true,
+    fetch: (async (_url: string, init: RequestInit) => {
+      sent.push(JSON.parse(String(init.body)));
+      return sse(rounds.shift() ?? []);
+    }) as unknown as typeof fetch,
+  });
+
+const piece = (delta: object, finish_reason: string | null = null) => ({
+  choices: [{ delta, finish_reason }],
+});
+
+test("an OpenAI-style call that arrives in pieces is run once, then answered", async () => {
+  const { calls, tools } = lookup();
+  const sent: { messages: object[] }[] = [];
+  const engine = openAi(
+    [
+      [
+        piece({ content: "Looking." }),
+        piece({
+          tool_calls: [
+            {
+              index: 0,
+              id: "c1",
+              function: { name: "lookup", arguments: '{"q"' },
+              extra_content: { google: { thought_signature: "sig" } },
+            },
+          ],
+        }),
+        piece({ tool_calls: [{ index: 0, function: { arguments: ':"x"}' } }] }, "tool_calls"),
+        { choices: [], usage: { prompt_tokens: 5, completion_tokens: 1 } } as never,
+      ],
+      [
+        piece({ content: "Sunny." }, "stop"),
+        { choices: [], usage: { prompt_tokens: 9, completion_tokens: 2 } } as never,
+      ],
+    ],
+    sent,
+  );
+  const { text, done } = await read(engine, tools);
+  expect(text).toBe("Looking.\n\nSunny.");
+  expect(done).toEqual({ type: "done", inputTokens: 14, outputTokens: 3 });
+  expect(calls).toEqual([["lookup", { q: "x" }]]);
+  expect(sent[1]?.messages.slice(2)).toMatchObject([
+    { tool_calls: [{ id: "c1", extra_content: { google: { thought_signature: "sig" } } }] },
+    { role: "tool", tool_call_id: "c1", content: "sunny" },
+  ]);
+});
+
+test("a call with broken or cut-off arguments never runs", async () => {
+  const { calls, tools } = lookup();
+  const call = (finish: string) =>
+    piece(
+      { tool_calls: [{ index: 0, id: "c", function: { name: "lookup", arguments: '{"q' } }] },
+      finish,
+    );
+  await read(openAi([[call("tool_calls")], [piece({ content: "Sorry." }, "stop")]]), tools);
+  await read(openAi([[call("length")]]), tools);
+  expect(calls).toEqual([]);
+});
+
+const claude = (rounds: { block: object; delta?: object; stop: string }[], sent: unknown[] = []) =>
+  new AnthropicApiEngine({
+    key: () => "k",
+    fetch: (async (_url: string, init: RequestInit) => {
+      sent.push(JSON.parse(String(init.body)));
+      const { block, delta, stop } = rounds.shift() ?? { block: {}, stop: "end_turn" };
+      const usage = { input_tokens: 4, output_tokens: 1 };
+      return sse([
+        {
+          type: "message_start",
+          message: { id: "1", type: "message", role: "assistant", model: "m", content: [], usage },
+        } as never,
+        { type: "content_block_start", index: 0, content_block: block } as never,
+        ...(delta ? [{ type: "content_block_delta", index: 0, delta } as never] : []),
+        { type: "content_block_stop", index: 0 } as never,
+        {
+          type: "message_delta",
+          delta: { stop_reason: stop, stop_sequence: null },
+          usage: { output_tokens: 2 },
+        } as never,
+        { type: "message_stop" },
+      ]);
+    }) as unknown as typeof fetch,
+  });
+
+const toolBlock = { type: "tool_use", id: "t1", name: "lookup", input: {} };
+const toolInput = { type: "input_json_delta", partial_json: '{"q":"x"}' };
+
+test("Claude through the API runs the tool and gets its result", async () => {
+  const { calls, tools } = lookup();
+  const sent: { messages?: unknown[] }[] = [];
+  const engine = claude(
+    [
+      { block: toolBlock, delta: toolInput, stop: "tool_use" },
+      {
+        block: { type: "text", text: "" },
+        delta: { type: "text_delta", text: "Sunny." },
+        stop: "end_turn",
+      },
+    ],
+    sent,
+  );
+  const { text, done } = await read(engine, tools);
+  expect(text).toBe("Sunny.");
+  expect(done).toEqual({ type: "done", inputTokens: 8, outputTokens: 4 });
+  expect(calls).toEqual([["lookup", { q: "x" }]]);
+  expect(sent[1]?.messages?.at(-1)).toMatchObject({
+    role: "user",
+    content: [{ type: "tool_result", tool_use_id: "t1", content: "sunny", is_error: false }],
+  });
+});
+
+test("Claude's tool calls do not run when the reply was cut off", async () => {
+  const { calls, tools } = lookup();
+  await read(claude([{ block: toolBlock, delta: toolInput, stop: "max_tokens" }]), tools);
+  expect(calls).toEqual([]);
+});
