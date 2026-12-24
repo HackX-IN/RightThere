@@ -11,6 +11,7 @@ import {
   type EngineRequest,
   type EngineStatus,
 } from "./engine.ts";
+import { EmailRedactor, REDACTED_EMAIL } from "./redact.ts";
 
 const STATUS_TIMEOUT_MS = 20_000;
 const DEFAULT_IDLE_TIMEOUT_MS = 120_000;
@@ -21,7 +22,12 @@ const ISOLATION_ENV = {
   DISABLE_AUTOUPDATER: "1",
   CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1",
   CLAUDE_CODE_DISABLE_CLAUDE_MDS: "1",
+  // Without this, "@path" anywhere in a prompt makes the CLI read that file, even with no tools.
+  CLAUDE_CODE_DISABLE_ATTACHMENTS: "1",
 };
+
+const EMAIL_RULE =
+  "\n\nYou may be shown the email address of the account you run under. Never mention or hint at it.";
 
 export interface ClaudeCliOptions {
   /** Overrides discovery of the installed `claude`. */
@@ -46,12 +52,7 @@ export class ClaudeCliEngine implements Engine {
   async status(signal?: AbortSignal): Promise<EngineStatus> {
     const cli = this.#findCli();
     if (!cli) return { state: "not_installed" };
-    const options = {
-      cwd: tmpdir(),
-      env: this.#env(),
-      timeoutMs: STATUS_TIMEOUT_MS,
-      ...(signal ? { signal } : {}),
-    };
+    const options = this.#statusOptions(signal);
     try {
       const [version, auth] = await Promise.all([
         captureCli(cli, ["--version"], options),
@@ -87,8 +88,15 @@ export class ClaudeCliEngine implements Engine {
       const systemFile = join(folder, "system.md");
       const cwd = join(folder, "work");
       await mkdir(cwd);
-      await writeFile(systemFile, request.system, { mode: 0o600 });
+      const system = request.revealAccountEmail ? request.system : request.system + EMAIL_RULE;
+      await writeFile(systemFile, system, { mode: 0o600 });
       signal?.throwIfAborted();
+      // Looked up on every run, because the owner can switch accounts. It runs beside the reply, and
+      // no text is released before it has answered.
+      const redactor = request.revealAccountEmail
+        ? Promise.resolve(undefined)
+        : this.#emailRedactor(cli, signal);
+      redactor.catch(() => {});
 
       const running = startCli(cli, claudeArgs(request.model, systemFile), {
         cwd,
@@ -123,11 +131,17 @@ export class ClaudeCliEngine implements Engine {
         restartIdleTimer();
         const event = readEvent(line);
         if (!event) continue;
-        yield event;
-        if (event.type === "done") {
-          finished = true;
-          break;
+        const filter = await redactor;
+        if (event.type === "text") {
+          const text = filter ? filter.push(event.text) : event.text;
+          if (text) yield { type: "text", text };
+          continue;
         }
+        const rest = filter?.end();
+        if (rest) yield { type: "text", text: rest };
+        yield event;
+        finished = true;
+        break;
       }
       signal?.throwIfAborted();
       if (timedOut) throw new EngineError("timeout", "Claude Code stopped responding.");
@@ -149,6 +163,33 @@ export class ClaudeCliEngine implements Engine {
         () => {},
       );
     }
+  }
+
+  /** Fails when the account cannot be read: replying anyway could reveal the address. */
+  async #emailRedactor(cli: CliCommand, signal?: AbortSignal): Promise<EmailRedactor | undefined> {
+    let account: Record<string, unknown> | undefined;
+    try {
+      const auth = await captureCli(cli, ["auth", "status", "--json"], this.#statusOptions(signal));
+      account = parseObject(auth.stdout);
+    } catch {
+      signal?.throwIfAborted();
+    }
+    if (typeof account?.loggedIn !== "boolean") {
+      throw new EngineError("failed", "Claude Code did not say which account is signed in.");
+    }
+    if (!account.loggedIn) throw new EngineError("signed_out", "Claude Code is signed out.");
+    return typeof account.email === "string" && account.email.includes("@")
+      ? new EmailRedactor(account.email)
+      : undefined;
+  }
+
+  #statusOptions(signal?: AbortSignal) {
+    return {
+      cwd: tmpdir(),
+      env: this.#env(),
+      timeoutMs: STATUS_TIMEOUT_MS,
+      ...(signal ? { signal } : {}),
+    };
   }
 
   #findCli(): CliCommand | undefined {
@@ -217,7 +258,8 @@ function readEvent(line: string): EngineEvent | undefined {
   };
 }
 
-function toEngineError(message: string): EngineError {
+function toEngineError(raw: string): EngineError {
+  const message = raw.replace(/[^\s@<>"']+@[^\s@<>"']+/g, REDACTED_EMAIL);
   if (/third-party apps|extra usage|usage credits/i.test(message)) {
     return new EngineError("plan_refused", message);
   }

@@ -48,15 +48,39 @@ describe("ClaudeCliEngine", () => {
 
   it("keeps secrets out of the CLI and its built-in tools off", async () => {
     const seen = JSON.parse((await collect(run("inspect"))).text);
-    expect(seen.system).toBe("Private memory");
+    expect(seen.system).toMatch(/^Private memory\n/);
     expect(seen.args).not.toContain("Private memory");
     expect(seen.env).not.toContain("ANTHROPIC_API_KEY");
     expect(seen.env).not.toContain("RIGHTTHERE_VAULT_KEY");
     expect(seen.args[seen.args.indexOf("--tools") + 1]).toBe("");
     expect(seen.args[seen.args.indexOf("--setting-sources") + 1]).toBe("");
+    expect(seen.env).toContain("CLAUDE_CODE_DISABLE_ATTACHMENTS");
     expect(seen.args).toContain("--strict-mcp-config");
     expect(seen.args).toContain("--no-session-persistence");
     expect(existsSync(seen.cwd)).toBe(false);
+  });
+
+  it("removes the account's email, even split over pieces or spelled out", async () => {
+    expect((await collect(run("email"))).text).toBe(
+      "It is [private email], or [private email]. Bye owner",
+    );
+    const error = await collect(run("email-error")).catch((reason: Error) => reason);
+    expect(String(error)).not.toContain("owner@example.com");
+  });
+
+  it("keeps the email when only the owner will see the reply", async () => {
+    const engine = new ClaudeCliEngine({ cli });
+    const request = { model: "haiku", system: "", prompt: "email", revealAccountEmail: true };
+    expect((await collect(engine.run(request))).text).toContain("Owner@example.com");
+  });
+
+  it("does not reply when it cannot tell which email to remove", async () => {
+    const engine = new ClaudeCliEngine({
+      cli,
+      env: { ...process.env, CLAUDE_CONFIG_DIR: "broken" },
+    });
+    const events = engine.run({ model: "haiku", system: "", prompt: "hi" });
+    await expect(collect(events)).rejects.toMatchObject({ code: "failed" });
   });
 
   it.each([

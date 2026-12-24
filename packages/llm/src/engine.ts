@@ -16,6 +16,11 @@ export interface EngineRequest {
   model: string;
   system: string;
   prompt: string;
+  /**
+   * Some CLIs tell the model the email of the signed-in account. It is removed from replies unless
+   * this is set. Set it only when the owner alone will see the reply.
+   */
+  revealAccountEmail?: boolean;
 }
 
 export type EngineEvent =

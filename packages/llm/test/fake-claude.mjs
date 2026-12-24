@@ -7,7 +7,8 @@ const print = (value) => console.log(JSON.stringify(value));
 if (args[0] === "--version") {
   console.log("2.1.330 (Claude Code)");
 } else if (args[0] === "auth") {
-  print({ loggedIn: true, email: "owner@example.com", subscriptionType: "pro" });
+  if (process.env.CLAUDE_CONFIG_DIR === "broken") console.log("not json");
+  else print({ loggedIn: true, email: "owner@example.com", subscriptionType: "pro" });
 } else {
   const prompt = readFileSync(0, "utf8");
   const text = (value) =>
@@ -27,6 +28,17 @@ if (args[0] === "--version") {
         system: readFileSync(systemFile, "utf8"),
       }),
     );
+  } else if (prompt === "email") {
+    for (const piece of [
+      "It is Own",
+      "er@exam",
+      "ple.com, or owner at example.com. By",
+      "e owner",
+    ]) {
+      text(piece);
+    }
+  } else if (prompt === "email-error") {
+    fail("Something failed for owner@example.com");
   } else if (prompt === "hang") {
     text(String(process.pid));
     setInterval(() => {}, 1000);
@@ -45,7 +57,7 @@ if (args[0] === "--version") {
     text("Hel");
     text("lo");
   }
-  if (!["hang", "limit", "refused", "signed-out", "crash"].includes(prompt)) {
+  if (!["hang", "limit", "refused", "signed-out", "crash", "email-error"].includes(prompt)) {
     print({
       type: "result",
       subtype: "success",

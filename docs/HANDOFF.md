@@ -14,7 +14,7 @@ remote yet.
 - Agent setup: `AGENTS.md`, `CLAUDE.md`, rules, project skills, hooks and the docs in `docs/`.
   The guard hook has tests and blocked a fake token in a live session. A fresh session found the next
   step from the repo alone. The stop hook was only tested by running it directly.
-- `pnpm check` passes on Windows: 51 tests. The Phase 0 tests had a quick code review; `packages/llm` and
+- `pnpm check` passes on Windows: 54 tests. The Phase 0 tests had a quick code review; `packages/llm` and
   the hooks have not. No full security review yet.
 - `packages/llm`: `ClaudeCliEngine` streams replies from the real Claude Code on the owner's plan. Error
   cases (usage limit, refused plan, signed out) were only tested with `test/fake-claude.mjs`.
@@ -36,7 +36,6 @@ remote yet.
    `speech`.
 3. Try Codex through `codex app-server` once it is installed.
 4. Record results in `docs/product.md` and `docs/decisions.md`, then ask to start Phase 1.
-5. In Phase 1, build the email removal described in `docs/security.md`.
 
 ## Waiting on the owner
 
