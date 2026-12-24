@@ -20,7 +20,7 @@ description: Learn how Rakazo, OpenClaw or OpenMausBot solve a problem before bu
 4. Prefer the idea over the code. We are much smaller: drop what our phase does not need.
 5. If code is adapted: add the source, commit, licence and copyright to `NOTICE`, and a line at the
    top of our file saying it was adapted and changed.
-6. Never read `enterprise/` in OpenMausBot for reuse. Never take names, logos, avatars, colours or
-   product copy from any of them.
+6. Never read `enterprise/` in OpenMausBot for reuse. Never take names, logos, avatars, app icons,
+   brand colours or product copy from any of them. Layout and components are meant to be followed.
 
 `reverse-engineer-anything` is only for behaviour that the public source does not explain.

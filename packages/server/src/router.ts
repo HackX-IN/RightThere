@@ -1,6 +1,6 @@
 import { ORPCError, os } from "@orpc/server";
 import type { Engine } from "@rightthere/llm";
-import { and, asc, desc, eq, inArray, lt } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, lt, max, sql } from "drizzle-orm";
 import { z } from "zod";
 import { BackupError, createBackup, restoreBackup } from "./backup.ts";
 import { type Chat, ChatError } from "./chat.ts";
@@ -181,6 +181,25 @@ export const router = {
   threads: {
     list: base.handler(({ context: { db } }) => {
       const members = db.select().from(threadBots).orderBy(threadBots.position).all();
+      const newest = db
+        .select({ id: max(messages.id) })
+        .from(messages)
+        .groupBy(messages.threadId);
+      const last = new Map(
+        db
+          .select({
+            id: messages.id,
+            threadId: messages.threadId,
+            author: messages.author,
+            authorName: messages.authorName,
+            status: messages.status,
+            preview: sql<string>`substr(${messages.text}, 1, 200)`,
+          })
+          .from(messages)
+          .where(inArray(messages.id, newest))
+          .all()
+          .map(({ threadId, ...message }) => [threadId, message]),
+      );
       return db
         .select()
         .from(threads)
@@ -189,6 +208,7 @@ export const router = {
         .map(({ summarizedTo: _, ...thread }) => ({
           ...thread,
           botIds: members.filter((row) => row.threadId === thread.id).map((row) => row.botId),
+          last: last.get(thread.id) ?? null,
         }));
     }),
     /** One bot makes a direct chat, several make a group. */

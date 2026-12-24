@@ -1,0 +1,73 @@
+import { createORPCClient, ORPCError } from "@orpc/client";
+import { RPCLink } from "@orpc/client/fetch";
+import type { RouterClient } from "@orpc/server";
+import type { router } from "@rightthere/server";
+import { QueryClient, useMutation, useQuery } from "@tanstack/react-query";
+
+type Api = RouterClient<typeof router>;
+export type Bot = Awaited<ReturnType<Api["bots"]["list"]>>[number];
+export type Thread = Awaited<ReturnType<Api["threads"]["list"]>>[number];
+export type Message = Awaited<ReturnType<Api["messages"]["list"]>>["messages"][number];
+export type Memory = Awaited<ReturnType<Api["memories"]["list"]>>[number];
+export type Skill = Awaited<ReturnType<Api["skills"]["list"]>>[number];
+export type Artifact = Awaited<ReturnType<Api["artifacts"]["list"]>>[number];
+export type EngineInfo = Awaited<ReturnType<Api["engines"]["status"]>>[number];
+
+const KEY = "access-key";
+
+export const accessKey = {
+  get: () => localStorage.getItem(KEY),
+  set: (value: string) => localStorage.setItem(KEY, value),
+  clear: () => localStorage.removeItem(KEY),
+};
+
+export const api: Api = createORPCClient(
+  new RPCLink({
+    url: () => `${location.origin}/rpc`,
+    headers: () => ({ authorization: `Bearer ${accessKey.get() ?? ""}` }),
+  }),
+);
+
+export const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      staleTime: Number.POSITIVE_INFINITY,
+      // An answer from the server, such as "not found", stays the same. Only a lost one is retried.
+      retry: (count, error) => !(error instanceof ORPCError) && count < 2,
+    },
+  },
+});
+
+export function isSignedOut(error: unknown): boolean {
+  return error instanceof ORPCError && error.status === 401;
+}
+
+/** Messages from our own server are written for the owner. Anything else gets the fallback. */
+export function errorText(error: unknown, fallback: string): string {
+  return error instanceof ORPCError && error.code === "CONFLICT" ? error.message : fallback;
+}
+
+export const useBots = () => useQuery({ queryKey: ["bots"], queryFn: () => api.bots.list() });
+export const useThreads = () =>
+  useQuery({ queryKey: ["threads"], queryFn: () => api.threads.list() });
+export const useSkills = () => useQuery({ queryKey: ["skills"], queryFn: () => api.skills.list() });
+export const useEngines = () =>
+  useQuery({ queryKey: ["engines"], queryFn: () => api.engines.status(), staleTime: 60_000 });
+export const useMemories = (botId: string) =>
+  useQuery({ queryKey: ["memories", botId], queryFn: () => api.memories.list({ botId }) });
+export const useArtifacts = (threadId: string) =>
+  useQuery({ queryKey: ["artifacts", threadId], queryFn: () => api.artifacts.list({ threadId }) });
+
+/** Runs a change, then loads what it may have altered again. */
+export function useSave<Input, Output>(
+  save: (input: Input) => Promise<Output>,
+  onSaved?: (output: Output) => void,
+) {
+  return useMutation({
+    mutationFn: save,
+    onSuccess: async (output) => {
+      await queryClient.invalidateQueries();
+      onSaved?.(output);
+    },
+  });
+}

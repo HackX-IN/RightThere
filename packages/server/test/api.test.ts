@@ -1,6 +1,10 @@
 import { randomBytes } from "node:crypto";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { eq } from "drizzle-orm";
-import { describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it } from "vitest";
+import { createApp } from "../src/app.ts";
 import { secrets } from "../src/schema.ts";
 import { Vault } from "../src/vault.ts";
 import { HOST, start, TOKEN } from "./helpers.ts";
@@ -27,6 +31,46 @@ describe("access", () => {
     ["another host name", { host: "evil.example:8786" }, 403],
   ])("answers a request with %s", async (_, headers, status) => {
     expect((await call(headers as Record<string, string>)).status).toBe(status);
+  });
+});
+
+describe("the web app", () => {
+  const { db, vault, chat, events, engines } = start(quiet);
+  const dir = mkdtempSync(join(tmpdir(), "rightthere-web-"));
+  mkdirSync(join(dir, "dist"));
+  writeFileSync(join(dir, "dist", "index.html"), "the app");
+  writeFileSync(join(dir, "access-token"), SECRET);
+  const app = createApp({
+    services: { db, vault, chat, events, engines },
+    token: TOKEN,
+    hosts: [HOST],
+    origins: [`http://${HOST}`],
+    webDir: join(dir, "dist"),
+  });
+  const get = (path: string, headers = {}) =>
+    app.request(`http://${HOST}${path}`, { headers: { host: HOST, ...headers } });
+  afterAll(() => rmSync(dir, { recursive: true }));
+
+  it("is served with a policy that allows only its own scripts", async () => {
+    const page = await get("/");
+    expect(await page.text()).toBe("the app");
+    expect(page.headers.get("content-security-policy")).toContain("script-src 'self';");
+    expect((await get("/", { host: "evil.example" })).status).toBe(403);
+  });
+
+  it.each(["/../access-token", "/..%2faccess-token", "/..%5caccess-token", "/%2e%2e/access-token"])(
+    "does not serve files outside its folder: %s",
+    async (path) => {
+      expect(await (await get(path)).text()).not.toContain(SECRET);
+    },
+  );
+
+  it("shows a bot-made page without our origin and without network", async () => {
+    const policy = (await get("/viewer")).headers.get("content-security-policy") ?? "";
+    expect(policy).toContain("sandbox allow-scripts;");
+    expect(policy).not.toContain("allow-same-origin");
+    expect(policy).toContain("default-src 'none'");
+    expect(policy).not.toContain("connect-src");
   });
 });
 
@@ -142,4 +186,18 @@ it("streams typing and changes", async () => {
   await api.messages.send({ threadId, text: "hi" });
   await listening;
   expect(seen).toContain("changed");
+});
+
+it("lists the newest message of each chat", async () => {
+  const { api, addBot, settled } = start(quiet);
+  const { id } = await api.threads.create({ title: "Trip", botIds: [await addBot("Mira")] });
+  expect((await api.threads.list())[0]?.last).toBeNull();
+  await api.messages.send({ threadId: id, text: "hello" });
+  await settled(id);
+  expect((await api.threads.list())[0]?.last).toMatchObject({
+    author: "bot",
+    authorName: "Mira",
+    status: "done",
+    preview: "ok",
+  });
 });

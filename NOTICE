@@ -8,3 +8,10 @@ Copyright 2026 Rakazo contributors
 Licensed under the Apache License, Version 2.0
 Used in: packages/llm/src/cli-process.ts, packages/llm/src/claude-cli.ts
 Changes: rewritten for RightThere, stateless calls, Windows process handling, own error types.
+
+Rakazo (https://github.com/elie222/rakazo), commit a167bc0
+Copyright 2026 Rakazo contributors
+Licensed under the Apache License, Version 2.0
+Used in: packages/web/src. Each adapted file says so in its first line.
+Changes: layout and components kept, rebuilt on our own API; our own name, colours, characters and
+wording; screens for features we do not have left out.

@@ -1,0 +1,12 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "preview",
+      "runtimeExecutable": "node",
+      "runtimeArgs": ["packages/server/test/preview.ts", "8799"],
+      "port": 8799,
+      "url": "http://127.0.0.1:8799"
+    }
+  ]
+}

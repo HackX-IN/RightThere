@@ -1,0 +1,46 @@
+import { useState } from "react";
+import { accessKey, isSignedOut, queryClient, useBots } from "./lib/api.ts";
+import { Onboarding } from "./shell/onboarding.tsx";
+import { Shell } from "./shell/shell.tsx";
+import { SignIn } from "./shell/sign-in.tsx";
+import { Button } from "./ui/button.tsx";
+import { Spinner } from "./ui/spinner.tsx";
+
+export function App() {
+  const [signedIn, setSignedIn] = useState(() => accessKey.get() !== null);
+  return signedIn ? (
+    <Main onSignedOut={() => setSignedIn(false)} />
+  ) : (
+    <SignIn onDone={() => setSignedIn(true)} />
+  );
+}
+
+function Main({ onSignedOut }: { onSignedOut: () => void }) {
+  const bots = useBots();
+  const signOut = () => {
+    accessKey.clear();
+    queryClient.clear();
+    onSignedOut();
+  };
+  if (isSignedOut(bots.error)) return <SignIn onDone={() => void bots.refetch()} expired />;
+  if (bots.data) {
+    return bots.data.length === 0 ? <Onboarding /> : <Shell bots={bots.data} onSignOut={signOut} />;
+  }
+  return (
+    <main className="grid h-full place-items-center p-6 text-center">
+      {bots.isError ? (
+        <div>
+          <h1 className="text-heading2 font-medium">Can't reach RightThere</h1>
+          <p className="mt-2 text-body text-muted-foreground">
+            Check that it is running on this computer.
+          </p>
+          <Button className="mt-5" onClick={() => void bots.refetch()}>
+            Try again
+          </Button>
+        </div>
+      ) : (
+        <Spinner className="size-5 text-muted-foreground" />
+      )}
+    </main>
+  );
+}

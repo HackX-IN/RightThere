@@ -1,0 +1,153 @@
+/**
+ * Runs the built app with made-up bots and scripted replies, to look at the screens without using
+ * anyone's plan: `node packages/server/test/preview.ts`. Everything is in memory.
+ */
+import { join } from "node:path";
+import { serve } from "@hono/node-server";
+import { createApp } from "../src/app.ts";
+import { artifacts, messages } from "../src/schema.ts";
+import { start } from "./helpers.ts";
+
+const port = Number(process.argv[2] ?? 8799);
+const token = "preview-key-that-opens-only-this-made-up-data";
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+let tried = false;
+const world = start(async function* ({ prompt }) {
+  await wait(1500);
+  if (/fail/i.test(prompt.slice(-200))) throw new Error("scripted");
+  const reply =
+    "Here is the short version.\n\n1. **Trains** leave every hour.\n2. The *9:12* is the quiet one.\n\n| Train | Price |\n| --- | --- |\n| 9:12 | 24 |\n| 10:12 | 31 |\n\nShall I keep looking?";
+  if (/halfway/i.test(prompt.slice(-200)) && !tried) {
+    tried = true;
+    yield "FIRST TRY ";
+    await wait(500);
+    throw new Error("scripted");
+  }
+  for (const part of reply.match(/.{1,6}/gs) ?? []) {
+    await wait(60);
+    yield part;
+  }
+});
+const { api, db, vault, chat, events, engine, engines } = world;
+// The helper names its engine "fake"; the app expects a real name.
+delete engines.fake;
+engines.claude = engine;
+const bot = async (name: string, avatar: string, role = "") =>
+  (await api.bots.create({ name, avatar, role, engine: "claude", model: "sonnet" })).id;
+
+if (!process.argv.includes("--empty")) {
+  const mira = await bot(
+    "Mira",
+    "fox:#c25a26",
+    "You plan trips. Short answers, always with prices.",
+  );
+  const otto = await bot("Otto", "robot:#2f74c0", "You keep an eye on the numbers.");
+  const june = await bot("June", "bunny:#a4489c");
+  const say = async (threadId: string, rows: [string | null, string, string?][]) => {
+    let at = Date.now() - rows.length * 60_000 - 3_600_000;
+    for (const [botId, text, status = "done"] of rows) {
+      at += 60_000;
+      const name = { [mira]: "Mira", [otto]: "Otto", [june]: "June" }[botId ?? ""] ?? "You";
+      const [row] = await db
+        .insert(messages)
+        .values({
+          threadId,
+          author: botId ? "bot" : "owner",
+          botId,
+          authorName: name,
+          text,
+          status: status as "done",
+          createdAt: at,
+          ...(status === "failed" && { error: "usage_limit" }),
+        } as typeof messages.$inferInsert)
+        .returning();
+      if (text.startsWith("I made") && row) {
+        for (const [kind, title, content] of [
+          [
+            "chart",
+            "Spending by month",
+            JSON.stringify({
+              type: "bar",
+              labels: ["Aug", "Sep", "Oct", "Nov", "Dec"],
+              series: [
+                { name: "Travel", values: [320, 410, 180, 260, 540] },
+                { name: "Food", values: [410, 390, 430, 402, 470] },
+              ],
+            }),
+          ],
+          [
+            "chart",
+            "Steps this week",
+            JSON.stringify({
+              type: "line",
+              labels: ["Mon", "Tue", "Wed", "Thu", "Fri"],
+              series: [{ name: "Steps", values: [5200, 8100, 6400, 9800, 7300] }],
+            }),
+          ],
+          [
+            "chart",
+            "Where the money went",
+            JSON.stringify({
+              type: "pie",
+              labels: ["Rent", "Food", "Travel", "Fun"],
+              series: [{ name: "Euros", values: [820, 470, 540, 130] }],
+            }),
+          ],
+          ["table", "Trains to Lisbon", "Train,Leaves,Price\nIC 512,09:12,24\nAP 121,10:12,31"],
+          [
+            "html",
+            "Packing list",
+            "<h1>Packing</h1><button onclick=\"this.textContent='Clicked'\">Try me</button>",
+          ],
+        ] as const) {
+          await db
+            .insert(artifacts)
+            .values({ threadId, messageId: row.id, kind, title, content } as never);
+        }
+      }
+    }
+  };
+  const failed = await api.threads.create({ title: "June", botIds: [june] });
+  await say(failed.id, [
+    [null, "Can you sum up my week?"],
+    [june, "", "failed"],
+  ]);
+  const group = await api.threads.create({ title: "Lisbon trip", botIds: [mira, otto, june] });
+  await say(group.id, [
+    [null, "@Mira find a train for Friday. @Otto check it against my budget."],
+    [mira, "The 9:12 on Friday is 24 euros and has free seats."],
+    [otto, "That fits. You have 180 euros left for travel this month."],
+    [june, "I put it on your list."],
+  ]);
+  const direct = await api.threads.create({ title: "Mira", botIds: [mira] });
+  await say(direct.id, [
+    [null, "I want to be in Lisbon on Friday before lunch."],
+    [
+      mira,
+      "Two trains get you there in time.\n\n- **IC 512**, 9:12, 24 euros, arrives 11:58\n- **AP 121**, 10:12, 31 euros, arrives 12:40\n\nI would take the first one. See [the timetable](https://example.com/timetable?day=friday).",
+    ],
+    [null, "Good. Show me what I spent this year too."],
+    [mira, "I made a chart, a table of the trains and a packing list."],
+  ]);
+  await api.memories.add({ botId: mira, text: "Prefers to arrive before noon." });
+  await api.memories.add({ botId: mira, text: "Travels with hand luggage only." });
+  await api.skills.save({
+    name: "Weekly report",
+    description: "When asked for a summary of the week",
+    body: "Three points, most important first.",
+  });
+}
+
+const hosts = [`127.0.0.1:${port}`];
+const app = createApp({
+  services: { db, vault, chat, events, engines },
+  token,
+  hosts,
+  origins: hosts.map((host) => `http://${host}`),
+  webDir: join(import.meta.dirname, "../../web/dist"),
+  report: (line) => console.error(line),
+});
+serve({ fetch: app.fetch, port, hostname: "127.0.0.1" }, () =>
+  console.log(`http://127.0.0.1:${port} key: ${token}`),
+);

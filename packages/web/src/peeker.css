@@ -1,0 +1,211 @@
+.peeker {
+  display: block;
+  flex: none;
+  overflow: hidden;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--peek) 26%, white);
+}
+
+.peeker svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.peeker :is(g, rect, path) {
+  transform-box: fill-box;
+}
+
+.peeker-body {
+  transform-origin: 50% 100%;
+}
+
+.peeker-gaze {
+  transform: translate(var(--gaze-x, 0), var(--gaze-y, 0));
+}
+
+.peeker-open {
+  transform-origin: center;
+}
+
+.peeker-shut {
+  opacity: 0;
+}
+
+.peeker-top {
+  transform-origin: 50% 100%;
+}
+
+.peeker[data-mood="sad"] .peeker-mouth {
+  transform: scaleY(-1);
+  transform-origin: center;
+}
+
+.peeker[data-mood="sad"] .peeker-pupils {
+  transform: translateY(2.6px);
+}
+
+.peeker[data-mood="sad"] .peeker-body {
+  transform: translateY(5px);
+}
+
+.peeker[data-mood="asleep"] {
+  filter: saturate(0.45);
+}
+
+.peeker[data-mood="asleep"] .peeker-body {
+  transform: translateY(6px);
+}
+
+.peeker[data-mood="asleep"] .peeker-open {
+  opacity: 0;
+}
+
+.peeker[data-mood="asleep"] .peeker-shut {
+  opacity: 1;
+}
+
+/* A working bot is also marked by a ring, so the state never depends on movement alone. */
+.peeker:is([data-mood="thinking"], [data-mood="writing"]) {
+  box-shadow: 0 0 0 2px var(--status-working);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .peeker-gaze {
+    transition: transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+
+  /* Popping up. Ends without a transform, so every mood starts from the same place. */
+  .peeker .peeker-body {
+    animation: peeker-arrive 460ms cubic-bezier(0.34, 1.45, 0.5, 1);
+  }
+
+  /* The reply is done. */
+  .peeker[data-finished] .peeker-body {
+    animation: peeker-hop 620ms cubic-bezier(0.3, 0, 0.3, 1);
+  }
+
+  .peeker[data-mood="idle"] .peeker-open {
+    animation: peeker-blink 5s var(--peek-delay) infinite;
+  }
+
+  .peeker[data-mood="thinking"] .peeker-body {
+    animation: peeker-sway 2.6s ease-in-out infinite;
+  }
+
+  .peeker[data-mood="thinking"] .peeker-pupils {
+    animation: peeker-wonder 2.6s ease-in-out infinite;
+  }
+
+  .peeker[data-mood="writing"] .peeker-body {
+    animation: peeker-nod 640ms ease-in-out infinite;
+  }
+
+  .peeker[data-mood="writing"] .peeker-pupils {
+    transform: translateY(2px);
+  }
+
+  .peeker[data-mood="writing"] .peeker-paw {
+    animation: peeker-tap 320ms ease-in-out infinite alternate;
+  }
+
+  .peeker[data-mood="writing"] .peeker-paw:last-child {
+    animation-delay: -320ms;
+  }
+
+  .peeker:is([data-mood="thinking"], [data-mood="writing"]) .peeker-top {
+    animation: peeker-wiggle 900ms ease-in-out infinite;
+  }
+
+  .peeker[data-mood="asleep"] .peeker-body {
+    animation: peeker-breathe 3.6s ease-in-out infinite;
+  }
+}
+
+@keyframes peeker-arrive {
+  from {
+    transform: translateY(34px);
+  }
+}
+
+@keyframes peeker-hop {
+  0%,
+  100% {
+    transform: none;
+  }
+  18% {
+    transform: scale(1.06, 0.9);
+  }
+  48% {
+    transform: translateY(-9px) scale(0.97, 1.04);
+  }
+  78% {
+    transform: scale(1.04, 0.95);
+  }
+}
+
+@keyframes peeker-blink {
+  0%,
+  94%,
+  100% {
+    transform: none;
+  }
+  97% {
+    transform: scaleY(0.08);
+  }
+}
+
+@keyframes peeker-sway {
+  0%,
+  100% {
+    transform: translateX(-2.5px) rotate(-3deg);
+  }
+  50% {
+    transform: translateX(2.5px) rotate(3deg);
+  }
+}
+
+@keyframes peeker-wonder {
+  0%,
+  100% {
+    transform: translate(-2px, -2.2px);
+  }
+  50% {
+    transform: translate(2px, -2.2px);
+  }
+}
+
+@keyframes peeker-nod {
+  50% {
+    transform: translateY(2px);
+  }
+}
+
+@keyframes peeker-tap {
+  from {
+    transform: translateY(0);
+  }
+  to {
+    transform: translateY(-5px);
+  }
+}
+
+@keyframes peeker-wiggle {
+  0%,
+  100% {
+    transform: rotate(-3deg);
+  }
+  50% {
+    transform: rotate(3deg);
+  }
+}
+
+@keyframes peeker-breathe {
+  0%,
+  100% {
+    transform: translateY(6px);
+  }
+  50% {
+    transform: translateY(4px) scaleY(1.03);
+  }
+}

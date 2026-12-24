@@ -40,7 +40,7 @@ export function start(script: Script, path = ":memory:", key = randomBytes(32)) 
   const vault = new Vault(db, key);
   const events = new Events();
   const engine = new FakeEngine(script);
-  const engines = { fake: engine };
+  const engines: Record<string, Engine> = { fake: engine };
   const chat = new Chat(db, engines, events);
   const reports: string[] = [];
   const app = createApp({
@@ -70,7 +70,7 @@ export function start(script: Script, path = ":memory:", key = randomBytes(32)) 
     }
     throw new Error("The thread never settled.");
   };
-  return { db, vault, chat, events, engine, app, api, reports, addBot, settled };
+  return { db, vault, chat, events, engine, engines, app, api, reports, addBot, settled };
 }
 
 export function untilAborted(signal?: AbortSignal): Promise<never> {

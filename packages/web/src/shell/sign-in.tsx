@@ -1,0 +1,72 @@
+// Adapted from Rakazo (https://github.com/elie222/rakazo), commit a167bc0, Apache-2.0. Changed for RightThere; see NOTICE.
+import { useState } from "react";
+import { BotAvatar } from "../bots/avatar.tsx";
+import { accessKey, api, isSignedOut, useSave } from "../lib/api.ts";
+import { Button } from "../ui/button.tsx";
+import { Input } from "../ui/input.tsx";
+import { Label } from "../ui/label.tsx";
+
+export function SignIn({ onDone, expired = false }: { onDone: () => void; expired?: boolean }) {
+  const [key, setKey] = useState("");
+  const signIn = useSave(async () => {
+    accessKey.set(key.trim());
+    try {
+      await api.bots.list();
+    } catch (error) {
+      accessKey.clear();
+      throw error;
+    }
+  }, onDone);
+  return (
+    <main className="grid h-full place-items-center overflow-y-auto p-6">
+      <form
+        className="flex w-full max-w-sm flex-col items-center"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (key.trim()) signIn.mutate(undefined);
+        }}
+      >
+        <BotAvatar look={{ kind: "sprout", color: "#0f8f7c" }} size={76} />
+        <h1 className="mt-6 text-center text-display font-medium">Welcome back</h1>
+        <p className="mt-3 text-center text-body text-muted-foreground">
+          {expired
+            ? "This key no longer works. Enter the current one."
+            : "Your bots are on this computer. Enter your access key to open them."}
+        </p>
+        <Label htmlFor="access-key" className="mt-8 self-start text-muted-foreground">
+          Access key
+        </Label>
+        <Input
+          id="access-key"
+          type="password"
+          size="xl"
+          className="mt-2"
+          autoFocus
+          autoComplete="off"
+          value={key}
+          onChange={(event) => setKey(event.target.value)}
+          aria-describedby="access-key-help"
+        />
+        <p id="access-key-help" className="mt-2 self-start text-body-sm text-muted-foreground">
+          It is in the file <code>access-token</code>, inside the <code>.rightthere</code> folder of
+          your user folder.
+        </p>
+        {signIn.isError ? (
+          <p role="alert" className="mt-3 self-start text-body text-destructive">
+            {isSignedOut(signIn.error)
+              ? "That key is not right."
+              : "Can't reach RightThere. Check that it is running."}
+          </p>
+        ) : null}
+        <Button
+          type="submit"
+          size="xl"
+          className="mt-5 w-full"
+          disabled={!key.trim() || signIn.isPending}
+        >
+          Continue
+        </Button>
+      </form>
+    </main>
+  );
+}

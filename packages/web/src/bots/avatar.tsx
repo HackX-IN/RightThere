@@ -1,0 +1,291 @@
+import type { CSSProperties, ReactNode } from "react";
+import { useEffect, useRef, useState } from "react";
+import { cn } from "../lib/utils.ts";
+
+export const COLORS = [
+  "#0f8f7c",
+  "#2f74c0",
+  "#6a5acd",
+  "#a4489c",
+  "#c5455b",
+  "#c25a26",
+  "#97700f",
+  "#4f8a35",
+  "#4a6274",
+] as const;
+
+/** What the eyes, paws and body are doing. The movements are in peeker.css. */
+export type Mood = "idle" | "thinking" | "writing" | "sad" | "asleep";
+
+const INK = "#13211e";
+const BODY = "var(--peek)";
+const LIGHT = "color-mix(in srgb, var(--peek) 72%, white)";
+const DARK = "color-mix(in srgb, var(--peek) 62%, black)";
+
+/** What tells one Peeker from another. Drawn behind the head on a 64 by 64 canvas. */
+const TOPS = {
+  bear: (
+    <>
+      <circle cx="18" cy="21" r="8" fill={BODY} />
+      <circle cx="46" cy="21" r="8" fill={BODY} />
+      <circle cx="18" cy="21" r="3.8" fill={LIGHT} />
+      <circle cx="46" cy="21" r="3.8" fill={LIGHT} />
+    </>
+  ),
+  cat: (
+    <>
+      <path d="M14 34 13 9q0-2 2-1l15 10z" fill={BODY} />
+      <path d="m50 34 1-25q0-2-2-1L34 18z" fill={BODY} />
+      <path d="m17 24-.5-9 7 5z" fill={LIGHT} />
+      <path d="m47 24 .5-9-7 5z" fill={LIGHT} />
+    </>
+  ),
+  bunny: (
+    <>
+      <rect x="18" y="1" width="10" height="30" rx="5" fill={BODY} transform="rotate(-7 23 28)" />
+      <rect x="36" y="1" width="10" height="30" rx="5" fill={BODY} transform="rotate(7 41 28)" />
+      <rect x="21" y="6" width="4" height="18" rx="2" fill={LIGHT} transform="rotate(-7 23 28)" />
+      <rect x="39" y="6" width="4" height="18" rx="2" fill={LIGHT} transform="rotate(7 41 28)" />
+    </>
+  ),
+  sprout: (
+    <>
+      <path d="M32 24V13" stroke={DARK} strokeWidth="3" strokeLinecap="round" />
+      <path d="M32 14C22 15 18 10 18 4c9-1 14 3 14 10" fill="#7cc04b" />
+      <path d="M32 14c0-7 4-10 12-10 0 7-4 11-12 10" fill="#5aa032" />
+    </>
+  ),
+  spark: (
+    <>
+      <path d="M25 24 20 11M39 24l5-13" stroke={DARK} strokeWidth="3" strokeLinecap="round" />
+      <circle cx="19.5" cy="9" r="4.5" fill="#ffc94d" />
+      <circle cx="44.5" cy="9" r="4.5" fill="#ffc94d" />
+    </>
+  ),
+  dragon: (
+    <>
+      <path d="M17 28q-7-9-3-17 3 8 12 11zM47 28q7-9 3-17-3 8-12 11z" fill="#f4e3c1" />
+      <path d="m25 22 7-13 7 13z" fill={DARK} />
+    </>
+  ),
+  chick: (
+    <path
+      d="M32 24c-2-6-6-7-8-6 1 3 3 5 5 6M32 24c-1-7 0-11 3-14 2 4 1 10-1 14M33 24c2-5 5-7 9-6-1 3-4 5-6 6"
+      fill={DARK}
+    />
+  ),
+  frog: (
+    <>
+      <circle cx="21" cy="25" r="10" fill={BODY} />
+      <circle cx="43" cy="25" r="10" fill={BODY} />
+    </>
+  ),
+  robot: (
+    <>
+      <path d="M32 22V11" stroke={DARK} strokeWidth="3" />
+      <circle cx="32" cy="9" r="4.5" fill="#ff8a70" />
+      <path d="M9 34h46v9H9z" fill={DARK} />
+    </>
+  ),
+  fox: (
+    <>
+      <path d="M14 40 11 13q0-2 2-1l16 11z" fill={BODY} />
+      <path d="m50 40 3-27q0-2-2-1L35 23z" fill={BODY} />
+      <path d="M11.7 19 11 13q0-2 2-1l6 4.2zM52.3 19l.7-6q0-2-2-1l-6 4.2z" fill={INK} />
+    </>
+  ),
+} satisfies Record<string, ReactNode>;
+
+export type Kind = keyof typeof TOPS;
+export const KINDS = Object.keys(TOPS) as Kind[];
+
+export interface Look {
+  color: string;
+  kind: Kind;
+}
+
+const seedOf = (text: string) =>
+  [...text].reduce((sum, letter) => (sum * 31 + letter.charCodeAt(0)) >>> 0, 7);
+
+const pick = <T,>(list: readonly T[], seed: number) => list[seed % list.length] as T;
+
+/** Saved as `kind:color`. Anything else, such as an old backup, gets a look from the bot's id. */
+export function readLook(avatar: string, id: string): Look {
+  const [kind = "", color = ""] = avatar.split(":");
+  const seed = seedOf(id);
+  return {
+    kind: KINDS.find((known) => known === kind) ?? pick(KINDS, seed),
+    color: COLORS.find((known) => known === color) ?? pick(COLORS, seed >>> 4),
+  };
+}
+
+export const writeLook = ({ kind, color }: Look) => `${kind}:${color}`;
+
+export function randomLook(): Look {
+  return {
+    kind: pick(KINDS, Math.floor(Math.random() * 1000)),
+    color: pick(COLORS, Math.floor(Math.random() * 1000)),
+  };
+}
+
+function Face({ kind }: { kind: Kind }) {
+  // A frog's eyes sit on top of its head.
+  const y = kind === "frog" ? 25 : 37;
+  const [left, right] = kind === "frog" ? [21, 43] : [25, 39];
+  return (
+    <>
+      {kind === "fox" ? <path d="M18 47q4-6 14-2 10-4 14 2v12H18z" fill="#fff6ea" /> : null}
+      <g className="peeker-open">
+        <ellipse cx={left} cy={y} rx="5.6" ry="6.4" fill="#fff" />
+        <ellipse cx={right} cy={y} rx="5.6" ry="6.4" fill="#fff" />
+        <g className="peeker-gaze">
+          <g className="peeker-pupils">
+            <circle cx={left} cy={y} r="3.4" fill={INK} />
+            <circle cx={right} cy={y} r="3.4" fill={INK} />
+            <circle cx={left + 1.2} cy={y - 1.3} r="1.1" fill="#fff" />
+            <circle cx={right + 1.2} cy={y - 1.3} r="1.1" fill="#fff" />
+          </g>
+        </g>
+      </g>
+      <path
+        className="peeker-shut"
+        d={`M${left - 4} ${y}q4 4 8 0M${right - 4} ${y}q4 4 8 0`}
+        fill="none"
+        stroke={INK}
+        strokeWidth="2.2"
+        strokeLinecap="round"
+      />
+      {kind === "chick" ? (
+        <path d="M28 43h8l-4 5z" fill="#ffb02e" />
+      ) : (
+        <path
+          className="peeker-mouth"
+          d="M29 45q3 2.6 6 0"
+          fill="none"
+          stroke={INK}
+          strokeWidth="1.8"
+          strokeLinecap="round"
+        />
+      )}
+    </>
+  );
+}
+
+/** Turns the eyes of a large Peeker to the pointer. */
+function useGaze(on: boolean) {
+  const ref = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (!on || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    let frame = 0;
+    const look = (event: PointerEvent) => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        const box = ref.current?.getBoundingClientRect();
+        if (!box) return;
+        const x = event.clientX - box.left - box.width / 2;
+        const y = event.clientY - box.top - box.height / 2;
+        const reach = 2 / Math.max(Math.hypot(x, y), 60);
+        ref.current?.style.setProperty("--gaze-x", `${x * reach}px`);
+        ref.current?.style.setProperty("--gaze-y", `${y * reach}px`);
+      });
+    };
+    addEventListener("pointermove", look, { passive: true });
+    return () => {
+      cancelAnimationFrame(frame);
+      removeEventListener("pointermove", look);
+    };
+  }, [on]);
+  return ref;
+}
+
+/** A Peeker: RightThere's own bot characters, who look out over the edge of their window. */
+export function BotAvatar({
+  look,
+  size,
+  mood = "idle",
+  className,
+}: {
+  look: Look;
+  size: number;
+  mood?: Mood;
+  className?: string;
+}) {
+  const ref = useGaze(size >= 64);
+  const [shown, setShown] = useState(mood);
+  const [finished, setFinished] = useState(false);
+  if (shown !== mood) {
+    setShown(mood);
+    setFinished(mood === "idle" && (shown === "thinking" || shown === "writing"));
+  }
+  const style = {
+    width: size,
+    height: size,
+    "--peek": look.color,
+    // Bots blink at their own time.
+    "--peek-delay": `${-(seedOf(look.kind + look.color) % 50) / 10}s`,
+  } as CSSProperties;
+  return (
+    <span
+      ref={ref}
+      aria-hidden="true"
+      data-mood={mood}
+      data-finished={finished || undefined}
+      className={cn("peeker", className)}
+      style={style}
+    >
+      <svg viewBox="0 0 64 64" aria-hidden="true">
+        <g className="peeker-body">
+          <g className="peeker-top">{TOPS[look.kind]}</g>
+          <rect
+            x={look.kind === "robot" ? 12 : 14}
+            y="21"
+            width={look.kind === "robot" ? 40 : 36}
+            height="54"
+            rx={look.kind === "robot" ? 8 : 18}
+            fill={BODY}
+          />
+          <Face kind={look.kind} />
+        </g>
+        <rect y="51" width="64" height="13" fill={DARK} />
+        <g fill={LIGHT}>
+          <rect className="peeker-paw" x="15" y="46" width="10" height="10" rx="5" />
+          <rect className="peeker-paw" x="39" y="46" width="10" height="10" rx="5" />
+        </g>
+      </svg>
+    </span>
+  );
+}
+
+const SLOTS: Record<number, { scale: number; places: string[] }> = {
+  2: { scale: 0.68, places: ["top-0 left-0", "right-0 bottom-0"] },
+  3: {
+    scale: 0.56,
+    places: ["top-0 left-1/2 -translate-x-1/2", "bottom-0 left-0", "right-0 bottom-0"],
+  },
+};
+
+export function GroupAvatar({
+  members,
+  size,
+  mood = "idle",
+}: {
+  members: Look[];
+  size: number;
+  mood?: Mood;
+}) {
+  const shown = members.slice(0, 3);
+  const [first] = shown;
+  const box = { width: size, height: size };
+  if (!first) return <span className="block flex-none rounded-full bg-muted" style={box} />;
+  const layout = SLOTS[shown.length];
+  if (!layout) return <BotAvatar look={first} size={size} mood={mood} />;
+  return (
+    <span aria-hidden="true" className="relative block flex-none" style={box}>
+      {shown.map((look, index) => (
+        <span key={layout.places[index]} className={cn("absolute flex", layout.places[index])}>
+          <BotAvatar look={look} size={Math.round(size * layout.scale)} mood={mood} />
+        </span>
+      ))}
+    </span>
+  );
+}

@@ -1,0 +1,94 @@
+import { describe, expect, it } from "vitest";
+import { insertMention, mentionQuery } from "../src/chat/mentions.ts";
+import { axisTicks, parseChart } from "../src/lib/chart-data.ts";
+import { parseCsv } from "../src/lib/csv.ts";
+import { needsSeparator, rosterTime, separatorTime } from "../src/lib/time.ts";
+
+describe("mentions", () => {
+  it.each([
+    ["@", 1, ""],
+    ["hi @mi", 6, "mi"],
+    ["(@Zoë", 5, "Zoë"],
+    ["me@example.com", 14, null],
+    ["@mira done", 10, null],
+  ])("reads %j", (draft, caret, text) => {
+    expect(mentionQuery(draft, caret)?.text ?? null).toBe(text);
+  });
+
+  it("puts the name where the caret was and keeps the rest", () => {
+    const query = mentionQuery("ask @mi about it", 7);
+    expect(query && insertMention("ask @mi about it", query, "Mira")).toEqual({
+      text: "ask @Mira about it",
+      caret: 10,
+    });
+  });
+});
+
+describe("charts from a bot", () => {
+  const chart = (over: object) =>
+    JSON.stringify({
+      type: "bar",
+      labels: ["a", "b"],
+      series: [{ name: "x", values: [1, 2] }],
+      ...over,
+    });
+
+  it("reads a good one", () => {
+    expect(parseChart(chart({}))?.series[0]?.values).toEqual([1, 2]);
+  });
+
+  it.each([
+    ["not JSON", "bar chart"],
+    ["null", "null"],
+    ["an unknown type", chart({ type: "radar" })],
+    ["a missing value", chart({ series: [{ name: "x", values: [1] }] })],
+    ["text as a value", chart({ series: [{ name: "x", values: [1, "2"] }] })],
+    ["an empty series entry", chart({ series: [null] })],
+    ["a negative slice", chart({ type: "pie", series: [{ name: "x", values: [1, -2] }] })],
+    ["an empty pie", chart({ type: "pie", series: [{ name: "x", values: [0, 0] }] })],
+  ])("refuses %s", (_, text) => {
+    expect(parseChart(text)).toBeNull();
+  });
+
+  it.each([
+    [
+      [320, 540],
+      [0, 200, 400, 600],
+    ],
+    [
+      [-3, 4],
+      [-4, -2, 0, 2, 4],
+    ],
+    [[0, 0], [0]],
+    [
+      [0.1, 0.3],
+      [0, 0.1, 0.2, 0.3],
+    ],
+  ])("covers %j with round steps", (values, ticks) => {
+    expect(axisTicks(values).slice(0, ticks.length)).toEqual(ticks);
+  });
+});
+
+it("reads quoted CSV cells", () => {
+  expect(parseCsv('a,b\r\n"x, ""y""","two\nlines"\n\n1,')).toEqual([
+    ["a", "b"],
+    ['x, "y"', "two\nlines"],
+    ["1", ""],
+  ]);
+});
+
+describe("times", () => {
+  const now = new Date(2026, 11, 25, 9, 0).getTime();
+  const at = (day: number, hour: number) => new Date(2026, 11, day, hour, 5).getTime();
+
+  it("names today and yesterday by the calendar, not by 24 hours", () => {
+    expect(rosterTime(at(24, 23), now)).toBe("Yesterday");
+    expect(separatorTime(at(25, 0), now)).toMatch(/^Today /);
+  });
+
+  it("separates a new day and a long pause", () => {
+    expect(needsSeparator(undefined, now)).toBe(true);
+    expect(needsSeparator(at(24, 23), at(25, 0))).toBe(true);
+    expect(needsSeparator(now - 60_000, now)).toBe(false);
+  });
+});

@@ -4,8 +4,11 @@ Snapshot of the work. Rewrite it with the `handoff` skill; do not append to it.
 
 ## Now
 
-**Phase 1, core app.** Phase 0 is closed with three tests parked (see `docs/product.md`). The backend of
-Phase 1 works. The app itself waits for the owner to pick a design direction. No remote repository yet.
+**Phase 1, core app.** The server and the web app work together. The Electron shell and Codex are
+missing. Phase 0 is closed with three tests parked (see `docs/product.md`). No remote repository yet.
+
+Run it: `pnpm --filter @rightthere/web build`, then `node packages/server/src/main.ts`, then open
+http://127.0.0.1:8786 and enter the key from `~/.rightthere/access-token`.
 
 ## Done
 
@@ -16,21 +19,28 @@ Phase 1 works. The app itself waits for the owner to pick a design direction. No
   artifacts, chat summaries, and an oRPC API on 127.0.0.1 with a token.
   `node packages/server/test/live.ts` ran two real bots through a handover, a saved memory, an artifact
   and a hard kill in mid-reply. It uses a little of the owner's plan.
-- `docs/design/build-directions.mjs <folder>` makes the three design mockups.
+- `packages/web`: every screen of Phase 1, following Rakazo (decision 18): sign-in, first run, chat list,
+  direct and group chats, bot and group panels, skills, artifacts with charts, settings, vault and
+  backup. Dark, light and phone sizes. The bot characters, the Peekers, are our own drawings.
+- `node packages/server/test/preview.ts 8799` runs the app with made-up data and scripted replies, so
+  screens can be checked without using a plan. `pnpm --filter @rightthere/web peekers` adds a sheet of
+  all characters at `/test/peekers.html`.
 - `pnpm check` passes on Windows. CI and macOS have never run.
-- Reviews: quick code reviews of the spikes and the server; findings fixed. The `security-review` skill
+- Reviews: quick code reviews of the spikes, the server and the web app; findings fixed. The `security-review` skill
   needs a remote and could not run, so the server had only our own `security-check`.
 
 ## Next
 
-1. Record the chosen direction in `docs/decisions.md`, then build the web UI and the Electron shell.
-2. Local/Remote switch, sign-in for the browser, and a sandboxed frame for HTML artifacts.
+1. Electron shell that starts the server and hands the key to the page, so nobody has to type it.
+2. Local/Remote switch.
 3. `CodexEngine` from `spikes/codex-cli.ts`, once the owner has signed in to Codex.
 4. API-key engines (optional providers), using the vault.
 
+Not tested yet: the web app with a real Claude reply, a real phone, a screen reader, and restoring a
+backup from the settings screen.
+
 ## Waiting on the owner
 
-- Pick a design direction: 1 Signal, 2 Lit windows or 3 Script.
 - Run `codex login`, then `pnpm codex` in `spikes/` tests a reply.
 - In `.env`, typed by them: `TELEGRAM_BOT_TOKEN`, `TELEGRAM_ALLOWED_USER_ID`, `MINIAPP_PUBLIC_URL` and
   `MEET_URL`. Then run `pnpm miniapp` and `pnpm meeting:join` in `spikes/`.
@@ -39,6 +49,7 @@ Phase 1 works. The app itself waits for the owner to pick a design direction. No
 
 ## Watch out
 
+- After changing `packages/web`, build it again; the server only serves `packages/web/dist`.
 - Bots have no tools yet. They save memory and artifacts with `<remember>` and `<artifact>` blocks in
   the reply (`reply.ts`). Skills are sent in full until tools exist in Phase 2.
 - In a group, a message without a mention goes to the bot that spoke last.

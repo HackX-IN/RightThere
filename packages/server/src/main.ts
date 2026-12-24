@@ -24,11 +24,13 @@ const events = new Events();
 const engines = { claude: new ClaudeCliEngine() };
 const chat = new Chat(db, engines, events);
 
+const webDir = join(import.meta.dirname, "../../web/dist");
 const hosts = [`127.0.0.1:${port}`, `localhost:${port}`];
 const app = createApp({
   services: { db, vault, chat, events, engines },
   token: loadToken(join(dataDir, "access-token")),
   hosts,
+  ...(existsSync(webDir) && { webDir }),
   origins: hosts.map((host) => `http://${host}`),
   report: (line) => console.error(line),
 });
