@@ -28,6 +28,7 @@ import { Input } from "../ui/input.tsx";
 import { OptionSelect } from "../ui/option-select.tsx";
 import { EngineRows } from "./engines.tsx";
 import { SETTINGS_CONTENT_WIDTH, SettingsGroup, SettingsRow, SettingsSwitchRow } from "./rows.tsx";
+import { ServerRow } from "./server-row.tsx";
 
 export type SettingsSection = "general" | "models" | "memory" | "vault" | "backup";
 
@@ -164,10 +165,7 @@ function General() {
           />
         }
       />
-      <SettingsRow
-        label="Where your bots live"
-        description={`This computer, ${location.host}. Nothing is stored anywhere else.`}
-      />
+      <ServerRow />
     </SettingsGroup>
   );
 }

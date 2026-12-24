@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { accessKey, isSignedOut, queryClient, useBots } from "./lib/api.ts";
+import { onThisComputer } from "./lib/desktop.ts";
 import { Onboarding } from "./shell/onboarding.tsx";
 import { Shell } from "./shell/shell.tsx";
 import { SignIn } from "./shell/sign-in.tsx";
@@ -32,7 +33,9 @@ function Main({ onSignedOut }: { onSignedOut: () => void }) {
         <div>
           <h1 className="text-heading2 font-medium">Can't reach RightThere</h1>
           <p className="mt-2 text-body text-muted-foreground">
-            Check that it is running on this computer.
+            {onThisComputer
+              ? "Check that it is running on this computer."
+              : "Check that your server is running."}
           </p>
           <Button className="mt-5" onClick={() => void bots.refetch()}>
             Try again

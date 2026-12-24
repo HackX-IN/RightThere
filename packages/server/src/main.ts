@@ -8,6 +8,7 @@ import { createApp } from "./app.ts";
 import { Chat } from "./chat.ts";
 import { openDatabase } from "./db.ts";
 import { Events } from "./events.ts";
+import { serverOrigin } from "./server-origin.ts";
 import { loadVaultKey, Vault } from "./vault.ts";
 
 const dataDir = resolve(process.env.RIGHTTHERE_DATA_DIR ?? join(homedir(), ".rightthere"));
@@ -26,17 +27,33 @@ const chat = new Chat(db, engines, events);
 
 const webDir = join(import.meta.dirname, "../../web/dist");
 const hosts = [`127.0.0.1:${port}`, `localhost:${port}`];
+const origins = hosts.map((host) => `http://${host}`);
+// The address of an HTTPS proxy on this machine. The server itself never listens to the network.
+const publicUrl = process.env.RIGHTTHERE_PUBLIC_URL;
+if (publicUrl) {
+  const origin = serverOrigin(publicUrl);
+  if (!origin) throw new Error("RIGHTTHERE_PUBLIC_URL must be an https address without a path.");
+  hosts.push(new URL(origin).host);
+  origins.push(origin);
+}
+const token = loadToken(join(dataDir, "access-token"));
 const app = createApp({
   services: { db, vault, chat, events, engines },
-  token: loadToken(join(dataDir, "access-token")),
+  token,
   hosts,
   ...(existsSync(webDir) && { webDir }),
-  origins: hosts.map((host) => `http://${host}`),
+  origins,
   report: (line) => console.error(line),
 });
 const server = serve({ fetch: app.fetch, port, hostname: "127.0.0.1" }, () => {
   console.log(`RightThere is running on http://127.0.0.1:${port}. Data: ${dataDir}`);
   chat.resume();
+  // Only the desktop app is at the other end. It cannot trust a port that something else may hold.
+  process.parentPort?.postMessage({ type: "ready", port, token });
+});
+server.once("error", (error: NodeJS.ErrnoException) => {
+  console.error(`Could not listen on port ${port}: ${error.code}`);
+  process.exit(error.code === "EADDRINUSE" ? 98 : 1);
 });
 
 let closing = false;
@@ -50,8 +67,7 @@ async function close(): Promise<void> {
 }
 process.once("SIGINT", close);
 process.once("SIGTERM", close);
-// The desktop app starts this as a child process and closes the channel to stop it.
-process.once("disconnect", close);
+process.parentPort?.once("message", () => void close().finally(() => process.exit(0)));
 
 function loadToken(path: string): string {
   if (!existsSync(path))

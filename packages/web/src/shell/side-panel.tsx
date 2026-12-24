@@ -32,7 +32,7 @@ export function SidePanel({
         target.blur();
         onClose();
       }}
-      className={`absolute inset-y-0 end-0 z-20 flex min-h-0 max-w-full shrink-0 flex-col overflow-hidden bg-background transition-[width] duration-150 ease-out focus:outline-none motion-reduce:transition-none lg:relative ${open ? "border-s border-sidebar-border max-lg:shadow-2xl" : ""}`}
+      className={`title-gap absolute inset-y-0 end-0 z-20 flex min-h-0 max-w-full shrink-0 flex-col overflow-hidden bg-background transition-[width] duration-150 ease-out focus:outline-none motion-reduce:transition-none lg:relative ${open ? "border-s border-sidebar-border max-lg:shadow-2xl" : ""}`}
       style={{ width: open ? width : 0 }}
     >
       {open ? (

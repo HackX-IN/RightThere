@@ -399,3 +399,16 @@ body,
   --series-7: #9887ef;
   --series-8: #eb6263;
 }
+
+/* The desktop app has no title bar of its own. This strip moves the window and holds its buttons. */
+[data-desktop] .title-gap {
+  padding-top: 32px;
+}
+
+[data-desktop] body::before {
+  position: fixed;
+  inset: 0 0 auto;
+  height: 32px;
+  content: "";
+  -webkit-app-region: drag;
+}

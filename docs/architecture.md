@@ -1,6 +1,7 @@
 # Architecture
 
-Only `packages/llm` and `packages/server` exist today. The rest is the agreed plan; add each part in its phase.
+`packages/llm`, `server`, `web` and `desktop` exist today. The rest is the agreed plan; add each part in
+its phase.
 
 ```text
  Desktop (Electron)      Browser        Telegram chat / call page
@@ -8,7 +9,7 @@ Only `packages/llm` and `packages/server` exist today. The rest is the agreed pl
         +------ HTTPS / WebSocket, auth ----------+
                             |
               RightThere backend (Node 24)
-   Local: child process on 127.0.0.1 | Remote: Docker on the owner's server
+   Local: Electron utility process on 127.0.0.1 | Remote: Docker on the owner's server
    +--------------------------------------------------------------+
    | router > per-thread queue > run loop > policy gate > tools   |
    | memory | schedules | voice | meetings | telegram             |
@@ -37,7 +38,9 @@ planned; add it only if checks become slow.
 - **Meeting audio stays on the device that captured it** when local transcription is chosen; only
   text goes to a remote backend.
 - **Clients re-read.** The server announces that something changed; clients fetch the new state.
-- **Local and Remote are separate.** Each has its own login. Moving data is an explicit export.
+- **Local and Remote are separate.** Each has its own login. Moving data is an explicit export. The
+  desktop app opens one at a time, and the local server stops while a remote one is open. A remote
+  server sits behind an HTTPS proxy on its own machine, named in `RIGHTTHERE_PUBLIC_URL`.
 
 ## Engine contract
 

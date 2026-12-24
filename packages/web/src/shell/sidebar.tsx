@@ -19,6 +19,7 @@ import {
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { BotAvatar, GroupAvatar, type Mood, readLook } from "../bots/avatar.tsx";
 import { api, type Bot, type Thread, useSave } from "../lib/api.ts";
+import { desktop, onThisComputer } from "../lib/desktop.ts";
 import { rosterTime } from "../lib/time.ts";
 import type { SettingsSection } from "../settings/settings-dialog.tsx";
 import { Button } from "../ui/button.tsx";
@@ -99,7 +100,7 @@ export function Sidebar(props: Props) {
           if (event.key === "Escape" && drawer && inside) onCloseDrawer();
         }}
         style={{ width: drawer ? "min(calc(100% - 48px), 316px)" : mini ? MINI : width }}
-        className={`z-40 min-h-0 shrink-0 flex-col border-e border-sidebar-border bg-sidebar text-sidebar-foreground md:relative md:flex ${drawer ? "absolute inset-y-0 start-0 flex" : "hidden"}`}
+        className={`title-gap z-40 min-h-0 shrink-0 flex-col border-e border-sidebar-border bg-sidebar text-sidebar-foreground md:relative md:flex ${drawer ? "absolute inset-y-0 start-0 flex" : "hidden"}`}
       >
         <div
           className={`flex items-center [&_button]:text-foreground/80 ${mini ? "flex-col gap-1 pt-2 pb-2" : "justify-end gap-1 px-3 pt-2 pb-2.5"}`}
@@ -516,8 +517,12 @@ function Footer({ mini, connected, onSettings, onSkills, onSignOut }: Props & { 
           {item(<ScrollText strokeWidth={1.75} />, "Skills", onSkills)}
           {item(<KeyRound strokeWidth={1.75} />, "Vault", () => onSettings("vault"))}
           {item(<Database strokeWidth={1.75} />, "Backup", () => onSettings("backup"))}
-          <div className="my-1 border-t border-border" />
-          {item(<LogOut strokeWidth={1.75} />, "Sign out", onSignOut)}
+          {desktop ? null : (
+            <>
+              <div className="my-1 border-t border-border" />
+              {item(<LogOut strokeWidth={1.75} />, "Sign out", onSignOut)}
+            </>
+          )}
         </PopoverContent>
       </Popover>
       {mini ? null : <Connection connected={connected} onModels={() => onSettings("models")} />}
@@ -544,7 +549,7 @@ function Connection({ connected, onModels }: { connected: boolean; onModels: () 
     >
       <span className={`size-2 rounded-full ${shown ? "bg-working-dot" : "bg-warning"}`} />
       <span role="status" className="truncate">
-        {shown ? "On this computer" : "Reconnecting…"}
+        {shown ? (onThisComputer ? "On this computer" : "On your server") : "Reconnecting…"}
       </span>
     </Button>
   );

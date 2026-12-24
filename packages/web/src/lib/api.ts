@@ -3,6 +3,7 @@ import { RPCLink } from "@orpc/client/fetch";
 import type { RouterClient } from "@orpc/server";
 import type { router } from "@rightthere/server";
 import { QueryClient, useMutation, useQuery } from "@tanstack/react-query";
+import { desktop } from "./desktop.ts";
 
 type Api = RouterClient<typeof router>;
 export type Bot = Awaited<ReturnType<Api["bots"]["list"]>>[number];
@@ -15,10 +16,19 @@ export type EngineInfo = Awaited<ReturnType<Api["engines"]["status"]>>[number];
 
 const KEY = "access-key";
 
+// The desktop app keeps the key itself, so there it only stays in memory.
+let desktopKey: string | null = null;
+
 export const accessKey = {
-  get: () => localStorage.getItem(KEY),
-  set: (value: string) => localStorage.setItem(KEY, value),
-  clear: () => localStorage.removeItem(KEY),
+  get: () => (desktop ? desktopKey : localStorage.getItem(KEY)),
+  set: (value: string) => {
+    if (desktop) desktopKey = value;
+    else localStorage.setItem(KEY, value);
+  },
+  clear: () => {
+    if (desktop) desktopKey = null;
+    else localStorage.removeItem(KEY);
+  },
 };
 
 export const api: Api = createORPCClient(

@@ -1,0 +1,10 @@
+// Runs in the sandbox, where only CommonJS works. The page gets these calls and nothing else.
+const { contextBridge, ipcRenderer } = require("electron");
+
+contextBridge.exposeInMainWorld("desktop", {
+  platform: process.platform,
+  connection: () => ipcRenderer.invoke("connection"),
+  openServer: (address, key) => ipcRenderer.invoke("use-server", { address, key }),
+  openThisComputer: () => ipcRenderer.invoke("use-this-computer"),
+  saveKey: (key) => ipcRenderer.invoke("save-key", key),
+});

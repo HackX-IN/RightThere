@@ -10,5 +10,6 @@ is nothing to install yet.
 - [Security](docs/security.md)
 
 To develop: install Node 24 and pnpm, then run `pnpm install` and `pnpm check`.
+To open the desktop app from the source: `pnpm desktop`.
 
 Licensed under [Apache-2.0](LICENSE). See [NOTICE](NOTICE) for adapted work.

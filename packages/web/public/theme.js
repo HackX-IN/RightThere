@@ -9,5 +9,6 @@
   };
   apply();
   light.addEventListener("change", apply);
+  if (window.desktop) root.dataset.desktop = window.desktop.platform;
   if (navigator.platform.startsWith("Mac")) root.dataset.os = "mac";
 }

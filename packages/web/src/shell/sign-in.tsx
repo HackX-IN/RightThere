@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { BotAvatar } from "../bots/avatar.tsx";
 import { accessKey, api, isSignedOut, useSave } from "../lib/api.ts";
+import { desktop } from "../lib/desktop.ts";
 import { Button } from "../ui/button.tsx";
 import { Input } from "../ui/input.tsx";
 import { Label } from "../ui/label.tsx";
@@ -12,6 +13,7 @@ export function SignIn({ onDone, expired = false }: { onDone: () => void; expire
     accessKey.set(key.trim());
     try {
       await api.bots.list();
+      await desktop?.saveKey(key.trim());
     } catch (error) {
       accessKey.clear();
       throw error;
