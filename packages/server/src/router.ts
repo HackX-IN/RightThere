@@ -18,6 +18,7 @@ import {
   toolSources,
 } from "./schema.ts";
 import { approvalRoutes, auditRoutes, toolRoutes } from "./tool-router.ts";
+import { callRoutes, meetingRoutes, voiceRoutes } from "./voice-router.ts";
 import { browserRoutes, diagnosticsRoutes, scheduleRoutes, telegramRoutes } from "./work-router.ts";
 
 const PAGE = 50;
@@ -465,6 +466,9 @@ export const router = {
   approvals: approvalRoutes,
   schedules: scheduleRoutes,
   telegram: telegramRoutes,
+  voice: voiceRoutes,
+  calls: callRoutes,
+  meetings: meetingRoutes,
   browser: browserRoutes,
   diagnostics: diagnosticsRoutes,
   audit: auditRoutes,

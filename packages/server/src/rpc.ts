@@ -3,15 +3,19 @@ import type { Engine } from "@rightthere/llm";
 import { z } from "zod";
 import { BackupError } from "./backup.ts";
 import type { BrowserTools } from "./browser.ts";
+import type { Calls } from "./calls.ts";
 import { type Chat, ChatError } from "./chat.ts";
 import type { Db } from "./db.ts";
+import type { Ears } from "./ears.ts";
 import type { Events } from "./events.ts";
+import type { Meetings } from "./meetings.ts";
 import type { Schedules } from "./schedules.ts";
 import type { Telegram } from "./telegram.ts";
 import type { ToolSettings } from "./tool-settings.ts";
 import { NotStartedError } from "./tool-source.ts";
 import { type Toolbox, ToolboxError } from "./toolbox.ts";
 import type { Vault } from "./vault.ts";
+import type { Voices } from "./voices.ts";
 
 export interface Services {
   db: Db;
@@ -23,6 +27,10 @@ export interface Services {
   toolSettings: ToolSettings;
   schedules: Schedules;
   telegram: Telegram;
+  ears: Ears;
+  voices: Voices;
+  calls: Calls;
+  meetings: Meetings;
   browser?: BrowserTools;
   dataDir: string;
   /** The last lines written for whoever runs this, already without secrets and content. */

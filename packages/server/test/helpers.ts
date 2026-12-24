@@ -1,12 +1,17 @@
 import { randomBytes } from "node:crypto";
+import { join } from "node:path";
 import { createORPCClient } from "@orpc/client";
 import { RPCLink } from "@orpc/client/fetch";
 import type { RouterClient } from "@orpc/server";
 import type { Engine, EngineEvent, EngineRequest } from "@rightthere/llm";
 import { createApp } from "../src/app.ts";
+import { Calls } from "../src/calls.ts";
 import { Chat } from "../src/chat.ts";
 import { openDatabase } from "../src/db.ts";
+import { Ears, type Hearing } from "../src/ears.ts";
 import { Events } from "../src/events.ts";
+import type { JoinMeeting } from "../src/meet.ts";
+import { type MeetingParts, Meetings } from "../src/meetings.ts";
 import type { router } from "../src/router.ts";
 import { Schedules } from "../src/schedules.ts";
 import { SignIns } from "../src/sign-in.ts";
@@ -16,6 +21,7 @@ import { sourceOpener, ToolSettings } from "../src/tool-settings.ts";
 import type { ToolSource } from "../src/tool-source.ts";
 import { type SourceRow, Toolbox } from "../src/toolbox.ts";
 import { Vault } from "../src/vault.ts";
+import { Voices } from "../src/voices.ts";
 
 export const TOKEN = "test-token";
 export const HOST = "127.0.0.1:8786";
@@ -57,6 +63,7 @@ export function start(
   open?: (row: SourceRow) => Promise<ToolSource>,
   dataDir = "no-such-folder",
   callTelegram?: TelegramCall,
+  parts: { hearing?: Hearing; join?: JoinMeeting; voices?: MeetingParts["voices"] } = {},
 ) {
   const db = openDatabase(path);
   const vault = new Vault(db, key);
@@ -67,6 +74,19 @@ export function start(
   const toolbox = new Toolbox(db, events, open ?? sourceOpener(vault, signIns, dataDir));
   const toolSettings = new ToolSettings(db, vault, toolbox, signIns, dataDir);
   const chat = new Chat(db, engines, events, toolbox);
+  const telegram = new Telegram({ db, vault, chat, toolbox, events }, callTelegram);
+  const ears = new Ears(join(dataDir, "models"));
+  const voices = new Voices(vault, () => Promise.reject(new Error("No network in tests.")));
+  const shared = {
+    db,
+    chat,
+    events,
+    toolbox,
+    ears: parts.hearing ?? ears,
+    voices: parts.voices ?? voices,
+  };
+  const calls = new Calls({ ...shared, fromTelegram: (data) => telegram.openPage(data) });
+  const noRoom: JoinMeeting = () => Promise.reject(new Error("No browser in tests."));
   const services = {
     db,
     vault,
@@ -76,7 +96,11 @@ export function start(
     toolbox,
     toolSettings,
     schedules: new Schedules(db, chat, events),
-    telegram: new Telegram({ db, vault, chat, toolbox, events }, callTelegram),
+    telegram,
+    ears,
+    voices,
+    calls,
+    meetings: new Meetings({ ...shared, join: parts.join ?? noRoom }),
     dataDir,
     reports: [] as string[],
     origins: [`http://${HOST}`],

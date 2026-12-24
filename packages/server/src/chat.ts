@@ -85,6 +85,30 @@ export class Chat {
     return reply;
   }
 
+  newThread(botId: string, title: string): string {
+    return this.#db.transaction((tx) => {
+      const thread = tx
+        .insert(threads)
+        .values({ title, kind: "direct" })
+        .returning({ id: threads.id })
+        .get();
+      tx.insert(threadBots).values({ threadId: thread.id, botId, position: 0 }).run();
+      return thread.id;
+    });
+  }
+
+  /** One answer without a chat. The bot gets no tools and none of what it remembers. */
+  async quick(botId: string, system: string, prompt: string, signal: AbortSignal): Promise<string> {
+    const bot = this.#db.select().from(bots).where(eq(bots.id, botId)).get();
+    const engine = bot && this.#engines[bot.engine];
+    if (!engine) throw new ChatError("This bot cannot answer now.");
+    let text = "";
+    for await (const event of engine.run({ model: bot.model, system, prompt }, signal)) {
+      if (event.type === "text") text += event.text;
+    }
+    return text.trim();
+  }
+
   /** The chat between the owner and one bot that was used last, or a new one. */
   directThread(botId: string): string {
     const bot = this.#db.select().from(bots).where(eq(bots.id, botId)).get();
@@ -98,15 +122,7 @@ export class Chat {
       .limit(1)
       .get();
     if (known) return known.id;
-    return this.#db.transaction((tx) => {
-      const thread = tx
-        .insert(threads)
-        .values({ title: bot.name, kind: "direct" })
-        .returning({ id: threads.id })
-        .get();
-      tx.insert(threadBots).values({ threadId: thread.id, botId, position: 0 }).run();
-      return thread.id;
-    });
+    return this.newThread(botId, bot.name);
   }
 
   /** Saves the owner's message and queues the bots that should answer. */
@@ -404,6 +420,7 @@ export class Chat {
       summary,
       messages: history,
       hasTools,
+      spoken: message.via === "call",
       now: new Date(),
     });
   }

@@ -24,6 +24,7 @@ import {
   update,
   webhook,
 } from "./telegram-api.ts";
+import { verifyPageData } from "./telegram-page.ts";
 import { type Approval, type Toolbox, ToolboxError } from "./toolbox.ts";
 import type { Vault } from "./vault.ts";
 
@@ -36,6 +37,7 @@ const MAX_STRANGERS = 5;
 const OWNER = "owner, in Telegram";
 const COMMANDS = [
   { command: "bots", description: "Choose who answers" },
+  { command: "call", description: "Talk with your voice" },
   { command: "stop", description: "Stop the reply" },
   { command: "help", description: "What you can do here" },
 ];
@@ -58,11 +60,16 @@ export class Telegram {
   readonly #delivering = new Map<string, { again: boolean }>();
   readonly #retries = new Map<string, NodeJS.Timeout>();
   readonly #closing = new AbortController();
+  /** Signatures that were used, until they are too old to work anyway. */
+  readonly #pages = new Map<string, number>();
+  readonly #pageUrl: string | undefined;
 
   constructor(
     services: { db: Db; vault: Vault; chat: Chat; toolbox: Toolbox; events: Events },
     call: TelegramCall = callTelegram,
+    pageUrl?: string,
   ) {
+    this.#pageUrl = pageUrl;
     this.#db = services.db;
     this.#vault = services.vault;
     this.#chat = services.chat;
@@ -135,9 +142,25 @@ export class Telegram {
     this.#events.changed();
   }
 
-  /** For checking that Telegram signed something for one of our bots. */
-  tokens(): string[] {
-    return this.#connections().flatMap(({ id }) => this.#vault.get(tokenName(id)) ?? []);
+  /** The chat of the person who opened our call page. Each signature opens it once. */
+  openPage(data: string): string | undefined {
+    const now = Date.now();
+    for (const [hash, until] of this.#pages) if (until < now) this.#pages.delete(hash);
+    const hash = new URLSearchParams(data).get("hash") ?? "";
+    if (this.#pages.has(hash)) return undefined;
+    for (const connection of this.#connections()) {
+      const userId = verifyPageData(data, this.#vault.get(tokenName(connection.id)) ?? "");
+      if (!userId || !this.isAllowed(userId)) continue;
+      this.#pages.set(hash, now + 15 * 60_000);
+      const botId =
+        connection.botId ?? this.#db.select().from(bots).orderBy(asc(bots.createdAt)).get()?.id;
+      const threadId =
+        this.#chatRow(connection.id, userId)?.threadId ??
+        (botId ? this.#choose(connection, userId, botId) : undefined);
+      if (threadId) this.#markSent(connection.id, userId, `thread:${threadId}`);
+      return threadId;
+    }
+    return undefined;
   }
 
   isAllowed(userId: number): boolean {
@@ -281,11 +304,14 @@ export class Telegram {
       const rows = everyone.map(({ id, name }) => [{ text: name, callback_data: `u:${id}` }]);
       return say("Who should answer?", { reply_markup: { inline_keyboard: rows } });
     }
-    const saved = this.#db
-      .select()
-      .from(telegramChats)
-      .where(and(eq(telegramChats.telegramBotId, connection.id), eq(telegramChats.chatId, chat.id)))
-      .get()?.threadId;
+    const saved = this.#chatRow(connection.id, chat.id)?.threadId;
+    if (command === "call") {
+      if (!this.#pageUrl) {
+        return say("Calls need an https address for RightThere. The guide is docs/hosting.md.");
+      }
+      const button = { text: "Call", web_app: { url: this.#pageUrl } };
+      return say("Tap to call.", { reply_markup: { inline_keyboard: [[button]] } });
+    }
     if (command === "stop") {
       if (saved) this.#chat.stop(saved);
       return say("Stopped.");
@@ -293,8 +319,8 @@ export class Telegram {
     if (command) {
       return say(
         connection.botId
-          ? "Write to me as you do in the app. /stop ends a reply."
-          : "Write to your bots here. /bots chooses who answers, and @Name asks somebody else. /stop ends a reply.",
+          ? "Write to me as you do in the app. /call opens a voice call, /stop ends a reply."
+          : "Write to your bots here. /bots chooses who answers, and @Name asks somebody else. /call opens a voice call, /stop ends a reply.",
       );
     }
     const named = connection.botId ? undefined : findMentions(text, everyone)[0];
@@ -315,6 +341,14 @@ export class Telegram {
       return say(error.message);
     }
     return () => this.#call(token, "sendChatAction", { chat_id: chat.id, action: "typing" });
+  }
+
+  #chatRow(telegramBotId: string, chatId: number) {
+    return this.#db
+      .select()
+      .from(telegramChats)
+      .where(and(eq(telegramChats.telegramBotId, telegramBotId), eq(telegramChats.chatId, chatId)))
+      .get();
   }
 
   #choose(connection: Connection, chatId: number, botId: string): string {
@@ -387,7 +421,7 @@ export class Telegram {
       .where(
         and(
           eq(messages.author, "bot"),
-          inArray(messages.via, ["telegram", "schedule"]),
+          inArray(messages.via, ["telegram", "schedule", "call"]),
           notInArray(messages.status, ["queued", "running"]),
           gte(messages.createdAt, since),
         ),
@@ -398,7 +432,8 @@ export class Telegram {
 
     for (const reply of replies) {
       const item = `message:${reply.id}`;
-      if (done.has(item)) continue;
+      // A call is heard, not read. Only what needs an OK comes here too.
+      if (done.has(item) || reply.via === "call") continue;
       const parts = split(replyText(reply, !connection.botId || reply.via === "schedule"));
       for (const [index, part] of parts.entries()) {
         const name = `${item}:${index}`;
@@ -456,7 +491,7 @@ export class Telegram {
 
   /** A reply goes back to where the question came from, the result of a schedule to its bot. */
   #belongs(connection: Connection, reply: ReplyRow, done: Set<string>): boolean {
-    if (reply.via === "telegram") return done.has(`thread:${reply.threadId}`);
+    if (reply.via !== "schedule") return done.has(`thread:${reply.threadId}`);
     if (connection.botId) return connection.botId === reply.botId;
     const own = this.#connections().some(({ botId }) => botId && botId === reply.botId);
     const first = this.#connections().find(({ botId }) => !botId);

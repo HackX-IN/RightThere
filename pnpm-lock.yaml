@@ -249,9 +249,15 @@ importers:
       pyodide:
         specifier: 314.0.8
         version: 314.0.8
+      sherpa-onnx-node:
+        specifier: 2.0.4
+        version: 2.0.4
       undici:
         specifier: 8.14.1
         version: 8.14.1
+      ws:
+        specifier: 8.23.4
+        version: 8.23.4
       yaml:
         specifier: 2.9.1
         version: 2.9.1
@@ -265,6 +271,9 @@ importers:
       '@types/better-sqlite3':
         specifier: 9.6.0
         version: 9.6.0
+      '@types/ws':
+        specifier: 8.18.2
+        version: 8.18.2
       drizzle-kit:
         specifier: 0.31.11
         version: 0.31.11

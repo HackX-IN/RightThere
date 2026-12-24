@@ -1,14 +1,20 @@
 import { randomBytes } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import type { IncomingMessage } from "node:http";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
+import type { Duplex } from "node:stream";
 import { serve } from "@hono/node-server";
 import { createApp } from "./app.ts";
 import { BrowserTools } from "./browser.ts";
+import { Calls } from "./calls.ts";
 import { Chat } from "./chat.ts";
 import { CodeRunner } from "./code-runner.ts";
 import { openDatabase } from "./db.ts";
+import { Ears } from "./ears.ts";
 import { Events } from "./events.ts";
+import { meetJoiner } from "./meet.ts";
+import { Meetings, meetingTools } from "./meetings.ts";
 import { createEngines } from "./providers.ts";
 import { Schedules, scheduleTools } from "./schedules.ts";
 import { serverOrigin } from "./server-origin.ts";
@@ -17,6 +23,7 @@ import { Telegram } from "./telegram.ts";
 import { addBuiltins, sourceOpener, ToolSettings } from "./tool-settings.ts";
 import { Toolbox } from "./toolbox.ts";
 import { loadVaultKey, Vault } from "./vault.ts";
+import { Voices } from "./voices.ts";
 
 const dataDir = resolve(process.env.RIGHTTHERE_DATA_DIR ?? join(homedir(), ".rightthere"));
 const port = Number(process.env.RIGHTTHERE_PORT ?? 8786);
@@ -38,12 +45,32 @@ const builtins = {
   schedules: scheduleTools(db, () => schedules),
   browser,
   code: new CodeRunner(),
+  meetings: meetingTools(() => meetings),
 };
 const toolbox = new Toolbox(db, events, sourceOpener(vault, signIns, dataDir, builtins));
 const toolSettings = new ToolSettings(db, vault, toolbox, signIns, dataDir);
 const chat = new Chat(db, engines, events, toolbox);
 const schedules = new Schedules(db, chat, events);
-const telegram = new Telegram({ db, vault, chat, toolbox, events });
+const publicOrigin = process.env.RIGHTTHERE_PUBLIC_URL
+  ? (serverOrigin(process.env.RIGHTTHERE_PUBLIC_URL) ?? undefined)
+  : undefined;
+const telegram = new Telegram(
+  { db, vault, chat, toolbox, events },
+  undefined,
+  publicOrigin && `${publicOrigin}/call.html`,
+);
+const ears = new Ears(join(dataDir, "models", "parakeet-v3"), () => events.changed());
+const voices = new Voices(vault);
+const calls = new Calls({
+  db,
+  chat,
+  events,
+  toolbox,
+  ears,
+  voices,
+  fromTelegram: (data) => telegram.openPage(data),
+});
+const meetings = new Meetings({ db, chat, events, ears, voices, join: meetJoiner() });
 await addBuiltins(db, toolbox, Object.keys(builtins));
 const reports: string[] = [];
 const report = (line: string) => {
@@ -75,6 +102,10 @@ const app = createApp({
     toolSettings,
     schedules,
     telegram,
+    ears,
+    voices,
+    calls,
+    meetings,
     browser,
     dataDir,
     reports,
@@ -91,9 +122,13 @@ const server = serve({ fetch: app.fetch, port, hostname: "127.0.0.1" }, () => {
   chat.resume();
   schedules.start();
   telegram.start();
+  meetings.start();
   // Only the desktop app is at the other end. It cannot trust a port that something else may hold.
   process.parentPort?.postMessage({ type: "ready", port, token });
 });
+server.on("upgrade", (request: IncomingMessage, socket: Duplex, head: Buffer) =>
+  calls.upgrade(request, socket, head, { hosts, origins }),
+);
 server.once("error", (error: NodeJS.ErrnoException) => {
   console.error(`Could not listen on port ${port}: ${error.code}`);
   process.exit(error.code === "EADDRINUSE" ? 98 : 1);
@@ -105,6 +140,8 @@ async function close(): Promise<void> {
   closing = true;
   schedules.stop();
   telegram.close();
+  calls.close();
+  await meetings.close();
   await chat.close();
   server.close();
   if ("closeAllConnections" in server) server.closeAllConnections();

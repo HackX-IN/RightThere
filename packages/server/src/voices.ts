@@ -1,0 +1,153 @@
+import { z } from "zod";
+import { KEYS } from "./providers.ts";
+import type { Voice } from "./schema.ts";
+import { NotStartedError } from "./tool-source.ts";
+import type { Vault } from "./vault.ts";
+
+const CALL_MS = 30_000;
+const MAX_TEXT = 1000;
+const MAX_SOUND_BYTES = 20_000_000;
+export const ELEVENLABS_KEY = "elevenlabs.api-key";
+
+export interface Sound {
+  /** 16-bit, one channel, little-endian. */
+  pcm: Buffer;
+  rate: number;
+}
+
+/** https://ai.google.dev/gemini-api/docs/speech-generation#prebuilt-voices */
+const GEMINI_VOICES = ["Zephyr", "Puck", "Charon", "Kore", "Fenrir", "Leda", "Orus", "Aoede"];
+
+const elevenVoices = z.object({
+  voices: z.array(z.object({ voice_id: z.string(), name: z.string() })),
+});
+const geminiAnswer = z.object({
+  steps: z.array(
+    z.object({
+      type: z.string(),
+      content: z.array(z.object({ type: z.string(), data: z.string().optional() })).optional(),
+    }),
+  ),
+});
+
+/** Speaks with a paid voice that the owner has set up. The system's own voice needs no server. */
+export class Voices {
+  readonly #vault: Vault;
+  readonly #fetch: typeof fetch;
+
+  constructor(vault: Vault, request: typeof fetch = fetch) {
+    this.#vault = vault;
+    this.#fetch = request;
+  }
+
+  async list(kind: "elevenlabs" | "gemini"): Promise<{ id: string; name: string }[]> {
+    if (kind === "gemini") return GEMINI_VOICES.map((name) => ({ id: name, name }));
+    const answer = await this.#ask("https://api.elevenlabs.io/v2/voices?page_size=100", {
+      headers: { "xi-api-key": this.#key("elevenlabs") },
+    });
+    const { voices } = elevenVoices.parse(JSON.parse(answer.toString()));
+    return voices.map(({ voice_id: id, name }) => ({ id, name }));
+  }
+
+  async speak(voice: Voice, text: string, signal?: AbortSignal): Promise<Sound> {
+    if (voice.kind === "system") throw new NotStartedError("The system's voice speaks by itself.");
+    const words = text.slice(0, MAX_TEXT);
+    if (voice.kind === "elevenlabs") {
+      const pcm = await this.#ask(
+        `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voice.name)}?output_format=pcm_24000`,
+        {
+          method: "POST",
+          headers: {
+            "xi-api-key": this.#key("elevenlabs"),
+            "content-type": "application/json",
+          },
+          body: JSON.stringify({ text: words, model_id: "eleven_flash_v2_5" }),
+        },
+        signal,
+      );
+      return { pcm: pcm.subarray(0, pcm.length - (pcm.length % 2)), rate: 24_000 };
+    }
+    const answer = await this.#ask(
+      "https://generativelanguage.googleapis.com/v1beta/interactions",
+      {
+        method: "POST",
+        headers: { "x-goog-api-key": this.#key("gemini"), "content-type": "application/json" },
+        body: JSON.stringify({
+          model: "gemini-3.8-flash-tts",
+          input: [{ type: "user_input", content: [{ type: "text", text: words }] }],
+          response_format: { type: "audio" },
+          generation_config: { speech_config: [{ voice: voice.name }] },
+        }),
+      },
+      signal,
+    );
+    const { steps } = geminiAnswer.parse(JSON.parse(answer.toString()));
+    const sound = steps
+      .filter(({ type }) => type === "model_output")
+      .flatMap(({ content }) => content ?? [])
+      .findLast(({ type, data }) => type === "audio" && data);
+    if (!sound?.data) throw new NotStartedError("Google sent no sound.");
+    return readWav(Buffer.from(sound.data, "base64"));
+  }
+
+  #key(kind: "elevenlabs" | "gemini"): string {
+    const key = this.#vault.get(kind === "gemini" ? (KEYS.gemini ?? "") : ELEVENLABS_KEY);
+    if (!key) {
+      const name = kind === "gemini" ? "Gemini" : "ElevenLabs";
+      throw new NotStartedError(`Add your ${name} key first.`);
+    }
+    return key;
+  }
+
+  async #ask(address: string, init: RequestInit, signal?: AbortSignal): Promise<Buffer> {
+    const limits = [AbortSignal.timeout(CALL_MS), ...(signal ? [signal] : [])];
+    let response: Response;
+    let body: Buffer;
+    try {
+      response = await this.#fetch(address, {
+        ...init,
+        redirect: "error",
+        signal: AbortSignal.any(limits),
+      });
+      body = Buffer.from(await response.arrayBuffer());
+    } catch {
+      throw new NotStartedError("The voice service did not answer.");
+    }
+    if (response.status === 401 || response.status === 403) {
+      throw new NotStartedError("The voice service does not accept this key.");
+    }
+    if (!response.ok) throw new NotStartedError(`The voice service refused (${response.status}).`);
+    if (body.length > MAX_SOUND_BYTES) throw new NotStartedError("The answer is too long.");
+    return body;
+  }
+}
+
+/** Finds the samples in a WAV file. Without a header it is plain 24 kHz sound. */
+export function readWav(file: Buffer): Sound {
+  if (file.toString("latin1", 0, 4) !== "RIFF") return { pcm: file, rate: 24_000 };
+  let rate = 24_000;
+  for (let at = 12; at + 8 <= file.length; ) {
+    const name = file.toString("latin1", at, at + 4);
+    const size = file.readUInt32LE(at + 4);
+    if (name === "fmt ") {
+      const [format, channels, bits] = [8, 10, 22].map((part) => file.readUInt16LE(at + part));
+      if (format !== 1 || channels !== 1 || bits !== 16) break;
+      rate = file.readUInt32LE(at + 12);
+    }
+    if (name === "data") return { pcm: file.subarray(at + 8, at + 8 + size), rate };
+    at += 8 + size + (size % 2);
+  }
+  throw new NotStartedError("This sound has a format that is not supported.");
+}
+
+/** What can be read out loud: no code, no signs, no addresses. */
+export function speakable(text: string): string {
+  return text
+    .replace(/```[\s\S]*?(```|$)/g, " ")
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/https?:\/\/\S+/g, "a link")
+    .replace(/^\s*(#{1,6}|[-*>]|\|)\s*/gm, "")
+    .replace(/[*_`|]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}

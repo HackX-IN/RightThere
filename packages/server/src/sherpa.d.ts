@@ -1,4 +1,4 @@
-// The parts of sherpa-onnx-node 2.0.4 used here. The package has no type declarations.
+// The parts of sherpa-onnx-node 2.0.4 used here and in the spikes. It has no type declarations.
 declare module "sherpa-onnx-node" {
   interface Audio {
     samples: Float32Array;
@@ -10,8 +10,10 @@ declare module "sherpa-onnx-node" {
   }
   class OfflineRecognizer {
     constructor(config: object);
+    static createAsync(config: object): Promise<OfflineRecognizer>;
     createStream(): { acceptWaveform(audio: Audio): void };
     decode(stream: object): void;
+    decodeAsync(stream: object): Promise<{ text: string }>;
     getResult(stream: object): { text: string };
   }
   const sherpa: {
