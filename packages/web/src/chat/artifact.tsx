@@ -43,19 +43,21 @@ function download({ title, content, kind }: Artifact): void {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-export function ArtifactCard({ artifact }: { artifact: Artifact }) {
+export function ArtifactCard({ artifact, wide }: { artifact: Artifact; wide?: boolean }) {
   const [open, setOpen] = useState(false);
   const { icon: Icon, label } = KINDS[artifact.kind];
   return (
     <>
-      <div className="flex max-w-full min-w-[280px] overflow-hidden rounded-xl border border-border bg-background text-start text-foreground dark:bg-card">
+      <div
+        className={`flex max-w-full overflow-hidden rounded-xl transition-colors border border-border bg-background text-start text-foreground dark:bg-card ${wide ? "w-full" : "w-80"}`}
+      >
         <button
           type="button"
           aria-label={`Open ${artifact.title}`}
           onClick={() => setOpen(true)}
           className="flex min-w-0 flex-1 items-center gap-3 px-4 py-3 text-start outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
         >
-          <span className="grid size-10 shrink-0 place-items-center rounded-md bg-muted text-foreground">
+          <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-foreground/[0.07] text-foreground/90">
             <Icon size={21} strokeWidth={1.8} />
           </span>
           <span className="min-w-0">

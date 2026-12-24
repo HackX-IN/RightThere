@@ -117,7 +117,7 @@ export function BotPanel({
           <PanelSection label="Artifacts">
             <div className="space-y-2">
               {artifacts.data.map((artifact) => (
-                <ArtifactCard key={artifact.id} artifact={artifact} />
+                <ArtifactCard key={artifact.id} artifact={artifact} wide />
               ))}
             </div>
           </PanelSection>

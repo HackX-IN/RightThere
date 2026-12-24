@@ -1,15 +1,14 @@
 .peeker {
   display: block;
   flex: none;
-  overflow: hidden;
-  border-radius: 50%;
-  background: color-mix(in srgb, var(--peek) 26%, white);
+  position: relative;
 }
 
-.peeker svg {
+.peeker > svg {
   display: block;
   width: 100%;
   height: 100%;
+  overflow: visible;
 }
 
 .peeker :is(g, rect, path) {
@@ -65,9 +64,17 @@
   opacity: 1;
 }
 
-/* A working bot is also marked by a ring, so the state never depends on movement alone. */
-.peeker:is([data-mood="thinking"], [data-mood="writing"]) {
-  box-shadow: 0 0 0 2px var(--status-working);
+/* A working bot is also marked by a dot, so the state never depends on movement alone. */
+.peeker:is([data-mood="thinking"], [data-mood="writing"])::after {
+  content: "";
+  position: absolute;
+  inset-inline-end: -4%;
+  bottom: -2%;
+  width: clamp(8px, 26%, 13px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: var(--working-dot);
+  box-shadow: 0 0 0 2px var(--background);
 }
 
 @media (prefers-reduced-motion: no-preference) {

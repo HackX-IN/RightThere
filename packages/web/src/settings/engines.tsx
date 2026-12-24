@@ -1,4 +1,5 @@
 // Adapted from Rakazo (https://github.com/elie222/rakazo), commit a167bc0, Apache-2.0. Changed for RightThere; see NOTICE.
+import { SquareTerminal } from "lucide-react";
 import { type EngineInfo, useEngines } from "../lib/api.ts";
 import { Button } from "../ui/button.tsx";
 import { Spinner } from "../ui/spinner.tsx";
@@ -38,6 +39,7 @@ export function EngineRows() {
       {engines.data?.map((info) => (
         <SettingsRow
           key={info.engine}
+          icon={<SquareTerminal />}
           label={NAMES[info.engine] ?? info.engine}
           description={describe(info)}
           control={

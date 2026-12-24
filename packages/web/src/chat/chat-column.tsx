@@ -2,7 +2,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { ArrowDown, Menu } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { BotAvatar, GroupAvatar, readLook } from "../bots/avatar.tsx";
+import { BotAvatar, chatColors, GroupAvatar, readLook } from "../bots/avatar.tsx";
 import {
   type Artifact,
   api,
@@ -33,6 +33,7 @@ interface Props {
   onOpenDrawer: () => void;
   onTogglePanel: () => void;
   onOpenModels: () => void;
+  onOpenSkills: () => void;
 }
 
 export function ChatColumn(props: Props) {
@@ -93,7 +94,14 @@ export function ChatColumn(props: Props) {
           </div>
         )}
       </div>
-      {thread ? <Composer thread={thread} members={members} connected={connected} /> : null}
+      {thread ? (
+        <Composer
+          thread={thread}
+          members={members}
+          connected={connected}
+          onOpenSkills={props.onOpenSkills}
+        />
+      ) : null}
     </main>
   );
 }
@@ -169,6 +177,11 @@ function Transcript({
     <>
       <div
         ref={scroller}
+        style={
+          thread.kind === "direct" && members[0]
+            ? chatColors(readLook(members[0].avatar, members[0].id))
+            : undefined
+        }
         onScroll={({ currentTarget: box }) => {
           const end = box.scrollHeight - box.scrollTop - box.clientHeight < 48;
           following.current = end;

@@ -1,5 +1,6 @@
 // Adapted from Rakazo (https://github.com/elie222/rakazo), commit a167bc0, Apache-2.0. Changed for RightThere; see NOTICE.
 import {
+  ChevronDown,
   CircleAlert,
   Database,
   KeyRound,
@@ -21,6 +22,7 @@ import { api, type Bot, type Thread, useSave } from "../lib/api.ts";
 import { rosterTime } from "../lib/time.ts";
 import type { SettingsSection } from "../settings/settings-dialog.tsx";
 import { Button } from "../ui/button.tsx";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "../ui/collapsible.tsx";
 import {
   Command,
   CommandEmpty,
@@ -100,14 +102,19 @@ export function Sidebar(props: Props) {
         className={`z-40 min-h-0 shrink-0 flex-col border-e border-sidebar-border bg-sidebar text-sidebar-foreground md:relative md:flex ${drawer ? "absolute inset-y-0 start-0 flex" : "hidden"}`}
       >
         <div
-          className={`flex items-center ${mini ? "flex-col gap-1 pt-2 pb-2" : "justify-between px-3 pt-2 pb-2.5"}`}
+          className={`flex items-center [&_button]:text-foreground/80 ${mini ? "flex-col gap-1 pt-2 pb-2" : "justify-end gap-1 px-3 pt-2 pb-2.5"}`}
         >
+          {mini ? null : (
+            <span className="me-auto ps-2.5 text-body-lg font-semibold tracking-[-0.02em]">
+              RightThere
+            </span>
+          )}
           <IconTooltip
             label={drawer ? "Close" : mini ? "Expand sidebar" : "Collapse sidebar"}
             side="right"
           >
             <Button
-              variant={mini ? "ghost" : "floating"}
+              variant="ghost"
               size="icon-lg"
               aria-label={
                 drawer ? "Close navigation" : mini ? "Expand sidebar" : "Collapse sidebar"
@@ -125,7 +132,7 @@ export function Sidebar(props: Props) {
             {mini ? null : (
               <IconTooltip label="Search">
                 <Button
-                  variant="floating"
+                  variant="ghost"
                   size="icon-lg"
                   aria-label="Search"
                   aria-pressed={searching}
@@ -170,9 +177,18 @@ export function Sidebar(props: Props) {
           </InputGroup>
         ) : null}
         <div className="thin-scroll flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-2.5 pb-2.5">
-          {shown?.map((thread) => (
-            <Row key={thread.id} {...props} thread={thread} mini={mini} />
-          ))}
+          {(["direct", "group"] as const).map((kind) => {
+            const rows = shown
+              ?.filter((thread) => thread.kind === kind)
+              .map((thread) => <Row key={thread.id} {...props} thread={thread} mini={mini} />);
+            if (!rows?.length) return null;
+            if (mini) return rows;
+            return (
+              <Section key={kind} name={kind === "direct" ? "Bots" : "Groups"} open={needle !== ""}>
+                {rows}
+              </Section>
+            );
+          })}
           {threads === undefined && !props.failed && !mini
             ? [0, 1, 2].map((row) => (
                 <div key={row} className="flex items-center gap-3 px-2.5 py-[10px]">
@@ -227,6 +243,32 @@ function previewOf({ last, kind }: Thread): string {
     .trim();
   if (last.author === "owner") return `You: ${text}`;
   return kind === "group" ? `${last.authorName}: ${text}` : text || "Sent an artifact";
+}
+
+function Section({ name, open, children }: { name: string; open: boolean; children: ReactNode }) {
+  const key = `closed-section:${name}`;
+  const [closed, setClosed] = useState(() => localStorage.getItem(key) !== null);
+  return (
+    <Collapsible
+      open={open || !closed}
+      onOpenChange={(next) => {
+        setClosed(!next);
+        if (next) localStorage.removeItem(key);
+        else localStorage.setItem(key, "1");
+      }}
+      className="flex flex-col gap-0.5"
+    >
+      <CollapsibleTrigger className="group mt-2 flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-start text-body-sm text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
+        {name}
+        <ChevronDown
+          size={14}
+          aria-hidden="true"
+          className="-rotate-90 transition-transform group-data-panel-open:rotate-0 motion-reduce:transition-none"
+        />
+      </CollapsibleTrigger>
+      <CollapsibleContent className="flex flex-col gap-0.5">{children}</CollapsibleContent>
+    </Collapsible>
+  );
 }
 
 function Row({
@@ -391,10 +433,7 @@ function CreateMenu({
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <IconTooltip label="Create" side={mini ? "right" : "top"}>
-        <PopoverTrigger
-          render={<Button variant={mini ? "ghost" : "floating"} size="icon-lg" />}
-          aria-label="Create"
-        >
+        <PopoverTrigger render={<Button variant="ghost" size="icon-lg" />} aria-label="Create">
           <Plus className="size-4" strokeWidth={1.75} />
         </PopoverTrigger>
       </IconTooltip>
@@ -468,7 +507,7 @@ function Footer({ mini, connected, onSettings, onSkills, onSignOut }: Props & { 
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger
           aria-label="Menu"
-          className="grid size-9 shrink-0 place-items-center overflow-hidden rounded-full border border-border bg-secondary bg-clip-padding text-secondary-foreground outline-none hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50"
+          className="grid size-9 shrink-0 place-items-center overflow-hidden rounded-full border border-border bg-secondary bg-clip-padding text-secondary-foreground outline-none hover:ring-2 hover:ring-foreground/15 focus-visible:ring-3 focus-visible:ring-ring/50"
         >
           <UserRound size={18} aria-hidden="true" />
         </PopoverTrigger>
@@ -500,7 +539,7 @@ function Connection({ connected, onModels }: { connected: boolean; onModels: () 
     <Button
       variant="ghost"
       size="lg"
-      className="min-w-0 flex-1 justify-start gap-2 border-border font-normal"
+      className="min-w-0 flex-1 justify-start gap-2.5 rounded-xl bg-secondary px-3 font-normal"
       onClick={onModels}
     >
       <span className={`size-2 rounded-full ${shown ? "bg-working-dot" : "bg-warning"}`} />

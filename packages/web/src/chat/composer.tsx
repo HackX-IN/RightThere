@@ -1,22 +1,36 @@
 // Adapted from Rakazo (https://github.com/elie222/rakazo), commit a167bc0, Apache-2.0. Changed for RightThere; see NOTICE.
-import { ArrowUp, Square } from "lucide-react";
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import { BotAvatar, readLook } from "../bots/avatar.tsx";
+import { ArrowUp, AtSign, FileText, Plus, ScrollText, Square } from "lucide-react";
+import { type CSSProperties, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { BotAvatar, chatColors, readLook } from "../bots/avatar.tsx";
 import { api, type Bot, errorText, type Thread, useSave } from "../lib/api.ts";
 import { Button } from "../ui/button.tsx";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "../ui/dropdown-menu.tsx";
+import { fileBlock } from "./file-blocks.ts";
 import { insertMention, mentionQuery } from "./mentions.ts";
 
 const TEXT = "thin-scroll whitespace-pre-wrap break-words px-0.5 py-0.5 text-body-lg";
+const MAX_CHARS = 32_000;
+const NEUTRAL = {
+  "--chat-user": "var(--primary)",
+  "--chat-user-foreground": "var(--primary-foreground)",
+} as CSSProperties;
 const draftKey = (threadId: string) => `draft:${threadId}`;
 
 export function Composer({
   thread,
   members,
   connected,
+  onOpenSkills,
 }: {
   thread: Thread;
   members: Bot[];
   connected: boolean;
+  onOpenSkills: () => void;
 }) {
   const [draft, setDraft] = useState(() => sessionStorage.getItem(draftKey(thread.id)) ?? "");
   const [caret, setCaret] = useState(draft.length);
@@ -47,16 +61,47 @@ export function Composer({
   });
   const stop = useSave(() => api.messages.stop({ threadId: thread.id }));
   const running = thread.last?.status === "queued" || thread.last?.status === "running";
+  const [bot] = members;
+  const tint = thread.kind === "direct" && bot ? chatColors(readLook(bot.avatar, bot.id)) : NEUTRAL;
   const canSend = draft.trim() !== "" && !send.isPending && connected;
 
   const submit = () => {
     if (!canSend) return;
     const text = draft;
+    setFileProblem("");
     update("");
     send.mutate(text, {
       // Nothing the owner wrote gets lost, unless they already began the next message.
       onError: () => setDraft((current) => current || text),
     });
+  };
+
+  /** Read from the text box, because the owner can type while a file is being read. */
+  const latest = () => input.current?.value ?? draft;
+  /** Puts text where the caret is, for the menu next to the text box. */
+  const insert = (text: string) => {
+    const now = latest();
+    const at = input.current?.selectionStart ?? now.length;
+    update(now.slice(0, at) + text + now.slice(at));
+    setCaret(at + text.length);
+    setClosedAt(null);
+    requestAnimationFrame(() => {
+      input.current?.focus();
+      input.current?.setSelectionRange(at + text.length, at + text.length);
+    });
+  };
+  const picker = useRef<HTMLInputElement>(null);
+  const [fileProblem, setFileProblem] = useState("");
+  const addFile = async (file: File) => {
+    const text = file.size > 4 * MAX_CHARS ? null : await file.text().catch(() => null);
+    if (text === null || text.length + latest().length + 300 > MAX_CHARS) {
+      return setFileProblem(`${file.name} is too long for one message.`);
+    }
+    if (text.includes("\0")) return setFileProblem(`${file.name} is not a text file.`);
+    setFileProblem("");
+    const before = latest().slice(0, input.current?.selectionStart ?? undefined);
+    const lead = before === "" || before.endsWith("\n") ? "" : "\n";
+    insert(lead + fileBlock(file.name.replace(/[\n`]/g, " ").slice(0, 200), text));
   };
 
   const query = thread.kind === "group" ? mentionQuery(draft, caret) : null;
@@ -95,6 +140,11 @@ export function Composer({
       aria-label="Message composer"
       className="relative z-30 m-0 min-w-0 border-0 px-3 pt-0 pb-4 md:px-[max(1.5rem,calc((100%_-_60rem)/2))] md:pb-6"
     >
+      {fileProblem ? (
+        <p role="alert" className="mb-2 px-1 text-body-sm text-muted-foreground">
+          {fileProblem}
+        </p>
+      ) : null}
       {send.isError ? (
         <div
           role="alert"
@@ -131,8 +181,52 @@ export function Composer({
       ) : null}
       <div
         data-expanded={expanded}
-        className={`grid content-end items-center rounded-[26px] border border-border bg-background ps-4 pe-2.5 transition-colors focus-within:border-input data-[expanded=true]:rounded-[18px] dark:bg-card ${expanded ? "grid-cols-1 gap-2 pt-3 pb-[9px]" : "grid-cols-[minmax(0,1fr)_max-content] gap-x-3.5 py-[9px]"}`}
+        className={`grid content-end items-center rounded-[26px] border border-border bg-background ps-2.5 pe-2.5 transition-[border-color,box-shadow] focus-within:border-input focus-within:shadow-[0_0_0_4px_color-mix(in_srgb,var(--foreground)_4%,transparent)] data-[expanded=true]:rounded-[18px] dark:bg-card ${expanded ? "grid-cols-[max-content_1fr] gap-2 pt-3 pb-[9px]" : "grid-cols-[max-content_minmax(0,1fr)_max-content] gap-x-3 py-[9px]"}`}
       >
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            render={
+              <Button
+                variant="outline"
+                size="icon"
+                aria-label="Add to message"
+                className={`rounded-full text-foreground/80 ${expanded ? "row-start-2" : ""}`}
+              />
+            }
+          >
+            <Plus size={16} strokeWidth={1.75} />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent side="top" align="start" className="w-[220px]">
+            <DropdownMenuItem onClick={() => picker.current?.click()}>
+              <FileText />
+              Text file
+            </DropdownMenuItem>
+            {thread.kind === "group" ? (
+              <DropdownMenuItem
+                onClick={() => insert(draft === "" || /\s$/.test(draft) ? "@" : " @")}
+              >
+                <AtSign />
+                Mention a bot
+              </DropdownMenuItem>
+            ) : null}
+            <DropdownMenuItem onClick={onOpenSkills}>
+              <ScrollText />
+              Skills
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+        <input
+          ref={picker}
+          type="file"
+          hidden
+          accept="text/*,.md,.csv,.json,.log,.yml,.yaml,.toml,.ts,.tsx,.js,.py,.sql"
+          aria-label="Text file"
+          onChange={({ target }) => {
+            const [file] = target.files ?? [];
+            target.value = "";
+            if (file) void addFile(file);
+          }}
+        />
         <textarea
           ref={input}
           value={draft}
@@ -148,7 +242,7 @@ export function Composer({
           aria-expanded={picking}
           aria-controls={picking ? listId : undefined}
           aria-activedescendant={picking ? `${listId}-${current}` : undefined}
-          maxLength={32_000}
+          maxLength={MAX_CHARS}
           onChange={(event) => {
             update(event.target.value);
             setCaret(event.target.selectionStart);
@@ -178,7 +272,7 @@ export function Composer({
             }
             if (event.key === "Escape" && running) stop.mutate(undefined);
           }}
-          className={`${TEXT} block max-h-50 min-h-[24px] w-full resize-none overflow-y-auto bg-transparent caret-foreground outline-none placeholder:text-muted-foreground selection:bg-ring/30`}
+          className={`${TEXT} ${expanded ? "col-span-2 row-start-1 px-1.5" : ""} block max-h-50 min-h-[24px] w-full resize-none overflow-y-auto bg-transparent caret-foreground outline-none placeholder:text-muted-foreground selection:bg-ring/30`}
         />
         <div className={`flex items-center gap-2 justify-self-end ${second}`}>
           <Button
@@ -186,7 +280,8 @@ export function Composer({
             aria-label="Send"
             disabled={!canSend}
             onClick={submit}
-            className="shrink-0 rounded-full transition-transform active:scale-95 disabled:bg-primary-disabled disabled:text-foreground/30 disabled:opacity-100"
+            style={tint}
+            className="shrink-0 rounded-full bg-chat-user text-chat-user-foreground transition-transform hover:bg-chat-user/90 active:scale-95 disabled:bg-primary-disabled disabled:text-foreground/30 disabled:opacity-100"
           >
             <ArrowUp size={16} strokeWidth={2.2} />
           </Button>

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { fileBlock, ownParts } from "../src/chat/file-blocks.ts";
 import { insertMention, mentionQuery } from "../src/chat/mentions.ts";
 import { axisTicks, parseChart } from "../src/lib/chart-data.ts";
 import { parseCsv } from "../src/lib/csv.ts";
@@ -90,5 +91,20 @@ describe("times", () => {
     expect(needsSeparator(undefined, now)).toBe(true);
     expect(needsSeparator(at(24, 23), at(25, 0))).toBe(true);
     expect(needsSeparator(now - 60_000, now)).toBe(false);
+  });
+});
+
+describe("files in a message", () => {
+  it("come back as they were, even with code blocks inside", () => {
+    const content = "a\n```js\nx\n```\nb";
+    expect(ownParts(`Look at this\n${fileBlock("notes.md", content)}Thanks`)).toEqual([
+      { text: "Look at this" },
+      { file: "notes.md", content },
+      { text: "Thanks" },
+    ]);
+  });
+
+  it("leave ordinary messages alone", () => {
+    expect(ownParts("one\n\ntwo")).toEqual([{ text: "one\n\ntwo" }]);
   });
 });

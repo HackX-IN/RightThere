@@ -15,3 +15,9 @@ Licensed under the Apache License, Version 2.0
 Used in: packages/web/src. Each adapted file says so in its first line.
 Changes: layout and components kept, rebuilt on our own API; our own name, colours, characters and
 wording; screens for features we do not have left out.
+
+This product also ships two fonts under the SIL Open Font License 1.1:
+
+Inter, Copyright The Inter Project Authors (https://github.com/rsms/inter)
+Geist Mono, Copyright The Geist Project Authors (https://github.com/vercel/geist-font)
+Licence texts: packages/web/public/licenses

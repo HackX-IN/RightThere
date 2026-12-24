@@ -251,6 +251,7 @@ function VaultSettings() {
         {names.data?.map((secret) => (
           <SettingsRow
             key={secret}
+            icon={<KeyRound />}
             label={secret}
             description="Encrypted"
             control={

@@ -80,6 +80,7 @@ export function Shell({ bots, onSignOut }: { bots: Bot[]; onSignOut: () => void 
         onOpenDrawer={() => setDrawer(true)}
         onTogglePanel={() => setPanel((current) => (current === "details" ? null : "details"))}
         onOpenModels={() => setSettings("models")}
+        onOpenSkills={() => setSkillsOpen(true)}
       />
       <SidePanel
         open={panel === "create-group" || (panel === "details" && thread !== undefined)}

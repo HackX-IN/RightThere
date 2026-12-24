@@ -49,6 +49,7 @@ backup from the settings screen.
 
 ## Watch out
 
+- Windows has no San Francisco font, which Rakazo relies on. Inter ships with the app; keep it.
 - After changing `packages/web`, build it again; the server only serves `packages/web/dist`.
 - Bots have no tools yet. They save memory and artifacts with `<remember>` and `<artifact>` blocks in
   the reply (`reply.ts`). Skills are sent in full until tools exist in Phase 2.

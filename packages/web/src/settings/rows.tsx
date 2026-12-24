@@ -64,6 +64,17 @@ export function SettingsCard({
   );
 }
 
+export function IconTile({ children }: { children: ReactNode }) {
+  return (
+    <span
+      aria-hidden="true"
+      className="grid size-9 shrink-0 place-items-center rounded-lg bg-foreground/[0.07] text-foreground/85 [&_svg]:size-[18px] [&_svg]:stroke-[1.75]"
+    >
+      {children}
+    </span>
+  );
+}
+
 /**
  * One setting: its label and description in one column, the control beside them. The text wraps
  * inside its column, so the control only moves below it on a narrow screen. Detail goes below.
@@ -76,9 +87,11 @@ export function SettingsRow({
   labelFor,
   description,
   control,
+  icon,
   children,
 }: {
   label: ReactNode;
+  icon?: ReactNode;
   labelFor?: string;
   description?: ReactNode;
   control?: ReactNode;
@@ -86,7 +99,8 @@ export function SettingsRow({
 }) {
   return (
     <div data-slot="settings-row" className="px-4 py-3">
-      <div className="flex min-h-9 flex-wrap items-center gap-x-4 gap-y-2">
+      <div className="flex min-h-9 flex-wrap items-center gap-x-3.5 gap-y-2">
+        {icon ? <IconTile>{icon}</IconTile> : null}
         <div className="min-w-0 flex-1 basis-32">
           {labelFor ? (
             <Label

@@ -1,20 +1,22 @@
 /* Adapted from Rakazo (https://github.com/elie222/rakazo), commit a167bc0, Apache-2.0. Changed for RightThere; see NOTICE. */
 @import "tailwindcss";
 @import "tw-animate-css";
+@import "@fontsource-variable/inter/opsz.css";
+@import "@fontsource-variable/geist-mono/wght.css";
 @import "./variants.css";
 @import "./tokens.css";
 @import "./peeker.css";
 
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
-/* Web type: the system font and one type scale, so sizes stay consistent and a theme can change
+/* Web type: Inter, shipped with the app so Windows and macOS look the same, and one type scale, so sizes stay consistent and a theme can change
    them in one place. Tailwind's default sizes are switched off; use these. A size off the scale
    needs an `off-scale:` comment saying why (see type-scale.test.ts). Mobile sets its own type. */
 @theme {
-  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-sans: "Inter Variable", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --font-mono:
-    ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New",
-    monospace;
+    "Geist Mono Variable", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono",
+    "Courier New", monospace;
   --text-*: initial;
   --text-caption: 11px;
   --text-caption--line-height: 16px;
@@ -41,9 +43,12 @@
   --text-display--letter-spacing: -0.02em;
 }
 
-/* The system font reads light at 400 on macOS; regular text uses 420 there. Medium and semibold stay. */
-:root[data-os="mac"] {
-  --font-weight-normal: 420;
+/* Light text on black looks heavier than it is, and dark text on white looks lighter. */
+:root {
+  --font-weight-normal: 400;
+}
+[data-theme="light"] {
+  --font-weight-normal: 430;
 }
 
 @theme inline {
@@ -202,6 +207,10 @@ body,
   color: var(--foreground);
   font-family: var(--font-sans);
   font-weight: var(--font-weight-normal);
+  /* A flat-tailed l and a plain 1, so names and prices read clearly. */
+  font-feature-settings: "cv05", "ss03", "calt";
+  font-optical-sizing: auto;
+  text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
@@ -222,6 +231,36 @@ body,
 .thin-scroll {
   scrollbar-color: var(--scrollbar) transparent;
   scrollbar-width: thin;
+}
+
+/* Windows draws arrows and a wide track unless the bar is styled by hand. */
+@supports selector(::-webkit-scrollbar) {
+  .thin-scroll {
+    scrollbar-color: auto;
+    scrollbar-width: auto;
+  }
+  .thin-scroll::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  .thin-scroll::-webkit-scrollbar-button {
+    display: none;
+  }
+  .thin-scroll::-webkit-scrollbar-track,
+  .thin-scroll::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+  .thin-scroll::-webkit-scrollbar-thumb {
+    border: 3px solid transparent;
+    border-radius: 5px;
+    background: transparent content-box;
+  }
+  .thin-scroll:is(:hover, :focus-within)::-webkit-scrollbar-thumb {
+    background-color: var(--scrollbar);
+  }
+  .thin-scroll::-webkit-scrollbar-thumb:hover {
+    background-color: var(--scrollbar-hover);
+  }
 }
 
 .markdown {

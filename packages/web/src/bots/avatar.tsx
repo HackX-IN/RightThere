@@ -1,18 +1,26 @@
 import type { CSSProperties, ReactNode } from "react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { cn } from "../lib/utils.ts";
 
-export const COLORS = [
-  "#0f8f7c",
-  "#2f74c0",
-  "#6a5acd",
-  "#a4489c",
-  "#c5455b",
-  "#c25a26",
-  "#97700f",
-  "#4f8a35",
-  "#4a6274",
-] as const;
+/** A bot's own colour, and a deeper shade of it that carries white text at 4.5 to 1 or better. */
+const SHADES = {
+  "#19c2a5": "#0a7f6d",
+  "#3d8bff": "#1d68e3",
+  "#8f6bff": "#7046ea",
+  "#d05cf0": "#a430c6",
+  "#ff5f9e": "#cc2a72",
+  "#ff6057": "#cf3029",
+  "#ff8534": "#b8500c",
+  "#f7bb32": "#8f6200",
+  "#55c75c": "#2a7d33",
+  "#8296ae": "#51667f",
+} as const;
+type Color = keyof typeof SHADES;
+export const COLORS = Object.keys(SHADES) as [Color, ...Color[]];
+
+/** The owner's messages to a bot, and the send button, wear that bot's colour. */
+export const chatColors = ({ color }: Look) =>
+  ({ "--chat-user": SHADES[color], "--chat-user-foreground": "#ffffff" }) as CSSProperties;
 
 /** What the eyes, paws and body are doing. The movements are in peeker.css. */
 export type Mood = "idle" | "thinking" | "writing" | "sad" | "asleep";
@@ -42,10 +50,10 @@ const TOPS = {
   ),
   bunny: (
     <>
-      <rect x="18" y="1" width="10" height="30" rx="5" fill={BODY} transform="rotate(-7 23 28)" />
-      <rect x="36" y="1" width="10" height="30" rx="5" fill={BODY} transform="rotate(7 41 28)" />
-      <rect x="21" y="6" width="4" height="18" rx="2" fill={LIGHT} transform="rotate(-7 23 28)" />
-      <rect x="39" y="6" width="4" height="18" rx="2" fill={LIGHT} transform="rotate(7 41 28)" />
+      <rect x="18" y="6" width="10" height="26" rx="5" fill={BODY} transform="rotate(-7 23 28)" />
+      <rect x="36" y="6" width="10" height="26" rx="5" fill={BODY} transform="rotate(7 41 28)" />
+      <rect x="21" y="10" width="4" height="15" rx="2" fill={LIGHT} transform="rotate(-7 23 28)" />
+      <rect x="39" y="10" width="4" height="15" rx="2" fill={LIGHT} transform="rotate(7 41 28)" />
     </>
   ),
   sprout: (
@@ -100,7 +108,7 @@ export type Kind = keyof typeof TOPS;
 export const KINDS = Object.keys(TOPS) as Kind[];
 
 export interface Look {
-  color: string;
+  color: Color;
   kind: Kind;
 }
 
@@ -198,7 +206,7 @@ function useGaze(on: boolean) {
   return ref;
 }
 
-/** A Peeker: RightThere's own bot characters, who look out over the edge of their window. */
+/** A Peeker: RightThere's own bot characters, who look up over an edge with their paws on it. */
 export function BotAvatar({
   look,
   size,
@@ -211,6 +219,7 @@ export function BotAvatar({
   className?: string;
 }) {
   const ref = useGaze(size >= 64);
+  const shade = useId();
   const [shown, setShown] = useState(mood);
   const [finished, setFinished] = useState(false);
   if (shown !== mood) {
@@ -233,23 +242,34 @@ export function BotAvatar({
       className={cn("peeker", className)}
       style={style}
     >
-      <svg viewBox="0 0 64 64" aria-hidden="true">
-        <g className="peeker-body">
-          <g className="peeker-top">{TOPS[look.kind]}</g>
-          <rect
-            x={look.kind === "robot" ? 12 : 14}
-            y="21"
-            width={look.kind === "robot" ? 40 : 36}
-            height="54"
-            rx={look.kind === "robot" ? 8 : 18}
-            fill={BODY}
-          />
-          <Face kind={look.kind} />
-        </g>
-        <rect y="51" width="64" height="13" fill={DARK} />
+      <svg viewBox="1 -4 62 62" aria-hidden="true">
+        <defs>
+          <linearGradient id={shade} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" style={{ stopColor: "color-mix(in oklab, var(--peek) 82%, white)" }} />
+            <stop offset="0.45" style={{ stopColor: "var(--peek)" }} />
+            <stop offset="1" style={{ stopColor: "color-mix(in oklab, var(--peek) 80%, black)" }} />
+          </linearGradient>
+        </defs>
+        {/* An inner svg cuts off what is below the edge, so a Peeker can duck behind it. */}
+        <svg x="-20" y="-30" width="104" height="87" viewBox="-20 -30 104 87" aria-hidden="true">
+          <g transform="translate(32 57) scale(1.18) translate(-32 -57)">
+            <g className="peeker-body">
+              <g className="peeker-top">{TOPS[look.kind]}</g>
+              <rect
+                x={look.kind === "robot" ? 12 : 14}
+                y="21"
+                width={look.kind === "robot" ? 40 : 36}
+                height="54"
+                rx={look.kind === "robot" ? 9 : 18}
+                fill={`url(#${shade})`}
+              />
+              <Face kind={look.kind} />
+            </g>
+          </g>
+        </svg>
         <g fill={LIGHT}>
-          <rect className="peeker-paw" x="15" y="46" width="10" height="10" rx="5" />
-          <rect className="peeker-paw" x="39" y="46" width="10" height="10" rx="5" />
+          <rect className="peeker-paw" x="13" y="50" width="12" height="9" rx="4.5" />
+          <rect className="peeker-paw" x="39" y="50" width="12" height="9" rx="4.5" />
         </g>
       </svg>
     </span>

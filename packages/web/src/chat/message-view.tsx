@@ -1,5 +1,5 @@
 // Adapted from Rakazo (https://github.com/elie222/rakazo), commit a167bc0, Apache-2.0. Changed for RightThere; see NOTICE.
-import { Check, Copy, RotateCcw } from "lucide-react";
+import { Check, ChevronDown, Copy, FileText, RotateCcw } from "lucide-react";
 import { type CSSProperties, useEffect, useState } from "react";
 import { BotAvatar, readLook } from "../bots/avatar.tsx";
 import { type Artifact, api, type Bot, type Message, useSave } from "../lib/api.ts";
@@ -8,6 +8,7 @@ import { cn } from "../lib/utils.ts";
 import { Button } from "../ui/button.tsx";
 import { IconTooltip } from "../ui/icon-tooltip.tsx";
 import { ArtifactCard } from "./artifact.tsx";
+import { ownParts } from "./file-blocks.ts";
 import { Markdown } from "./markdown.tsx";
 
 export function MessageView({
@@ -70,7 +71,7 @@ export function MessageView({
                     : "bg-muted text-foreground",
                 )}
               >
-                {own ? text : <Markdown text={text} />}
+                {own ? <OwnText text={text} /> : <Markdown text={text} />}
               </div>
               {working ? null : <HoverActions message={message} />}
             </div>
@@ -99,6 +100,33 @@ export function MessageView({
         </div>
       </div>
     </div>
+  );
+}
+
+function OwnText({ text }: { text: string }) {
+  return ownParts(text).map((part, index) =>
+    "text" in part ? (
+      // biome-ignore lint/suspicious/noArrayIndexKey: the parts of a sent message never change.
+      <span key={index} className="block">
+        {part.text}
+      </span>
+    ) : (
+      // biome-ignore lint/suspicious/noArrayIndexKey: the parts of a sent message never change.
+      <details key={index} className="group/file my-1 rounded-lg bg-black/20 text-body-sm">
+        <summary className="flex cursor-pointer list-none items-center gap-2 rounded-lg px-2.5 py-2 font-medium outline-none focus-visible:ring-2 focus-visible:ring-current">
+          <FileText size={16} strokeWidth={1.75} aria-hidden="true" className="shrink-0" />
+          <span className="min-w-0 flex-1 truncate">{part.file}</span>
+          <ChevronDown
+            size={14}
+            aria-hidden="true"
+            className="shrink-0 transition-transform group-open/file:rotate-180 motion-reduce:transition-none"
+          />
+        </summary>
+        <pre className="thin-scroll max-h-60 overflow-auto px-2.5 pb-2.5 font-mono text-label whitespace-pre-wrap">
+          {part.content}
+        </pre>
+      </details>
+    ),
   );
 }
 

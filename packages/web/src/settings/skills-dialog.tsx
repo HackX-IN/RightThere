@@ -1,5 +1,5 @@
 // Adapted from Rakazo (https://github.com/elie222/rakazo), commit a167bc0, Apache-2.0. Changed for RightThere; see NOTICE.
-import { ArrowLeft, Plus, XIcon } from "lucide-react";
+import { ArrowLeft, ChevronRight, Plus, ScrollText, XIcon } from "lucide-react";
 import { useId, useState } from "react";
 import { api, errorText, type Skill, useSave, useSkills } from "../lib/api.ts";
 import { ConfirmDialog } from "../shell/dialogs.tsx";
@@ -16,6 +16,7 @@ import { Input } from "../ui/input.tsx";
 import { SectionHeading } from "../ui/section-heading.tsx";
 import { Spinner } from "../ui/spinner.tsx";
 import { Textarea } from "../ui/textarea.tsx";
+import { IconTile } from "./rows.tsx";
 
 export function SkillsDialog({ onClose }: { onClose: () => void }) {
   const skills = useSkills();
@@ -77,17 +78,23 @@ export function SkillsDialog({ onClose }: { onClose: () => void }) {
                   key={skill.id}
                   variant="ghost"
                   onClick={() => setEditing(skill)}
-                  className="-mx-2.5 block h-auto w-[calc(100%+1.25rem)] justify-start px-2.5 py-2.5 text-start whitespace-normal"
+                  className="-mx-2.5 flex h-auto w-[calc(100%+1.25rem)] justify-start gap-3.5 rounded-xl px-2.5 py-2.5 text-start whitespace-normal"
                 >
-                  <span className="block truncate text-body font-normal" dir="auto">
-                    {skill.name}
+                  <IconTile>
+                    <ScrollText />
+                  </IconTile>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-body font-normal" dir="auto">
+                      {skill.name}
+                    </span>
+                    <span
+                      className="mt-0.5 block truncate text-body-sm font-normal text-muted-foreground"
+                      dir="auto"
+                    >
+                      {skill.description}
+                    </span>
                   </span>
-                  <span
-                    className="mt-0.5 block truncate text-body-sm font-normal text-muted-foreground"
-                    dir="auto"
-                  >
-                    {skill.description}
-                  </span>
+                  <ChevronRight className="text-muted-foreground" />
                 </Button>
               ))}
               {shown?.length === 0 ? (

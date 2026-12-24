@@ -26,7 +26,7 @@ export function SignIn({ onDone, expired = false }: { onDone: () => void; expire
           if (key.trim()) signIn.mutate(undefined);
         }}
       >
-        <BotAvatar look={{ kind: "sprout", color: "#0f8f7c" }} size={76} />
+        <BotAvatar look={{ kind: "sprout", color: "#19c2a5" }} size={76} />
         <h1 className="mt-6 text-center text-display font-medium">Welcome back</h1>
         <p className="mt-3 text-center text-body text-muted-foreground">
           {expired

@@ -39,11 +39,11 @@ const bot = async (name: string, avatar: string, role = "") =>
 if (!process.argv.includes("--empty")) {
   const mira = await bot(
     "Mira",
-    "fox:#c25a26",
+    "fox:#ff8534",
     "You plan trips. Short answers, always with prices.",
   );
-  const otto = await bot("Otto", "robot:#2f74c0", "You keep an eye on the numbers.");
-  const june = await bot("June", "bunny:#a4489c");
+  const otto = await bot("Otto", "robot:#3d8bff", "You keep an eye on the numbers.");
+  const june = await bot("June", "bunny:#d05cf0");
   const say = async (threadId: string, rows: [string | null, string, string?][]) => {
     let at = Date.now() - rows.length * 60_000 - 3_600_000;
     for (const [botId, text, status = "done"] of rows) {
