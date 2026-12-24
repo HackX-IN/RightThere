@@ -11,6 +11,7 @@ import {
   KeyRound,
   type LucideIcon,
   Search,
+  Send,
   Settings,
   Stethoscope,
   Trash2,
@@ -37,6 +38,7 @@ import { EngineRows } from "./engines.tsx";
 import { SETTINGS_CONTENT_WIDTH, SettingsGroup, SettingsRow, SettingsSwitchRow } from "./rows.tsx";
 import { ScheduleSettings } from "./schedules.tsx";
 import { ServerRow } from "./server-row.tsx";
+import { TelegramSettings } from "./telegram.tsx";
 import { ToolSettings } from "./tools.tsx";
 
 export type SettingsSection =
@@ -44,6 +46,7 @@ export type SettingsSection =
   | "models"
   | "tools"
   | "schedules"
+  | "telegram"
   | "activity"
   | "memory"
   | "vault"
@@ -81,6 +84,12 @@ const SECTIONS: Record<
     icon: CalendarClock,
     description: "Work your bots start by themselves.",
     content: ({ onOpen }) => <ScheduleSettings onOpen={onOpen} />,
+  },
+  telegram: {
+    label: "Telegram",
+    icon: Send,
+    description: "Talk to your bots from your phone.",
+    content: () => <TelegramSettings />,
   },
   activity: {
     label: "Activity",

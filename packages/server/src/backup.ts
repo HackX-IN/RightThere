@@ -11,9 +11,16 @@ import {
   botSkills,
   bots,
   botToolSources,
+  meetings,
   memories,
   messages,
+  scheduleRuns,
+  schedules,
   skills,
+  telegramBots,
+  telegramChats,
+  telegramSent,
+  telegramUsers,
   threadBots,
   threads,
   toolSources,
@@ -40,6 +47,13 @@ const TABLES = {
   botToolSources,
   approvals,
   auditLog,
+  schedules,
+  scheduleRuns,
+  telegramBots,
+  telegramUsers,
+  telegramChats,
+  telegramSent,
+  meetings,
 };
 
 const contentsSchema = z.object({
@@ -115,6 +129,10 @@ export async function restoreBackup(
     tx.update(approvals)
       .set({ status: "expired" })
       .where(inArray(approvals.status, ["waiting", "running"]))
+      .run();
+    tx.update(meetings)
+      .set({ status: "failed", problem: "A backup was restored." })
+      .where(inArray(meetings.status, ["joining", "waiting", "live"]))
       .run();
     for (const { name, value } of contents.secrets ?? []) vault.set(name, value);
   });

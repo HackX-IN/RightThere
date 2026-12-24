@@ -15,6 +15,7 @@ import {
   auditLog,
   messages,
   scheduleRuns,
+  telegramBots,
   toolSources,
   tools,
 } from "../src/schema.ts";
@@ -233,6 +234,10 @@ if (!process.argv.includes("--empty")) {
       { scheduleId: plan.id, outcome: "ran", messageId: 2 },
     ])
     .run();
+  db.insert(telegramBots)
+    .values([{ botId: mira, username: "mira_there_bot" }, { username: "my_team_bot" }])
+    .run();
+  services.telegram.allow(504211873, "Sam");
   await addBuiltins(db, services.toolbox, Object.keys(builtins));
   await api.memories.add({ botId: mira, text: "Prefers to arrive before noon." });
   await api.memories.add({ botId: mira, text: "Travels with hand luggage only." });

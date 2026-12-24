@@ -13,6 +13,7 @@ import { createEngines } from "./providers.ts";
 import { Schedules, scheduleTools } from "./schedules.ts";
 import { serverOrigin } from "./server-origin.ts";
 import { SignIns } from "./sign-in.ts";
+import { Telegram } from "./telegram.ts";
 import { addBuiltins, sourceOpener, ToolSettings } from "./tool-settings.ts";
 import { Toolbox } from "./toolbox.ts";
 import { loadVaultKey, Vault } from "./vault.ts";
@@ -42,6 +43,7 @@ const toolbox = new Toolbox(db, events, sourceOpener(vault, signIns, dataDir, bu
 const toolSettings = new ToolSettings(db, vault, toolbox, signIns, dataDir);
 const chat = new Chat(db, engines, events, toolbox);
 const schedules = new Schedules(db, chat, events);
+const telegram = new Telegram({ db, vault, chat, toolbox, events });
 await addBuiltins(db, toolbox, Object.keys(builtins));
 const reports: string[] = [];
 const report = (line: string) => {
@@ -72,6 +74,7 @@ const app = createApp({
     toolbox,
     toolSettings,
     schedules,
+    telegram,
     browser,
     dataDir,
     reports,
@@ -87,6 +90,7 @@ const server = serve({ fetch: app.fetch, port, hostname: "127.0.0.1" }, () => {
   console.log(`RightThere is running on http://127.0.0.1:${port}. Data: ${dataDir}`);
   chat.resume();
   schedules.start();
+  telegram.start();
   // Only the desktop app is at the other end. It cannot trust a port that something else may hold.
   process.parentPort?.postMessage({ type: "ready", port, token });
 });
@@ -100,6 +104,7 @@ async function close(): Promise<void> {
   if (closing) return;
   closing = true;
   schedules.stop();
+  telegram.close();
   await chat.close();
   server.close();
   if ("closeAllConnections" in server) server.closeAllConnections();

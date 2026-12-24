@@ -1,0 +1,588 @@
+import { and, asc, eq, gte, inArray, notInArray } from "drizzle-orm";
+import { z } from "zod";
+import { type Chat, ChatError } from "./chat.ts";
+import type { Db } from "./db.ts";
+import type { Events } from "./events.ts";
+import { findMentions } from "./mentions.ts";
+import { outside } from "./outside.ts";
+import {
+  bots,
+  messages,
+  telegramBots,
+  telegramChats,
+  telegramSent,
+  telegramUsers,
+} from "./schema.ts";
+import {
+  callTelegram,
+  me,
+  POLL_SECONDS,
+  sent,
+  type TelegramCall,
+  TelegramError,
+  type Update,
+  update,
+  webhook,
+} from "./telegram-api.ts";
+import { type Approval, type Toolbox, ToolboxError } from "./toolbox.ts";
+import type { Vault } from "./vault.ts";
+
+/** Telegram allows 4096. */
+const MAX_TEXT = 4000;
+const MAX_WAIT_MS = 60_000;
+/** Older replies are left out, so that a long break does not end in a flood. */
+const DELIVER_MS = 2 * 86_400_000;
+const MAX_STRANGERS = 5;
+const OWNER = "owner, in Telegram";
+const COMMANDS = [
+  { command: "bots", description: "Choose who answers" },
+  { command: "stop", description: "Stop the reply" },
+  { command: "help", description: "What you can do here" },
+];
+
+type Connection = typeof telegramBots.$inferSelect;
+type ReplyRow = typeof messages.$inferSelect;
+const tokenName = (id: string) => `telegram.${id}.token`;
+
+/** Lets the owner talk to bots at Telegram. It asks Telegram for news, so no port is opened. */
+export class Telegram {
+  readonly #db: Db;
+  readonly #vault: Vault;
+  readonly #chat: Chat;
+  readonly #toolbox: Toolbox;
+  readonly #events: Events;
+  readonly #call: TelegramCall;
+  readonly #running = new Map<string, AbortController>();
+  readonly #problems = new Map<string, string>();
+  readonly #strangers = new Map<number, string>();
+  readonly #delivering = new Map<string, { again: boolean }>();
+  readonly #retries = new Map<string, NodeJS.Timeout>();
+  readonly #closing = new AbortController();
+
+  constructor(
+    services: { db: Db; vault: Vault; chat: Chat; toolbox: Toolbox; events: Events },
+    call: TelegramCall = callTelegram,
+  ) {
+    this.#db = services.db;
+    this.#vault = services.vault;
+    this.#chat = services.chat;
+    this.#toolbox = services.toolbox;
+    this.#events = services.events;
+    this.#call = call;
+  }
+
+  start(): void {
+    this.#sync();
+    void this.#watch();
+  }
+
+  close(): void {
+    this.#closing.abort();
+    for (const running of this.#running.values()) running.abort();
+    for (const timer of this.#retries.values()) clearTimeout(timer);
+  }
+
+  state() {
+    return {
+      connections: this.#connections().map(({ id, botId, username }) => ({
+        id,
+        botId,
+        username,
+        problem: this.#problems.get(id) ?? "",
+      })),
+      users: this.#db.select().from(telegramUsers).all(),
+      /** People who wrote but are not allowed. Their names are their own choice and prove nothing. */
+      strangers: [...this.#strangers].map(([userId, name]) => ({ userId, name })),
+    };
+  }
+
+  async add(token: string, botId: string | null): Promise<string> {
+    const { username } = me.parse(await this.#ask(token, "getMe", {}));
+    const { url } = webhook.parse(await this.#ask(token, "getWebhookInfo", {}));
+    if (url) throw new ToolboxError("Another program already uses this Telegram bot.");
+    if (this.#connections().some((known) => known.username === username)) {
+      throw new ToolboxError(`@${username} is already connected.`);
+    }
+    await this.#ask(token, "setMyCommands", { commands: COMMANDS });
+    const { id } = this.#db
+      .insert(telegramBots)
+      .values({ botId, username })
+      .returning({ id: telegramBots.id })
+      .get();
+    this.#vault.set(tokenName(id), token);
+    this.#sync();
+    this.#events.changed();
+    return id;
+  }
+
+  remove(id: string): void {
+    this.#db.delete(telegramBots).where(eq(telegramBots.id, id)).run();
+    this.#sync();
+    this.#events.changed();
+  }
+
+  allow(userId: number, name: string): void {
+    this.#db.insert(telegramUsers).values({ userId, name }).onConflictDoNothing().run();
+    this.#strangers.delete(userId);
+    this.#events.changed();
+  }
+
+  forbid(userId: number): void {
+    this.#db.transaction((tx) => {
+      tx.delete(telegramUsers).where(eq(telegramUsers.userId, userId)).run();
+      tx.delete(telegramChats).where(eq(telegramChats.chatId, userId)).run();
+    });
+    this.#events.changed();
+  }
+
+  /** For checking that Telegram signed something for one of our bots. */
+  tokens(): string[] {
+    return this.#connections().flatMap(({ id }) => this.#vault.get(tokenName(id)) ?? []);
+  }
+
+  isAllowed(userId: number): boolean {
+    return Boolean(
+      this.#db.select().from(telegramUsers).where(eq(telegramUsers.userId, userId)).get(),
+    );
+  }
+
+  #connections(): Connection[] {
+    return this.#db.select().from(telegramBots).orderBy(asc(telegramBots.createdAt)).all();
+  }
+
+  #current(id: string): Connection | undefined {
+    return this.#db.select().from(telegramBots).where(eq(telegramBots.id, id)).get();
+  }
+
+  /** Starts and stops the loops so that they match the saved connections. */
+  #sync(): void {
+    if (this.#closing.signal.aborted) return;
+    const saved = new Set(this.#connections().map(({ id }) => id));
+    for (const [id, running] of this.#running) {
+      if (saved.has(id)) continue;
+      running.abort();
+      this.#running.delete(id);
+      this.#problems.delete(id);
+      clearTimeout(this.#retries.get(id));
+      this.#vault.delete(tokenName(id));
+    }
+    for (const id of saved) {
+      if (this.#running.has(id)) continue;
+      const running = new AbortController();
+      this.#running.set(id, running);
+      void this.#poll(id, running.signal);
+      void this.#deliver(id);
+    }
+  }
+
+  async #watch(): Promise<void> {
+    for await (const event of this.#events.listen(this.#closing.signal)) {
+      if (event.type !== "changed") continue;
+      this.#sync();
+      for (const id of this.#running.keys()) void this.#deliver(id);
+    }
+  }
+
+  async #poll(id: string, signal: AbortSignal): Promise<void> {
+    let failures = 0;
+    while (!signal.aborted) {
+      try {
+        const token = this.#token(id);
+        const found = await this.#call(
+          token,
+          "getUpdates",
+          {
+            offset: this.#current(id)?.offset ?? 0,
+            timeout: POLL_SECONDS,
+            allowed_updates: ["message", "callback_query"],
+          },
+          signal,
+        );
+        if (signal.aborted) return;
+        for (const item of z.array(z.unknown()).parse(found)) this.#receive(id, token, item);
+        failures = 0;
+        this.#setProblem(id, "");
+      } catch (error) {
+        if (signal.aborted) return;
+        failures++;
+        this.#setProblem(id, explain(error));
+        const retry = error instanceof TelegramError ? error.retryAfterMs : 0;
+        await pause(Math.max(retry, Math.min(1000 * 2 ** failures, MAX_WAIT_MS)), signal);
+      }
+    }
+  }
+
+  /** Saves what came in and that it was seen in one step, so nothing is lost or done twice. */
+  #receive(id: string, token: string, item: unknown): void {
+    const { update_id: number } = z.object({ update_id: z.int() }).parse(item);
+    const parsed = update.safeParse(item);
+    let after: (() => Promise<unknown>) | undefined;
+    this.#db.transaction((tx) => {
+      const connection = this.#current(id);
+      if (!connection || number < connection.offset) return;
+      tx.update(telegramBots)
+        .set({ offset: number + 1 })
+        .where(eq(telegramBots.id, id))
+        .run();
+      if (parsed.success) after = this.#handle(connection, token, parsed.data);
+    });
+    after?.().catch(() => {});
+  }
+
+  /** Returns what to tell Telegram afterwards. */
+  #handle(connection: Connection, token: string, { message, callback_query: click }: Update) {
+    const from = message?.from ?? click?.from;
+    const chat = message?.chat ?? click?.message?.chat;
+    // Only a private chat with somebody on the list. Nobody else gets an answer.
+    if (!from || !chat || chat.type !== "private" || chat.id !== from.id) return undefined;
+    if (!this.isAllowed(from.id)) {
+      this.#noteStranger(from.id, `${from.first_name} ${from.username ? `@${from.username}` : ""}`);
+      return undefined;
+    }
+    const say = (text: string, more = {}) => {
+      return () => this.#send(token, chat.id, text, more);
+    };
+    if (click) {
+      const [, action, target = ""] = /^([adu]):([\w-]{36})$/.exec(click.data ?? "") ?? [];
+      const closeClick = (text = "") =>
+        this.#call(token, "answerCallbackQuery", { callback_query_id: click.id, text });
+      if (action === "u") {
+        const bot = connection.botId ? undefined : this.#bot(target);
+        if (bot) this.#choose(connection, chat.id, bot.id);
+        return async () => {
+          await closeClick();
+          if (bot) await this.#send(token, chat.id, `${bot.name} answers now.`);
+        };
+      }
+      // Only the very message that showed the action can approve it.
+      const shown = this.#sentRow(connection.id, chat.id, `approval:${target}`);
+      if (!action || !shown?.sentId || shown.sentId !== click.message?.message_id) {
+        return () => closeClick("This button is no longer in use.");
+      }
+      return async () => {
+        try {
+          if (action === "d") this.#toolbox.decline(target, OWNER);
+          else {
+            await closeClick("Working on it");
+            await this.#chat.approve(target, OWNER);
+          }
+          if (action === "d") await closeClick("Denied");
+        } catch (error) {
+          if (!(error instanceof ToolboxError)) throw error;
+          await closeClick(error.message.slice(0, 180));
+        }
+      };
+    }
+    const text = message?.text?.trim();
+    if (!text) return say("I can only read text here.");
+    const everyone = this.#db.select().from(bots).orderBy(asc(bots.createdAt)).all();
+    const command = /^\/(\w+)(?:@\w+)?/.exec(text)?.[1]?.toLowerCase();
+    if (command === "bots" && !connection.botId) {
+      const rows = everyone.map(({ id, name }) => [{ text: name, callback_data: `u:${id}` }]);
+      return say("Who should answer?", { reply_markup: { inline_keyboard: rows } });
+    }
+    const saved = this.#db
+      .select()
+      .from(telegramChats)
+      .where(and(eq(telegramChats.telegramBotId, connection.id), eq(telegramChats.chatId, chat.id)))
+      .get()?.threadId;
+    if (command === "stop") {
+      if (saved) this.#chat.stop(saved);
+      return say("Stopped.");
+    }
+    if (command) {
+      return say(
+        connection.botId
+          ? "Write to me as you do in the app. /stop ends a reply."
+          : "Write to your bots here. /bots chooses who answers, and @Name asks somebody else. /stop ends a reply.",
+      );
+    }
+    const named = connection.botId ? undefined : findMentions(text, everyone)[0];
+    const chosen = connection.botId ?? named?.id;
+    let threadId = saved;
+    if (chosen || !threadId) {
+      const botId = chosen ?? everyone[0]?.id;
+      if (!botId) return say("There is no bot yet. Create one in the app.");
+      threadId = this.#choose(connection, chat.id, botId);
+    }
+    // Somebody else wrote a forwarded message, so it is not an instruction from the owner.
+    const checked = message?.forward_origin ? outside("forwarded message", text) : text;
+    try {
+      this.#markSent(connection.id, chat.id, `thread:${threadId}`);
+      this.#chat.send(threadId, checked, "telegram");
+    } catch (error) {
+      if (!(error instanceof ChatError)) throw error;
+      return say(error.message);
+    }
+    return () => this.#call(token, "sendChatAction", { chat_id: chat.id, action: "typing" });
+  }
+
+  #choose(connection: Connection, chatId: number, botId: string): string {
+    const threadId = this.#chat.directThread(botId);
+    this.#db
+      .insert(telegramChats)
+      .values({ telegramBotId: connection.id, chatId, threadId })
+      .onConflictDoUpdate({
+        target: [telegramChats.telegramBotId, telegramChats.chatId],
+        set: { threadId },
+      })
+      .run();
+    return threadId;
+  }
+
+  #noteStranger(userId: number, name: string): void {
+    if (this.#strangers.has(userId)) return;
+    const oldest = [...this.#strangers.keys()][0];
+    if (this.#strangers.size >= MAX_STRANGERS && oldest) this.#strangers.delete(oldest);
+    this.#strangers.set(userId, name.trim().slice(0, 60));
+    this.#events.changed();
+  }
+
+  /** Sends what is new. One run at a time for each connection, so nothing goes out twice. */
+  async #deliver(id: string): Promise<void> {
+    const busy = this.#delivering.get(id);
+    if (busy) {
+      busy.again = true;
+      return;
+    }
+    const state = { again: true };
+    this.#delivering.set(id, state);
+    clearTimeout(this.#retries.get(id));
+    try {
+      while (state.again) {
+        state.again = false;
+        const connection = this.#current(id);
+        if (!connection || this.#closing.signal.aborted) return;
+        const token = this.#token(id);
+        for (const { chatId } of this.#db
+          .select()
+          .from(telegramChats)
+          .where(eq(telegramChats.telegramBotId, id))
+          .all()) {
+          if (this.isAllowed(chatId)) await this.#deliverTo(connection, token, chatId);
+        }
+      }
+    } catch (error) {
+      if (this.#closing.signal.aborted) return;
+      const wait = Math.max(error instanceof TelegramError ? error.retryAfterMs : 0, 15_000);
+      const timer = setTimeout(() => void this.#deliver(id), wait);
+      timer.unref();
+      this.#retries.set(id, timer);
+    } finally {
+      this.#delivering.delete(id);
+    }
+  }
+
+  async #deliverTo(connection: Connection, token: string, chatId: number): Promise<void> {
+    const since = Math.max(connection.createdAt, Date.now() - DELIVER_MS);
+    const known = this.#db
+      .select({ item: telegramSent.item })
+      .from(telegramSent)
+      .where(and(eq(telegramSent.telegramBotId, connection.id), eq(telegramSent.chatId, chatId)))
+      .all();
+    const done = new Set(known.map(({ item }) => item));
+    const replies = this.#db
+      .select()
+      .from(messages)
+      .where(
+        and(
+          eq(messages.author, "bot"),
+          inArray(messages.via, ["telegram", "schedule"]),
+          notInArray(messages.status, ["queued", "running"]),
+          gte(messages.createdAt, since),
+        ),
+      )
+      .orderBy(asc(messages.id))
+      .all()
+      .filter((reply) => this.#belongs(connection, reply, done));
+
+    for (const reply of replies) {
+      const item = `message:${reply.id}`;
+      if (done.has(item)) continue;
+      const parts = split(replyText(reply, !connection.botId || reply.via === "schedule"));
+      for (const [index, part] of parts.entries()) {
+        const name = `${item}:${index}`;
+        if (done.has(name)) continue;
+        await this.#send(token, chatId, part);
+        this.#markSent(connection.id, chatId, name);
+      }
+      this.#markSent(connection.id, chatId, item);
+    }
+    for (const action of this.#toolbox.forMessages(replies.map(({ id }) => id))) {
+      await this.#deliverApproval(connection, token, chatId, action, done);
+    }
+  }
+
+  async #deliverApproval(
+    connection: Connection,
+    token: string,
+    chatId: number,
+    action: Approval,
+    done: Set<string>,
+  ): Promise<void> {
+    const item = `approval:${action.id}`;
+    if (action.status === "waiting" && !done.has(item)) {
+      const text = describe(action);
+      const deny = { text: "Deny", callback_data: `d:${action.id}` };
+      const allow = { text: "Allow", callback_data: `a:${action.id}` };
+      // The owner must see all of what they allow. A long action is answered in the app.
+      const fits = text.length <= MAX_TEXT;
+      const message = await this.#send(
+        token,
+        chatId,
+        fits ? text : `${text.slice(0, 1000)}\n[Too long for Telegram. Allow it in the app.]`,
+        { reply_markup: { inline_keyboard: [fits ? [deny, allow] : [deny]] } },
+      );
+      this.#markSent(connection.id, chatId, item, message);
+      return;
+    }
+    const answered = `answered:${action.id}`;
+    if (action.status === "waiting" || action.status === "running") return;
+    const sentId = this.#sentRow(connection.id, chatId, item)?.sentId;
+    if (!sentId || done.has(answered)) return;
+    try {
+      await this.#call(token, "editMessageText", {
+        chat_id: chatId,
+        message_id: sentId,
+        text: `${describe(action).slice(0, 3000)}\n\n${OUTCOME[action.status]}`,
+        link_preview_options: { is_disabled: true },
+      });
+    } catch (error) {
+      // The owner may have deleted the message. That is no reason to hold up the rest.
+      if (!(error instanceof TelegramError) || error.code !== 400) throw error;
+    }
+    this.#markSent(connection.id, chatId, answered);
+  }
+
+  /** A reply goes back to where the question came from, the result of a schedule to its bot. */
+  #belongs(connection: Connection, reply: ReplyRow, done: Set<string>): boolean {
+    if (reply.via === "telegram") return done.has(`thread:${reply.threadId}`);
+    if (connection.botId) return connection.botId === reply.botId;
+    const own = this.#connections().some(({ botId }) => botId && botId === reply.botId);
+    const first = this.#connections().find(({ botId }) => !botId);
+    return !own && first?.id === connection.id;
+  }
+
+  async #send(token: string, chatId: number, text: string, more = {}): Promise<number> {
+    const message = await this.#call(token, "sendMessage", {
+      chat_id: chatId,
+      text,
+      // Telegram would otherwise open links that a bot wrote.
+      link_preview_options: { is_disabled: true },
+      ...more,
+    });
+    return sent.parse(message).message_id;
+  }
+
+  #sentRow(telegramBotId: string, chatId: number, item: string) {
+    return this.#db
+      .select()
+      .from(telegramSent)
+      .where(
+        and(
+          eq(telegramSent.telegramBotId, telegramBotId),
+          eq(telegramSent.chatId, chatId),
+          eq(telegramSent.item, item),
+        ),
+      )
+      .get();
+  }
+
+  #markSent(telegramBotId: string, chatId: number, item: string, sentId?: number): void {
+    this.#db
+      .insert(telegramSent)
+      .values({ telegramBotId, chatId, item, sentId })
+      .onConflictDoNothing()
+      .run();
+  }
+
+  #bot(id: string) {
+    return this.#db.select().from(bots).where(eq(bots.id, id)).get();
+  }
+
+  #token(id: string): string {
+    const token = this.#vault.get(tokenName(id));
+    if (!token) throw new TelegramError(401, "The token is missing.");
+    return token;
+  }
+
+  async #ask(token: string, method: string, body: Record<string, unknown>): Promise<unknown> {
+    try {
+      return await this.#call(token, method, body);
+    } catch (error) {
+      throw new ToolboxError(explain(error));
+    }
+  }
+
+  #setProblem(id: string, problem: string): void {
+    if ((this.#problems.get(id) ?? "") === problem) return;
+    this.#problems.set(id, problem);
+    this.#events.changed();
+  }
+}
+
+const OUTCOME: Record<Exclude<Approval["status"], "waiting" | "running">, string> = {
+  done: "Done.",
+  failed: "Allowed, but it failed.",
+  unknown: "Allowed. It may or may not have worked, so check before you try again.",
+  declined: "Denied.",
+  expired: "Nobody answered in time. Nothing happened.",
+};
+
+const describe = ({ source, tool, input }: Approval) =>
+  `May I do this?\n\n${source}: ${tool.replaceAll("_", " ")}\n${JSON.stringify(input, null, 2)}`;
+
+function replyText(reply: ReplyRow, named: boolean): string {
+  const text = plainText(reply.text).trim();
+  if (reply.status === "failed" && !text) return "I could not reply. The app shows why.";
+  if (!text) return "";
+  return named ? `${reply.authorName}:\n${text}` : text;
+}
+
+/** Telegram shows signs like ** as they are, so they go. Code keeps them. */
+function plainText(text: string): string {
+  return text
+    .split(/(```[\s\S]*?```)/)
+    .map((part) =>
+      part.startsWith("```")
+        ? part
+        : part.replace(/\*\*(.+?)\*\*/g, "$1").replace(/^#{1,6} +/gm, ""),
+    )
+    .join("");
+}
+
+/** Cuts at the end of a line where there is one. */
+export function split(text: string): string[] {
+  const parts: string[] = [];
+  let rest = text;
+  while (rest.length > MAX_TEXT) {
+    const line = rest.lastIndexOf("\n", MAX_TEXT);
+    let end = line > MAX_TEXT / 2 ? line : MAX_TEXT;
+    if (/[\uD800-\uDBFF]/.test(rest[end - 1] ?? "")) end--;
+    parts.push(rest.slice(0, end));
+    rest = rest.slice(end).trimStart();
+  }
+  return rest ? [...parts, rest] : parts;
+}
+
+function explain(error: unknown): string {
+  if (!(error instanceof TelegramError)) return "Telegram sent something unexpected.";
+  if (error.code === 401 || error.code === 404) return "Telegram does not accept this token.";
+  if (error.code === 409) return "Another program uses this Telegram bot at the same time.";
+  if (error.code === 429) return "Telegram asks to wait for a moment.";
+  return error.message || "Telegram refused.";
+}
+
+function pause(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, ms);
+    signal.addEventListener(
+      "abort",
+      () => {
+        clearTimeout(timer);
+        resolve();
+      },
+      { once: true },
+    );
+  });
+}

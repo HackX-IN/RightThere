@@ -18,7 +18,7 @@ import {
   toolSources,
 } from "./schema.ts";
 import { approvalRoutes, auditRoutes, toolRoutes } from "./tool-router.ts";
-import { browserRoutes, diagnosticsRoutes, scheduleRoutes } from "./work-router.ts";
+import { browserRoutes, diagnosticsRoutes, scheduleRoutes, telegramRoutes } from "./work-router.ts";
 
 const PAGE = 50;
 const MAX_BACKUP_BYTES = 256 * 1024 * 1024;
@@ -464,6 +464,7 @@ export const router = {
   tools: toolRoutes,
   approvals: approvalRoutes,
   schedules: scheduleRoutes,
+  telegram: telegramRoutes,
   browser: browserRoutes,
   diagnostics: diagnosticsRoutes,
   audit: auditRoutes,

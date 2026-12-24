@@ -40,6 +40,33 @@ export const browserRoutes = {
   }),
 };
 
+export const telegramRoutes = {
+  state: base.handler(({ context: { telegram } }) => telegram.state()),
+  /** Without a bot, it is one Telegram bot for all of them. */
+  add: base
+    .input(
+      z.object({
+        token: z
+          .string()
+          .trim()
+          .regex(/^\d{5,20}:[\w-]{30,100}$/, "This is not a token from BotFather."),
+        botId: id.nullable(),
+      }),
+    )
+    .handler(async ({ context: { telegram }, input }) => ({
+      id: await telegram.add(input.token, input.botId),
+    })),
+  remove: base
+    .input(z.object({ id }))
+    .handler(({ context: { telegram }, input }) => telegram.remove(input.id)),
+  allow: base
+    .input(z.object({ userId: z.int().positive(), name: z.string().trim().max(60) }))
+    .handler(({ context: { telegram }, input }) => telegram.allow(input.userId, input.name)),
+  forbid: base
+    .input(z.object({ userId: z.int().positive() }))
+    .handler(({ context: { telegram }, input }) => telegram.forbid(input.userId)),
+};
+
 const { version } = JSON.parse(
   readFileSync(join(import.meta.dirname, "../package.json"), "utf8"),
 ) as { version: string };

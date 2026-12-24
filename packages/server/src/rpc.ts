@@ -7,6 +7,7 @@ import { type Chat, ChatError } from "./chat.ts";
 import type { Db } from "./db.ts";
 import type { Events } from "./events.ts";
 import type { Schedules } from "./schedules.ts";
+import type { Telegram } from "./telegram.ts";
 import type { ToolSettings } from "./tool-settings.ts";
 import { NotStartedError } from "./tool-source.ts";
 import { type Toolbox, ToolboxError } from "./toolbox.ts";
@@ -21,6 +22,7 @@ export interface Services {
   toolbox: Toolbox;
   toolSettings: ToolSettings;
   schedules: Schedules;
+  telegram: Telegram;
   browser?: BrowserTools;
   dataDir: string;
   /** The last lines written for whoever runs this, already without secrets and content. */

@@ -10,6 +10,8 @@ import { Events } from "../src/events.ts";
 import type { router } from "../src/router.ts";
 import { Schedules } from "../src/schedules.ts";
 import { SignIns } from "../src/sign-in.ts";
+import { Telegram } from "../src/telegram.ts";
+import type { TelegramCall } from "../src/telegram-api.ts";
 import { sourceOpener, ToolSettings } from "../src/tool-settings.ts";
 import type { ToolSource } from "../src/tool-source.ts";
 import { type SourceRow, Toolbox } from "../src/toolbox.ts";
@@ -54,6 +56,7 @@ export function start(
   key = randomBytes(32),
   open?: (row: SourceRow) => Promise<ToolSource>,
   dataDir = "no-such-folder",
+  callTelegram?: TelegramCall,
 ) {
   const db = openDatabase(path);
   const vault = new Vault(db, key);
@@ -73,6 +76,7 @@ export function start(
     toolbox,
     toolSettings,
     schedules: new Schedules(db, chat, events),
+    telegram: new Telegram({ db, vault, chat, toolbox, events }, callTelegram),
     dataDir,
     reports: [] as string[],
     origins: [`http://${HOST}`],
