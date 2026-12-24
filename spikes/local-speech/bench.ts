@@ -8,11 +8,15 @@ const MODELS = join(import.meta.dirname, "models");
 const VOICE = join(MODELS, "kokoro-int8-en-v0_19");
 const EARS = join(MODELS, "sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8");
 const THREADS = 4;
+// sherpa-onnx 2 no longer turns English into phonemes itself, so they are written out here.
 const SENTENCES = [
-  "Hello, this is a warm up.",
-  "Sure, I can do that.",
-  "Your next meeting starts at three, and Sam has asked for the budget numbers before then.",
-];
+  ["Hello, this is a warm up.", "həlˈoʊ, ðɪs ɪz ɐ wˈɔːɹm ˈʌp."],
+  ["Sure, I can do that.", "ʃˈʊɹ, aɪ kæn dˈuː ðˈæt."],
+  [
+    "Your next meeting starts at three, and Sam has asked for the budget numbers before then.",
+    "jʊɹ nˈɛkst mˈiːɾɪŋ stˈɑːɹts æt θɹˈiː, ænd sˈæm hɐz ˈæskt fɔːɹ ðə bˈʌdʒɪt nˈʌmbɚz bᵻfˌoːɹ ðˈɛn.",
+  ],
+] as const;
 
 for (const folder of [VOICE, EARS]) {
   if (!existsSync(join(folder, "tokens.txt"))) {
@@ -21,14 +25,12 @@ for (const folder of [VOICE, EARS]) {
   }
 }
 
-const lexicon = join(VOICE, "lexicon-us-en.txt");
 const tts = new sherpa.OfflineTts({
   model: {
     kokoro: {
       model: join(VOICE, "model.int8.onnx"),
       voices: join(VOICE, "voices.bin"),
       tokens: join(VOICE, "tokens.txt"),
-      ...(existsSync(lexicon) ? { lexicon } : {}),
     },
     numThreads: THREADS,
     provider: "cpu",
@@ -51,9 +53,16 @@ const recognizer = new sherpa.OfflineRecognizer({
 });
 
 // Speed is time spent divided by audio length: below 1 is faster than real time.
-for (const [i, text] of SENTENCES.entries()) {
+for (const [i, [text, phonemes]] of SENTENCES.entries()) {
   const started = performance.now();
-  const audio = await tts.generateAsync({ text, sid: 0, speed: 1 });
+  const audio = await tts.generateAsync({
+    text,
+    generationConfig: {
+      sid: 0,
+      speed: 1,
+      phonemeCodepoints: [Array.from(phonemes, (symbol) => symbol.codePointAt(0) ?? 0)],
+    },
+  });
   const spoken = performance.now();
   const stream = recognizer.createStream();
   stream.acceptWaveform(audio);

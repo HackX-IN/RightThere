@@ -10,6 +10,7 @@
     "miniapp:check": "node miniapp-mic/local-check.ts",
     "miniapp": "node --env-file-if-exists=../.env miniapp-mic/server.ts",
     "speech": "node local-speech/bench.ts",
+    "codex": "node codex-cli.ts",
     "claude": "node claude-cli.ts"
   },
   "dependencies": {

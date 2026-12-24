@@ -43,10 +43,13 @@ has not confirmed it yet.
 
 ## Phase 0 risks
 
-| Risk          | Question to answer                                                                    | Result                                                                                                                                        |
-| ------------- | ------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| Claude CLI    | Does a reply stream through the real CLI on the owner's plan, and how fast?           | Yes, 2026-12-25. First text after 1.8 and 2.1 s with Haiku, about 670 input tokens for a short question. The bot can see the account's email. |
-| Codex CLI     | Same, through `codex app-server`.                                                     | Not run. Codex is not installed.                                                                                                              |
-| Telegram mic  | Does the microphone work in a Telegram Mini App on iPhone and Android?                | Page works in desktop Chrome with a fake microphone. No phone tried.                                                                          |
-| Local speech  | Are speech-to-text and text-to-speech faster than real time on a Ryzen 5 5600GT?      | Not run. Needs the models.                                                                                                                    |
-| Meeting audio | Can a bot join a real Google Meet, be heard without a virtual cable, and hear others? | Audio works both ways between two Chrome sessions on a stand-in page with a strict script policy. Real Meet not tried.                        |
+The owner closed Phase 0 on 2026-12-25 with three tests still open: the phone microphone, a real Google
+Meet, and a Codex reply. The first two must pass before Phases 4a and 4b start.
+
+| Risk          | Question to answer                                                                    | Result                                                                                                                                                                        |
+| ------------- | ------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Claude CLI    | Does a reply stream through the real CLI on the owner's plan, and how fast?           | Yes, 2026-12-25. First text after 1.5 to 2.5 s with Haiku, about 670 input tokens for a short question. Account email and `@path` file leaks found and closed.                |
+| Codex CLI     | Same, through `codex app-server`.                                                     | Codex 0.180.0 connects and reports its sign-in state. A reply is not tested: the owner has not signed in.                                                                     |
+| Telegram mic  | Does the microphone work in a Telegram Mini App on iPhone and Android?                | Page works in desktop Chrome with a fake microphone. No phone tried.                                                                                                          |
+| Local speech  | Are speech-to-text and text-to-speech faster than real time on a Ryzen 5 5600GT?      | Listening yes: Parakeet v3 took 0.05x real time with near-perfect text. Speaking no: Kokoro int8 took 1.04x to 1.42x at its best thread count. Windows' own voice took 0.04x. |
+| Meeting audio | Can a bot join a real Google Meet, be heard without a virtual cable, and hear others? | Audio works both ways between two Chrome sessions on a stand-in page with a strict script policy. Real Meet not tried.                                                        |
