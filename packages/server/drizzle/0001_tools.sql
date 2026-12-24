@@ -44,6 +44,7 @@ CREATE TABLE `tool_sources` (
 	`name` text NOT NULL,
 	`kind` text NOT NULL,
 	`target` text NOT NULL,
+	`description` text DEFAULT '' NOT NULL,
 	`created_at` integer DEFAULT (unixepoch() * 1000) NOT NULL
 );
 --> statement-breakpoint

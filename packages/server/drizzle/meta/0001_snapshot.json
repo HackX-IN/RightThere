@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "9d628b14-de38-4fc5-8c9b-7e0b533b7ce0",
+  "id": "20e939c8-2820-4e7e-a096-fbe3a258fe81",
   "prevId": "10f37d32-3f41-4657-9f8f-6b60fdec4c59",
   "tables": {
     "approvals": {
@@ -912,6 +912,14 @@
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false
+        },
+        "description": {
+          "name": "description",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "''"
         },
         "created_at": {
           "name": "created_at",

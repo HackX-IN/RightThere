@@ -306,18 +306,23 @@ export const router = {
           .limit(PAGE + 1)
           .all();
         const page = rows.slice(0, PAGE).reverse();
-        const actions = toolbox
-          .forMessages(page.map((row) => row.id))
-          .map(({ messageId, id, source, tool, input, status, expiresAt }) => ({
-            messageId,
-            id,
-            source,
-            tool,
-            input,
-            status,
-            expiresAt,
-          }));
-        return { messages: page, actions, hasMore: rows.length > PAGE };
+        const actions = toolbox.forMessages(page.map((row) => row.id));
+        return {
+          messages: page.map((row) => ({
+            ...row,
+            actions: actions
+              .filter((action) => action.messageId === row.id)
+              .map(({ id, source, tool, input, status, expiresAt }) => ({
+                id,
+                source,
+                tool,
+                input,
+                status,
+                expiresAt,
+              })),
+          })),
+          hasMore: rows.length > PAGE,
+        };
       }),
     send: base
       .input(z.object({ threadId: id, text: z.string().trim().min(1).max(32_000) }))

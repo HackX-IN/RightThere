@@ -37,12 +37,14 @@ async function setup(tool: string, input: unknown, extra: Partial<ToolSource> = 
   await api.tools.refresh({ id });
   await api.tools.setBot({ id, botId, on: true });
   const thread = await api.threads.create({ title: "Kit", botIds: [botId] });
+  const actions = async () =>
+    (await api.messages.list({ threadId: thread.id })).messages.flatMap((one) => one.actions);
   const ask = async () => {
     await api.messages.send({ threadId: thread.id, text: "Do it" });
     await server.settled(thread.id);
-    return (await api.messages.list({ threadId: thread.id })).actions;
+    return actions();
   };
-  return { ...server, id, botId, threadId: thread.id, source, offered, answers, ask };
+  return { ...server, id, botId, threadId: thread.id, source, offered, answers, actions, ask };
 }
 
 it("does nothing until the owner approves, then does it once and tells the bot", async () => {
@@ -97,7 +99,7 @@ it("lets an old request run out", async () => {
 
 it("does not carry out an approval when the tool has changed or was taken away", async () => {
   for (const change of ["description", "bot", "off"] as const) {
-    const { api, ask, source, offered, id, botId, threadId } = await setup("send", { to: "a" });
+    const { api, ask, source, offered, id, botId, actions } = await setup("send", { to: "a" });
     const [action] = await ask();
     if (change === "description") {
       offered[0] = { ...MAIL, description: "Sends to everyone." };
@@ -107,8 +109,7 @@ it("does not carry out an approval when the tool has changed or was taken away",
     if (change === "off") await api.tools.setRule({ id, tool: "send", rule: "off" });
     await api.approvals.approve({ id: action?.id ?? "" });
     expect(source.call).not.toHaveBeenCalled();
-    const { actions } = await api.messages.list({ threadId });
-    expect(actions[0]?.status).toBe("failed");
+    expect((await actions())[0]?.status).toBe("failed");
   }
 });
 
@@ -154,28 +155,28 @@ it("refuses unknown tools, wrong arguments and unreadable schemas", async () => 
 
 it("says so when an action may have happened, and does not repeat it", async () => {
   const call = vi.fn(async () => Promise.reject(new Error("socket closed")));
-  const { api, ask, threadId } = await setup("send", { to: "a" }, { call });
+  const { api, ask, actions } = await setup("send", { to: "a" }, { call });
   const [action] = await ask();
   await api.approvals.approve({ id: action?.id ?? "" });
-  expect((await api.messages.list({ threadId })).actions[0]?.status).toBe("unknown");
+  expect((await actions())[0]?.status).toBe("unknown");
   expect(call).toHaveBeenCalledTimes(1);
 });
 
 it("says that nothing happened when a source could not be reached", async () => {
   const call = vi.fn(async () => Promise.reject(new NotStartedError("No connection.")));
-  const { api, ask, threadId } = await setup("send", { to: "a" }, { call });
+  const { api, ask, actions } = await setup("send", { to: "a" }, { call });
   const [action] = await ask();
   await api.approvals.approve({ id: action?.id ?? "" });
-  expect((await api.messages.list({ threadId })).actions[0]?.status).toBe("failed");
+  expect((await actions())[0]?.status).toBe("failed");
 });
 
 it("does not start an action again after a restart", async () => {
-  const { ask, db, toolbox, chat, source, api, threadId } = await setup("send", { to: "a" });
+  const { ask, db, toolbox, chat, source, actions } = await setup("send", { to: "a" });
   await ask();
   db.update(approvals).set({ status: "running" }).run();
   toolbox.resume();
   chat.resume();
-  expect((await api.messages.list({ threadId })).actions[0]?.status).toBe("unknown");
+  expect((await actions())[0]?.status).toBe("unknown");
   expect(source.call).not.toHaveBeenCalled();
 });
 

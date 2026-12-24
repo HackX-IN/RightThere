@@ -138,6 +138,8 @@ export const toolSources = sqliteTable("tool_sources", {
   kind: text({ enum: ["mcp", "program", "openapi"] }).notNull(),
   /** The address of a server, or the program's name in the allowlist file. */
   target: text().notNull(),
+  /** The description of an imported API, as the owner gave it. */
+  description: text().notNull().default(""),
   createdAt: createdAt(),
 });
 

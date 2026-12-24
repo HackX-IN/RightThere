@@ -1,16 +1,19 @@
 import { and, asc, eq } from "drizzle-orm";
 import type { Db } from "./db.ts";
-import { isLocalHost } from "./guarded-fetch.ts";
+import { guardedFetch, isLocalHost } from "./guarded-fetch.ts";
 import { McpSource, readPrograms } from "./mcp.ts";
+import { OpenApiSource, readOpenApi } from "./openapi.ts";
 import { botToolSources, toolSources, tools } from "./schema.ts";
 import type { SignIns } from "./sign-in.ts";
 import { NotStartedError, type ToolSource } from "./tool-source.ts";
 import { type SourceRow, type Toolbox, ToolboxError } from "./toolbox.ts";
 import type { Vault } from "./vault.ts";
 
+export const MAX_DESCRIPTION = 5 * 1024 * 1024;
+
 /** How the sources in the database are opened. */
 export function sourceOpener(vault: Vault, signIns: SignIns, dataDir: string) {
-  return async ({ id, kind, target }: SourceRow): Promise<ToolSource> => {
+  return async ({ id, kind, target, description }: SourceRow): Promise<ToolSource> => {
     if (kind === "program") {
       const program = (await readPrograms(dataDir))[target];
       if (!program)
@@ -18,6 +21,7 @@ export function sourceOpener(vault: Vault, signIns: SignIns, dataDir: string) {
       return McpSource.program(program);
     }
     const key = vault.get(`tool.${id}.key`);
+    if (kind === "openapi") return new OpenApiSource(readOpenApi(description), target, key);
     if (key) return McpSource.http({ url: target, headers: { Authorization: `Bearer ${key}` } });
     if (signIns.isSignedIn(id)) return McpSource.http({ url: target, auth: signIns.provider(id) });
     return McpSource.http({ url: target });
@@ -49,7 +53,7 @@ export class ToolSettings {
       .from(toolSources)
       .orderBy(asc(toolSources.createdAt))
       .all()
-      .map((source) => ({
+      .map(({ description: _, ...source }) => ({
         ...source,
         access: secrets.has(`tool.${source.id}.key`)
           ? ("key" as const)
@@ -75,23 +79,43 @@ export class ToolSettings {
 
   async add(input: {
     name: string;
-    kind: "mcp" | "program";
+    kind: SourceRow["kind"];
     target: string;
+    description?: string | undefined;
     key?: string | undefined;
     client?: { id: string; secret: string } | undefined;
   }): Promise<string> {
-    const target = input.kind === "mcp" ? serverAddress(input.target) : input.target;
+    const target = input.kind === "program" ? input.target : serverAddress(input.target);
+    if (input.kind === "openapi") readOpenApi(input.description ?? "");
     if (input.kind === "program" && !(target in (await readPrograms(this.#dataDir)))) {
       throw new ToolboxError("This program is not in the list of allowed programs.");
     }
     const row = this.#db
       .insert(toolSources)
-      .values({ name: input.name, kind: input.kind, target })
+      .values({ name: input.name, kind: input.kind, target, description: input.description ?? "" })
       .returning()
       .get();
     if (input.key) this.#vault.set(`tool.${row.id}.key`, input.key);
     if (input.client) this.#signIns.saveClient(row.id, input.client.id, input.client.secret);
     return row.id;
+  }
+
+  /** Loads an API description for the owner to look at. Nothing is saved yet. */
+  async readApi(source: string) {
+    let description = source;
+    if (/^https?:\/\/\S+$/.test(source)) {
+      const url = new URL(serverAddress(source));
+      const local = isLocalHost(url.hostname) && { trustedOrigin: url.origin };
+      try {
+        const response = await guardedFetch({ ...local, maxBytes: MAX_DESCRIPTION })(url);
+        if (!response.ok) throw new Error("Refused");
+        description = await response.text();
+      } catch {
+        throw new ToolboxError("This address could not be loaded.");
+      }
+    }
+    const { title, server, operations } = readOpenApi(description);
+    return { title, server: server ?? null, count: operations.length, description };
   }
 
   async remove(id: string): Promise<void> {

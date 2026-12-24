@@ -3,6 +3,7 @@ import { desc, lt } from "drizzle-orm";
 import { z } from "zod";
 import { base, id } from "./rpc.ts";
 import { auditLog } from "./schema.ts";
+import { MAX_DESCRIPTION } from "./tool-settings.ts";
 
 const AUDIT_PAGE = 100;
 const secret = z
@@ -16,6 +17,10 @@ const OWNER = "owner, in the app";
 export const toolRoutes = {
   list: base.handler(({ context: { toolSettings } }) => toolSettings.list()),
   programs: base.handler(({ context: { toolSettings } }) => toolSettings.programs()),
+  /** Takes an address or the text of an OpenAPI description. */
+  readApi: base
+    .input(z.object({ source: z.string().trim().min(1).max(MAX_DESCRIPTION) }))
+    .handler(({ context: { toolSettings }, input }) => toolSettings.readApi(input.source)),
   add: base
     .input(
       z.object({
@@ -23,8 +28,9 @@ export const toolRoutes = {
           .string()
           .trim()
           .regex(/^[a-z][a-z0-9_]{0,19}$/, "Use up to 20 small letters, digits and _."),
-        kind: z.enum(["mcp", "program"]),
+        kind: z.enum(["mcp", "program", "openapi"]),
         target: z.string().trim().min(1).max(500),
+        description: z.string().max(MAX_DESCRIPTION).optional(),
         key: secret.optional(),
         client: z.object({ id: secret.min(1), secret }).optional(),
       }),
