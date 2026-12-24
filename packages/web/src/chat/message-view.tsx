@@ -132,9 +132,10 @@ function OwnText({ text }: { text: string }) {
 
 /** What the server records for a failure that has a known cause. */
 const REASONS: Record<string, string> = {
-  not_installed: "Claude Code is not installed on this computer.",
-  signed_out: "Claude Code is signed out. Sign in again, then try once more.",
-  usage_limit: "Your plan's allowance is used up for now. Try again later.",
+  not_installed: "The app behind this bot is not installed on this computer.",
+  signed_out:
+    "This bot's model is signed out or its key does not work. Fix it in Models, then try once more.",
+  usage_limit: "The allowance for this model is used up for now. Try again later.",
   plan_refused: "Your plan does not cover this use. Nothing was charged.",
   timeout: "This took too long, so it was stopped.",
 };

@@ -1,11 +1,12 @@
 import { ORPCError, os } from "@orpc/server";
-import type { Engine } from "@rightthere/llm";
+import { type Engine, EngineError } from "@rightthere/llm";
 import { and, asc, desc, eq, inArray, lt, max, sql } from "drizzle-orm";
 import { z } from "zod";
 import { BackupError, createBackup, restoreBackup } from "./backup.ts";
 import { type Chat, ChatError } from "./chat.ts";
 import type { Db } from "./db.ts";
 import type { Events } from "./events.ts";
+import { KEYS, LOCAL_ADDRESS, localAddress } from "./providers.ts";
 import {
   artifacts,
   botSkills,
@@ -77,6 +78,60 @@ export const router = {
         })),
       ),
     ),
+    models: base
+      .input(z.object({ engine: z.string().max(64) }))
+      .handler(async ({ context, input, signal }) => {
+        requireEngine(context, input.engine);
+        try {
+          return (await context.engines[input.engine]?.models(signal)) ?? [];
+        } catch (error) {
+          signal?.throwIfAborted();
+          throw new ORPCError("CONFLICT", {
+            message: error instanceof EngineError ? error.message : "Could not load the models.",
+          });
+        }
+      }),
+    /** Saves the key of an optional provider. It can be replaced or removed, never read back. */
+    connect: base
+      .input(
+        z.object({
+          engine: z.string().max(64),
+          key: z
+            .string()
+            .trim()
+            .max(1000)
+            .regex(/^[!-~]*$/, "This key has characters no key has."),
+          address: z.string().trim().max(500).optional(),
+        }),
+      )
+      .handler(({ context: { vault, events }, input: { engine, key, address } }) => {
+        const name = Object.hasOwn(KEYS, engine) ? KEYS[engine] : undefined;
+        if (!name) throw new ORPCError("BAD_REQUEST", { message: "Unknown model provider." });
+        if (engine === "local") {
+          const checked = localAddress(address ?? "");
+          if (!checked) {
+            throw new ORPCError("CONFLICT", {
+              message: "Use an https address, or http on this computer or your own network.",
+            });
+          }
+          // A key saved for one server must never reach another.
+          vault.delete(name);
+          vault.set(LOCAL_ADDRESS, checked);
+        } else if (!key) {
+          throw new ORPCError("BAD_REQUEST", { message: "Enter the key." });
+        }
+        if (key) vault.set(name, key);
+        events.changed();
+      }),
+    disconnect: base
+      .input(z.object({ engine: z.string().max(64) }))
+      .handler(({ context: { vault, events }, input: { engine } }) => {
+        const name = Object.hasOwn(KEYS, engine) ? KEYS[engine] : undefined;
+        if (!name) throw new ORPCError("BAD_REQUEST", { message: "Unknown model provider." });
+        vault.delete(name);
+        if (engine === "local") vault.delete(LOCAL_ADDRESS);
+        events.changed();
+      }),
   },
 
   bots: {

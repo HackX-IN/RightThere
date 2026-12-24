@@ -28,6 +28,14 @@ export class FakeEngine implements Engine {
     return { state: "ready" as const, version: "1" };
   }
 
+  async models() {
+    return [
+      { id: "sonnet", label: "Sonnet, balanced" },
+      { id: "haiku", label: "Haiku, fastest" },
+      { id: "opus", label: "Opus, most capable" },
+    ];
+  }
+
   async *run(request: EngineRequest, signal?: AbortSignal): AsyncGenerator<EngineEvent> {
     this.requests.push(request);
     for await (const text of this.script(request, signal)) yield { type: "text", text };

@@ -44,6 +44,10 @@ planned; add it only if checks become slow.
 
 ## Engine contract
 
-`packages/llm/src/engine.ts` defines `status()` and `run()`. `run()` streams text and ends with one
+`packages/llm/src/engine.ts` defines `status()`, `models()` and `run()`. `run()` streams text and ends with one
 `done` event or a typed `EngineError`. `plan_refused` means the provider will not count the use
 against the plan: tell the owner and stop. Never switch to paid billing by itself.
+
+`packages/server/src/providers.ts` lists the engines: Claude Code and Codex through their own programs,
+Anthropic through its SDK, and OpenAI, Gemini, OpenRouter and local servers through the chat
+completions API they share.

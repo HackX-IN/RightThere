@@ -4,9 +4,11 @@ Snapshot of the work. Rewrite it with the `handoff` skill; do not append to it.
 
 ## Now
 
-**Phase 1, core app.** The server and the web app work together. The Electron shell and Codex are
-missing. Phase 0 is closed with three tests parked (see `docs/product.md`). No remote repository yet.
+**Phase 2, tools, is starting.** Phase 1 is built: server, web app, desktop app, Local/Remote switch and
+all model providers. Phase 0 is closed with three tests parked (see `docs/product.md`). No remote
+repository yet.
 
+Desktop app: build the web app, then `pnpm desktop`.
 Run it: `pnpm --filter @rightthere/web build`, then `node packages/server/src/main.ts`, then open
 http://127.0.0.1:8786 and enter the key from `~/.rightthere/access-token`.
 
@@ -19,6 +21,12 @@ http://127.0.0.1:8786 and enter the key from `~/.rightthere/access-token`.
   artifacts, chat summaries, and an oRPC API on 127.0.0.1 with a token.
   `node packages/server/test/live.ts` ran two real bots through a handover, a saved memory, an artifact
   and a hard kill in mid-reply. It uses a little of the owner's plan.
+- `packages/llm`, other engines: `CodexCliEngine` (real Codex answered status and model list; replies only
+  against a stand-in, because Codex is signed out), `AnthropicApiEngine` and `OpenAiApiEngine` for OpenAI,
+  Gemini, OpenRouter and local servers (stand-ins only, no real keys used).
+- `packages/desktop`: starts the server, hands the key to the page, switches to the owner's own server.
+  Driven for real on Windows with throwaway data, including a real Claude reply. Not run: macOS, a real
+  HTTPS server, the crash and port-in-use dialogs.
 - `packages/web`: every screen of Phase 1, following Rakazo (decision 18): sign-in, first run, chat list,
   direct and group chats, bot and group panels, skills, artifacts with charts, settings, vault and
   backup. Dark, light and phone sizes. The bot characters, the Peekers, are our own drawings.
@@ -31,13 +39,11 @@ http://127.0.0.1:8786 and enter the key from `~/.rightthere/access-token`.
 
 ## Next
 
-1. Electron shell that starts the server and hands the key to the page, so nobody has to type it.
-2. Local/Remote switch.
-3. `CodexEngine` from `spikes/codex-cli.ts`, once the owner has signed in to Codex.
-4. API-key engines (optional providers), using the vault.
+1. Phase 2, in this order: policy gate, approvals and audit log; tool loop in the engines; MCP over HTTPS
+   and from the stdio allowlist; OpenAPI import; schedules; browser; code runner; connectors; diagnostics.
+2. Done means: no outside change happens without approval, shown by tests of the refusals.
 
-Not tested yet: the web app with a real Claude reply, a real phone, a screen reader, and restoring a
-backup from the settings screen.
+Not tested yet: a real phone, a screen reader, and restoring a backup from the settings screen.
 
 ## Waiting on the owner
 

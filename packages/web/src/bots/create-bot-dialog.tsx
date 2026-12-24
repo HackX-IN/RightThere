@@ -1,12 +1,13 @@
 // Adapted from Rakazo (https://github.com/elie222/rakazo), commit a167bc0, Apache-2.0. Changed for RightThere; see NOTICE.
 import { useRef, useState } from "react";
-import { api, errorText, useEngines, useSave } from "../lib/api.ts";
+import { api, errorText, useEngines, useModels, useSave } from "../lib/api.ts";
+import { PROVIDERS, startingEngine } from "../lib/providers.ts";
 import { Button } from "../ui/button.tsx";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../ui/dialog.tsx";
 import { Input } from "../ui/input.tsx";
 import { BotAvatar, randomLook, writeLook } from "./avatar.tsx";
 import { LookPicker } from "./look-picker.tsx";
-import { DEFAULT_MODEL } from "./models.ts";
+import { type ModelChoice, ModelPicker } from "./model-picker.tsx";
 
 export function CreateBotDialog({
   onCancel,
@@ -19,15 +20,20 @@ export function CreateBotDialog({
   const [look, setLook] = useState(randomLook);
   const input = useRef<HTMLInputElement>(null);
   const engines = useEngines();
-  const engine =
-    engines.data?.find(({ state }) => state === "ready")?.engine ?? engines.data?.[0]?.engine;
+  const [picked, setPicked] = useState<ModelChoice | null>(null);
+  const engine = picked?.engine ?? startingEngine(engines.data) ?? "claude";
+  const models = useModels(engine);
+  // A plan's own first choice is safe to assume. A key is billed by use, so its owner picks.
+  const model = picked?.model ?? (PROVIDERS[engine]?.cli ? (models.data?.[0]?.id ?? null) : null);
+  const choices = engines.data?.filter(({ state }) => state === "ready").length ?? 0;
   const create = useSave(
     async () => {
+      if (!model) throw new Error("No model is chosen.");
       const bot = await api.bots.create({
         name: name.trim(),
         avatar: writeLook(look),
-        engine: engine ?? "claude",
-        model: DEFAULT_MODEL,
+        engine,
+        model,
       });
       return api.threads.create({ title: name.trim(), botIds: [bot.id] });
     },
@@ -73,11 +79,14 @@ export function CreateBotDialog({
             </p>
           ) : null}
           <LookPicker value={look} onChange={setLook} />
+          {choices > 1 || !PROVIDERS[engine]?.cli ? (
+            <ModelPicker value={{ engine, model }} onChange={setPicked} />
+          ) : null}
           <DialogFooter>
             <Button type="button" variant="outline" disabled={create.isPending} onClick={onCancel}>
               Cancel
             </Button>
-            <Button type="submit" disabled={!name.trim() || create.isPending}>
+            <Button type="submit" disabled={!name.trim() || !model || create.isPending}>
               Create
             </Button>
           </DialogFooter>

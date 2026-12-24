@@ -3,11 +3,11 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "n
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { serve } from "@hono/node-server";
-import { ClaudeCliEngine } from "@rightthere/llm";
 import { createApp } from "./app.ts";
 import { Chat } from "./chat.ts";
 import { openDatabase } from "./db.ts";
 import { Events } from "./events.ts";
+import { createEngines } from "./providers.ts";
 import { serverOrigin } from "./server-origin.ts";
 import { loadVaultKey, Vault } from "./vault.ts";
 
@@ -22,7 +22,7 @@ const vault = new Vault(
   loadVaultKey(db, { keyFile: process.env.RIGHTTHERE_VAULT_KEY_FILE, account: dataDir }),
 );
 const events = new Events();
-const engines = { claude: new ClaudeCliEngine() };
+const engines = createEngines(vault);
 const chat = new Chat(db, engines, events);
 
 const webDir = join(import.meta.dirname, "../../web/dist");

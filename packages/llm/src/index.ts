@@ -1,4 +1,6 @@
+export { AnthropicApiEngine, type AnthropicApiOptions } from "./anthropic-api.ts";
 export { ClaudeCliEngine, type ClaudeCliOptions } from "./claude-cli.ts";
+export { CodexCliEngine, type CodexCliOptions } from "./codex-cli.ts";
 export {
   type Engine,
   EngineError,
@@ -6,4 +8,6 @@ export {
   type EngineEvent,
   type EngineRequest,
   type EngineStatus,
+  type ModelInfo,
 } from "./engine.ts";
+export { OpenAiApiEngine, type OpenAiApiOptions } from "./openai-api.ts";

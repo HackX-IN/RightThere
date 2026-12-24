@@ -1,0 +1,67 @@
+// Stands in for the real `codex` in tests. FAKE_MODE picks the behaviour.
+import { createInterface } from "node:readline";
+
+const mode = process.env.CODEX_HOME ?? "";
+const args = process.argv.slice(2);
+const send = (message) => process.stdout.write(`${JSON.stringify(message)}\n`);
+const notify = (method, params) => send({ method, params });
+const text = (delta) => notify("item/agentMessage/delta", { delta });
+const completed = (turn) => notify("turn/completed", { turn });
+
+if (args[0] === "--version") {
+  console.log("codex-cli 1.2.3");
+  process.exit(0);
+}
+
+let started;
+createInterface({ input: process.stdin }).on("line", (line) => {
+  const message = JSON.parse(line);
+  const { id, method, params } = message;
+  const reply = (result) => send({ id, result });
+  if (method === "initialize") return reply({});
+  if (method === "account/read") {
+    if (mode === "signed-out") return reply({ account: null });
+    return reply({ account: { type: "chatgpt", planType: "plus", email: "owner@example.com" } });
+  }
+  if (method === "model/list") {
+    return reply({
+      data: [
+        { model: "small", displayName: "Small", hidden: false, isDefault: false },
+        { model: "secret", displayName: "Secret", hidden: true, isDefault: false },
+        { model: "big", displayName: "Big", hidden: false, isDefault: true },
+      ],
+    });
+  }
+  if (method === "thread/start") {
+    started = params;
+    return reply({ thread: { id: "t1" } });
+  }
+  if (method === "turn/start") {
+    reply({});
+    if (mode === "hang") return;
+    if (mode === "crash") process.exit(3);
+    if (mode === "limit") {
+      return completed({
+        status: "failed",
+        error: { message: "Limit for owner@example.com", codexErrorInfo: "usageLimitExceeded" },
+      });
+    }
+    if (mode === "asks") {
+      return send({ id: 99, method: "item/commandExecution/requestApproval", params: {} });
+    }
+    if (mode === "echo") {
+      text(JSON.stringify({ args, started, turn: params }));
+    } else {
+      text("You are owner@exa");
+      text("mple.com, hello");
+    }
+    notify("thread/tokenUsage/updated", {
+      tokenUsage: { total: { inputTokens: 7, outputTokens: 3 } },
+    });
+    return completed({ status: "completed", error: null });
+  }
+  if (id === 99) {
+    text(JSON.stringify(message));
+    completed({ status: "completed", error: null });
+  }
+});

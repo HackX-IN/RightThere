@@ -5,6 +5,7 @@
 import { join } from "node:path";
 import { serve } from "@hono/node-server";
 import { createApp } from "../src/app.ts";
+import { createEngines } from "../src/providers.ts";
 import { artifacts, messages } from "../src/schema.ts";
 import { start } from "./helpers.ts";
 
@@ -32,7 +33,7 @@ const world = start(async function* ({ prompt }) {
 const { api, db, vault, chat, events, engine, engines } = world;
 // The helper names its engine "fake"; the app expects a real name.
 delete engines.fake;
-engines.claude = engine;
+Object.assign(engines, createEngines(vault), { claude: engine });
 const bot = async (name: string, avatar: string, role = "") =>
   (await api.bots.create({ name, avatar, role, engine: "claude", model: "sonnet" })).id;
 

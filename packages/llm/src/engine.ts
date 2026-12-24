@@ -2,14 +2,23 @@
 export interface Engine {
   readonly id: string;
   status(signal?: AbortSignal): Promise<EngineStatus>;
+  /** The models the owner can pick, best default first. */
+  models(signal?: AbortSignal): Promise<ModelInfo[]>;
   /** Streams one reply. Aborting the signal stops the work and rejects with the abort reason. */
   run(request: EngineRequest, signal?: AbortSignal): AsyncIterable<EngineEvent>;
 }
 
+export interface ModelInfo {
+  id: string;
+  label: string;
+}
+
 export type EngineStatus =
-  | { state: "ready"; version: string; plan?: string }
+  /** Only a CLI has a version, and only a plan has a name. */
+  | { state: "ready"; version?: string; plan?: string }
   | { state: "not_installed" }
-  | { state: "signed_out"; version: string }
+  /** For a provider with an API key: there is no key, or the provider refused it. */
+  | { state: "signed_out"; version?: string }
   | { state: "error"; message: string };
 
 export interface EngineRequest {

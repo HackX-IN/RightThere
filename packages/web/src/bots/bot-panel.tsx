@@ -9,12 +9,11 @@ import {
   type Memory,
   type Thread,
   useArtifacts,
-  useEngines,
   useMemories,
   useSave,
   useSkills,
 } from "../lib/api.ts";
-import { SettingsGroup, SettingsRow, SettingsSwitchRow } from "../settings/rows.tsx";
+import { SettingsGroup, SettingsSwitchRow } from "../settings/rows.tsx";
 import { ConfirmDialog, RenameDialog } from "../shell/dialogs.tsx";
 import { PanelHeader } from "../shell/panel-header.tsx";
 import { openThread } from "../shell/route.ts";
@@ -26,14 +25,13 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "../ui/dropdown-menu.tsx";
-import { OptionSelect } from "../ui/option-select.tsx";
 import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover.tsx";
 import { SectionHeading } from "../ui/section-heading.tsx";
 import { Textarea } from "../ui/textarea.tsx";
 import { BotAvatar, readLook, writeLook } from "./avatar.tsx";
 import { InlineName } from "./inline-name.tsx";
 import { LookPicker } from "./look-picker.tsx";
-import { MODELS } from "./models.ts";
+import { ModelPicker } from "./model-picker.tsx";
 
 type Change = Omit<Parameters<typeof api.bots.update>[0], "id">;
 
@@ -253,44 +251,21 @@ export function Summary({ thread }: { thread: Thread }) {
   );
 }
 
+/** A new provider is saved together with its model, so the bot never holds a pair that cannot run. */
 function ModelSettings({ bot, onChange }: { bot: Bot; onChange: (change: Change) => void }) {
-  const engines = useEngines();
-  const engineId = useId();
-  const modelId = useId();
-  const known = MODELS.some(({ value }) => value === bot.model);
-  const options = [...MODELS, ...(known ? [] : [{ value: bot.model, label: bot.model }])];
-  const providers = engines.data ?? [];
+  const [engine, setEngine] = useState<string | null>(null);
   return (
-    <SettingsGroup>
-      {providers.length > 1 ? (
-        <SettingsRow
-          label="Provider"
-          labelFor={engineId}
-          control={
-            <OptionSelect
-              id={engineId}
-              className="w-40"
-              value={bot.engine}
-              options={providers.map(({ engine }) => ({ value: engine, label: engine }))}
-              onValueChange={(engine) => onChange({ engine })}
-            />
-          }
-        />
-      ) : null}
-      <SettingsRow
-        label="Model"
-        labelFor={modelId}
-        control={
-          <OptionSelect
-            id={modelId}
-            className="w-44"
-            value={bot.model}
-            options={options}
-            onValueChange={(model) => onChange({ model })}
-          />
+    <ModelPicker
+      value={engine ? { engine, model: null } : { engine: bot.engine, model: bot.model }}
+      onChange={(choice) => {
+        if (choice.engine === bot.engine && choice.model === null) setEngine(null);
+        else if (choice.model === null) setEngine(choice.engine);
+        else {
+          onChange({ engine: choice.engine, model: choice.model });
+          setEngine(null);
         }
-      />
-    </SettingsGroup>
+      }}
+    />
   );
 }
 

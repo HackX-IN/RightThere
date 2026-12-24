@@ -10,8 +10,10 @@ import {
   type EngineEvent,
   type EngineRequest,
   type EngineStatus,
+  type ModelInfo,
 } from "./engine.ts";
-import { EmailRedactor, REDACTED_EMAIL } from "./redact.ts";
+import { asObject, count, isMissingFile, parseObject, withoutEmails } from "./parse.ts";
+import { EmailRedactor } from "./redact.ts";
 
 const STATUS_TIMEOUT_MS = 20_000;
 const DEFAULT_IDLE_TIMEOUT_MS = 120_000;
@@ -47,6 +49,15 @@ export class ClaudeCliEngine implements Engine {
 
   constructor(options: ClaudeCliOptions = {}) {
     this.#options = options;
+  }
+
+  /** Claude Code's own short names, which always mean the newest model of each family. */
+  async models(): Promise<ModelInfo[]> {
+    return [
+      { id: "sonnet", label: "Sonnet, balanced" },
+      { id: "haiku", label: "Haiku, fastest" },
+      { id: "opus", label: "Opus, most capable" },
+    ];
   }
 
   async status(signal?: AbortSignal): Promise<EngineStatus> {
@@ -259,7 +270,7 @@ function readEvent(line: string): EngineEvent | undefined {
 }
 
 function toEngineError(raw: string): EngineError {
-  const message = raw.replace(/[^\s@<>"']+@[^\s@<>"']+/g, REDACTED_EMAIL);
+  const message = withoutEmails(raw);
   if (/third-party apps|extra usage|usage credits/i.test(message)) {
     return new EngineError("plan_refused", message);
   }
@@ -270,26 +281,4 @@ function toEngineError(raw: string): EngineError {
     return new EngineError("usage_limit", message);
   }
   return new EngineError("failed", message);
-}
-
-function parseObject(text: string): Record<string, unknown> | undefined {
-  try {
-    return asObject(JSON.parse(text));
-  } catch {
-    return undefined;
-  }
-}
-
-function asObject(value: unknown): Record<string, unknown> | undefined {
-  return typeof value === "object" && value !== null
-    ? (value as Record<string, unknown>)
-    : undefined;
-}
-
-function count(value: unknown): number {
-  return typeof value === "number" ? value : 0;
-}
-
-function isMissingFile(error: unknown): boolean {
-  return error instanceof Error && (error as NodeJS.ErrnoException).code === "ENOENT";
 }

@@ -63,6 +63,13 @@ export const useThreads = () =>
 export const useSkills = () => useQuery({ queryKey: ["skills"], queryFn: () => api.skills.list() });
 export const useEngines = () =>
   useQuery({ queryKey: ["engines"], queryFn: () => api.engines.status(), staleTime: 60_000 });
+export const useModels = (engine: string) =>
+  useQuery({
+    queryKey: ["models", engine],
+    queryFn: () => api.engines.models({ engine }),
+    staleTime: 600_000,
+    retry: false,
+  });
 export const useMemories = (botId: string) =>
   useQuery({ queryKey: ["memories", botId], queryFn: () => api.memories.list({ botId }) });
 export const useArtifacts = (threadId: string) =>
@@ -76,7 +83,10 @@ export function useSave<Input, Output>(
   return useMutation({
     mutationFn: save,
     onSuccess: async (output) => {
-      await queryClient.invalidateQueries();
+      // Asking the providers again starts programs and uses the network, so that is done on request.
+      await queryClient.invalidateQueries({
+        predicate: ({ queryKey }) => queryKey[0] !== "engines" && queryKey[0] !== "models",
+      });
       onSaved?.(output);
     },
   });

@@ -30,7 +30,7 @@ export function Onboarding() {
           to and never sees your password.
         </p>
         <div className="mt-8">
-          <EngineRows />
+          <EngineRows short />
         </div>
         <Button size="xl" className="mt-6" disabled={!ready} onClick={() => setCreating(true)}>
           Create your first bot
