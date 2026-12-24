@@ -129,3 +129,94 @@ export const secrets = sqliteTable("secrets", {
   sealed: blob({ mode: "buffer" }).notNull(),
   updatedAt: createdAt(),
 });
+
+/** An MCP server or an imported API that the owner added. Keys and sign-ins are in the vault. */
+export const toolSources = sqliteTable("tool_sources", {
+  id: id(),
+  /** Starts the names of its tools, so it has only small letters, digits and "_". */
+  name: text().notNull().unique(),
+  kind: text({ enum: ["mcp", "program", "openapi"] }).notNull(),
+  /** The address of a server, or the program's name in the allowlist file. */
+  target: text().notNull(),
+  createdAt: createdAt(),
+});
+
+/** What each source offered when we last asked, and what the owner decided about it. */
+export const tools = sqliteTable(
+  "tools",
+  {
+    sourceId: text()
+      .notNull()
+      .references(() => toolSources.id, { onDelete: "cascade" }),
+    name: text().notNull(),
+    description: text().notNull(),
+    inputSchema: text({ mode: "json" }).$type<Record<string, unknown>>().notNull(),
+    changes: integer({ mode: "boolean" }).notNull(),
+    /** Changes with the tool itself. A decision holds only for the tool the owner looked at. */
+    fingerprint: text().notNull(),
+    rule: text({ enum: ["ask", "allow", "off"] })
+      .notNull()
+      .default("ask"),
+  },
+  (table) => [primaryKey({ columns: [table.sourceId, table.name] })],
+);
+
+export const botToolSources = sqliteTable(
+  "bot_tool_sources",
+  {
+    botId: text()
+      .notNull()
+      .references(() => bots.id, { onDelete: "cascade" }),
+    sourceId: text()
+      .notNull()
+      .references(() => toolSources.id, { onDelete: "cascade" }),
+  },
+  (table) => [primaryKey({ columns: [table.botId, table.sourceId] })],
+);
+
+/** One exact action that waits for the owner. Its arguments never change after it is saved. */
+export const approvals = sqliteTable(
+  "approvals",
+  {
+    id: id(),
+    messageId: integer()
+      .notNull()
+      .references(() => messages.id, { onDelete: "cascade" }),
+    threadId: text()
+      .notNull()
+      .references(() => threads.id, { onDelete: "cascade" }),
+    botId: text().references(() => bots.id, { onDelete: "set null" }),
+    sourceId: text().references(() => toolSources.id, { onDelete: "set null" }),
+    source: text().notNull(),
+    tool: text().notNull(),
+    fingerprint: text().notNull(),
+    input: text({ mode: "json" }).$type<Record<string, unknown>>().notNull(),
+    /** "unknown" means that it was started and may have happened. It is never started again. */
+    status: text({
+      enum: ["waiting", "running", "done", "failed", "unknown", "declined", "expired"],
+    })
+      .notNull()
+      .default("waiting"),
+    result: text().notNull().default(""),
+    expiresAt: integer().notNull(),
+    createdAt: createdAt(),
+  },
+  (table) => [index("approvals_message").on(table.messageId)],
+);
+
+/** What bots did or tried to do. It holds no arguments and no content, and outlives its chat. */
+export const auditLog = sqliteTable(
+  "audit_log",
+  {
+    id: integer().primaryKey({ autoIncrement: true }),
+    at: createdAt(),
+    bot: text().notNull(),
+    source: text().notNull(),
+    tool: text().notNull(),
+    decision: text({ enum: ["allowed", "asked", "approved", "declined", "blocked"] }).notNull(),
+    /** Who decided: a rule, or the owner and where they answered. */
+    by: text().notNull(),
+    result: text({ enum: ["none", "started", "done", "failed", "unknown"] }).notNull(),
+  },
+  (table) => [index("audit_log_at").on(table.at)],
+);

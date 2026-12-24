@@ -8,6 +8,10 @@ import { Chat } from "../src/chat.ts";
 import { openDatabase } from "../src/db.ts";
 import { Events } from "../src/events.ts";
 import type { router } from "../src/router.ts";
+import { SignIns } from "../src/sign-in.ts";
+import { sourceOpener, ToolSettings } from "../src/tool-settings.ts";
+import type { ToolSource } from "../src/tool-source.ts";
+import { type SourceRow, Toolbox } from "../src/toolbox.ts";
 import { Vault } from "../src/vault.ts";
 
 export const TOKEN = "test-token";
@@ -43,16 +47,35 @@ export class FakeEngine implements Engine {
   }
 }
 
-export function start(script: Script, path = ":memory:", key = randomBytes(32)) {
+export function start(
+  script: Script,
+  path = ":memory:",
+  key = randomBytes(32),
+  open?: (row: SourceRow) => Promise<ToolSource>,
+  dataDir = "no-such-folder",
+) {
   const db = openDatabase(path);
   const vault = new Vault(db, key);
   const events = new Events();
   const engine = new FakeEngine(script);
   const engines: Record<string, Engine> = { fake: engine };
-  const chat = new Chat(db, engines, events);
+  const signIns = new SignIns(vault);
+  const toolbox = new Toolbox(db, events, open ?? sourceOpener(vault, signIns, dataDir));
+  const toolSettings = new ToolSettings(db, vault, toolbox, signIns, dataDir);
+  const chat = new Chat(db, engines, events, toolbox);
+  const services = {
+    db,
+    vault,
+    chat,
+    events,
+    engines,
+    toolbox,
+    toolSettings,
+    origins: [`http://${HOST}`],
+  };
   const reports: string[] = [];
   const app = createApp({
-    services: { db, vault, chat, events, engines },
+    services,
     token: TOKEN,
     hosts: [HOST],
     origins: [`http://${HOST}`],
@@ -78,7 +101,7 @@ export function start(script: Script, path = ":memory:", key = randomBytes(32)) 
     }
     throw new Error("The thread never settled.");
   };
-  return { db, vault, chat, events, engine, engines, app, api, reports, addBot, settled };
+  return { ...services, services, signIns, engine, app, api, reports, addBot, settled };
 }
 
 export function untilAborted(signal?: AbortSignal): Promise<never> {

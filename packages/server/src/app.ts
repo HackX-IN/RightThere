@@ -4,7 +4,9 @@ import { onError } from "@orpc/server";
 import { RPCHandler } from "@orpc/server/fetch";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
-import { router, type Services } from "./router.ts";
+import { router } from "./router.ts";
+import type { Services } from "./rpc.ts";
+import { CALLBACK_PATH } from "./sign-in.ts";
 
 const MAX_BODY_BYTES = 257 * 1024 * 1024;
 
@@ -97,6 +99,19 @@ export function createApp(options: AppOptions): Hono {
     });
     if (!matched) return next();
     return c.newResponse(response.body, response);
+  });
+
+  // The browser comes back here from another service, so there is no access key to check. The
+  // random state in the address takes its place.
+  app.get(CALLBACK_PATH, async (c) => {
+    let text = "You are signed in. You can close this page.";
+    try {
+      await services.toolSettings.finishSignIn(new URL(c.req.url).searchParams);
+    } catch {
+      text = "The sign-in did not work. Close this page and try again in RightThere.";
+    }
+    c.header("content-security-policy", "default-src 'none'; frame-ancestors 'none'");
+    return c.html(`<!doctype html><meta charset="utf-8"><title>RightThere</title><p>${text}</p>`);
   });
 
   app.get("/viewer", (c) => {

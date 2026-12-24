@@ -1,5 +1,6 @@
 export { AnthropicApiEngine, type AnthropicApiOptions } from "./anthropic-api.ts";
 export { ClaudeCliEngine, type ClaudeCliOptions } from "./claude-cli.ts";
+export { cliEnv, findCli } from "./cli-process.ts";
 export { CodexCliEngine, type CodexCliOptions } from "./codex-cli.ts";
 export {
   type Engine,

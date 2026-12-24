@@ -30,7 +30,7 @@ const world = start(async function* ({ prompt }) {
     yield part;
   }
 });
-const { api, db, vault, chat, events, engine, engines } = world;
+const { services, api, db, vault, engine, engines } = world;
 // The helper names its engine "fake"; the app expects a real name.
 delete engines.fake;
 Object.assign(engines, createEngines(vault), { claude: engine });
@@ -142,7 +142,7 @@ if (!process.argv.includes("--empty")) {
 
 const hosts = [`127.0.0.1:${port}`];
 const app = createApp({
-  services: { db, vault, chat, events, engines },
+  services: { ...services, origins: [`http://127.0.0.1:${port}`] },
   token,
   hosts,
   origins: hosts.map((host) => `http://${host}`),

@@ -1,0 +1,47 @@
+import { ORPCError, os } from "@orpc/server";
+import type { Engine } from "@rightthere/llm";
+import { z } from "zod";
+import { BackupError } from "./backup.ts";
+import { type Chat, ChatError } from "./chat.ts";
+import type { Db } from "./db.ts";
+import type { Events } from "./events.ts";
+import type { ToolSettings } from "./tool-settings.ts";
+import { NotStartedError } from "./tool-source.ts";
+import { type Toolbox, ToolboxError } from "./toolbox.ts";
+import type { Vault } from "./vault.ts";
+
+export interface Services {
+  db: Db;
+  vault: Vault;
+  chat: Chat;
+  events: Events;
+  engines: Record<string, Engine>;
+  toolbox: Toolbox;
+  toolSettings: ToolSettings;
+  /** Addresses of the web app, for coming back from a sign-in elsewhere. */
+  origins: string[];
+}
+
+export const id = z.uuid();
+
+/** Their messages are written for the owner. Every other error stays inside. */
+const OWNER_ERRORS = [ChatError, BackupError, ToolboxError, NotStartedError];
+
+export const base = os.$context<Services>().use(async ({ next }) => {
+  try {
+    return await next();
+  } catch (error) {
+    if (OWNER_ERRORS.some((kind) => error instanceof kind)) {
+      throw new ORPCError("CONFLICT", { message: (error as Error).message });
+    }
+    if (error instanceof Error && "code" in error && error.code === "SQLITE_CONSTRAINT_UNIQUE") {
+      throw new ORPCError("CONFLICT", { message: "That name is already used." });
+    }
+    throw error;
+  }
+});
+
+export function requireRow<T>(row: T | undefined): T {
+  if (row === undefined) throw new ORPCError("NOT_FOUND");
+  return row;
+}

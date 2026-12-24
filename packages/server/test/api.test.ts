@@ -35,13 +35,13 @@ describe("access", () => {
 });
 
 describe("the web app", () => {
-  const { db, vault, chat, events, engines } = start(quiet);
+  const { services } = start(quiet);
   const dir = mkdtempSync(join(tmpdir(), "rightthere-web-"));
   mkdirSync(join(dir, "dist"));
   writeFileSync(join(dir, "dist", "index.html"), "the app");
   writeFileSync(join(dir, "access-token"), SECRET);
   const app = createApp({
-    services: { db, vault, chat, events, engines },
+    services,
     token: TOKEN,
     hosts: [HOST],
     origins: [`http://${HOST}`],

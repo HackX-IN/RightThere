@@ -1,12 +1,10 @@
-import { ORPCError, os } from "@orpc/server";
-import { type Engine, EngineError } from "@rightthere/llm";
+import { ORPCError } from "@orpc/server";
+import { EngineError } from "@rightthere/llm";
 import { and, asc, desc, eq, inArray, lt, max, sql } from "drizzle-orm";
 import { z } from "zod";
-import { BackupError, createBackup, restoreBackup } from "./backup.ts";
-import { type Chat, ChatError } from "./chat.ts";
-import type { Db } from "./db.ts";
-import type { Events } from "./events.ts";
+import { createBackup, restoreBackup } from "./backup.ts";
 import { KEYS, LOCAL_ADDRESS, localAddress } from "./providers.ts";
+import { base, id, requireRow, type Services } from "./rpc.ts";
 import {
   artifacts,
   botSkills,
@@ -17,20 +15,11 @@ import {
   threadBots,
   threads,
 } from "./schema.ts";
-import type { Vault } from "./vault.ts";
-
-export interface Services {
-  db: Db;
-  vault: Vault;
-  chat: Chat;
-  events: Events;
-  engines: Record<string, Engine>;
-}
+import { approvalRoutes, auditRoutes, toolRoutes } from "./tool-router.ts";
 
 const PAGE = 50;
 const MAX_BACKUP_BYTES = 256 * 1024 * 1024;
 
-const id = z.uuid();
 const name = z
   .string()
   .trim()
@@ -53,20 +42,6 @@ const skillFields = z.object({
   body: z.string().trim().min(1).max(8000),
 });
 const passphrase = z.string().min(12).max(1000);
-
-const base = os.$context<Services>().use(async ({ next }) => {
-  try {
-    return await next();
-  } catch (error) {
-    if (error instanceof ChatError || error instanceof BackupError) {
-      throw new ORPCError("CONFLICT", { message: error.message });
-    }
-    if (error instanceof Error && "code" in error && error.code === "SQLITE_CONSTRAINT_UNIQUE") {
-      throw new ORPCError("CONFLICT", { message: "That name is already used." });
-    }
-    throw error;
-  }
-});
 
 export const router = {
   engines: {
@@ -316,7 +291,8 @@ export const router = {
     /** Newest page first in time, oldest message first within the page. */
     list: base
       .input(z.object({ threadId: id, before: z.int().positive().optional() }))
-      .handler(({ context: { db }, input }) => {
+      .handler(({ context: { db, toolbox }, input }) => {
+        toolbox.expire();
         const rows = db
           .select()
           .from(messages)
@@ -329,7 +305,19 @@ export const router = {
           .orderBy(desc(messages.id))
           .limit(PAGE + 1)
           .all();
-        return { messages: rows.slice(0, PAGE).reverse(), hasMore: rows.length > PAGE };
+        const page = rows.slice(0, PAGE).reverse();
+        const actions = toolbox
+          .forMessages(page.map((row) => row.id))
+          .map(({ messageId, id, source, tool, input, status, expiresAt }) => ({
+            messageId,
+            id,
+            source,
+            tool,
+            input,
+            status,
+            expiresAt,
+          }));
+        return { messages: page, actions, hasMore: rows.length > PAGE };
       }),
     send: base
       .input(z.object({ threadId: id, text: z.string().trim().min(1).max(32_000) }))
@@ -451,6 +439,10 @@ export const router = {
       }),
   },
 
+  tools: toolRoutes,
+  approvals: approvalRoutes,
+  audit: auditRoutes,
+
   events: base.handler(({ context: { events }, signal }) => events.listen(signal)),
 };
 
@@ -458,9 +450,4 @@ function requireEngine({ engines }: Services, engine: string): void {
   if (!Object.hasOwn(engines, engine)) {
     throw new ORPCError("BAD_REQUEST", { message: "Unknown model provider." });
   }
-}
-
-function requireRow<T>(row: T | undefined): T {
-  if (row === undefined) throw new ORPCError("NOT_FOUND");
-  return row;
 }

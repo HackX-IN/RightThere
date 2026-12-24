@@ -9,6 +9,9 @@ import { openDatabase } from "./db.ts";
 import { Events } from "./events.ts";
 import { createEngines } from "./providers.ts";
 import { serverOrigin } from "./server-origin.ts";
+import { SignIns } from "./sign-in.ts";
+import { sourceOpener, ToolSettings } from "./tool-settings.ts";
+import { Toolbox } from "./toolbox.ts";
 import { loadVaultKey, Vault } from "./vault.ts";
 
 const dataDir = resolve(process.env.RIGHTTHERE_DATA_DIR ?? join(homedir(), ".rightthere"));
@@ -23,7 +26,10 @@ const vault = new Vault(
 );
 const events = new Events();
 const engines = createEngines(vault);
-const chat = new Chat(db, engines, events);
+const signIns = new SignIns(vault);
+const toolbox = new Toolbox(db, events, sourceOpener(vault, signIns, dataDir));
+const toolSettings = new ToolSettings(db, vault, toolbox, signIns, dataDir);
+const chat = new Chat(db, engines, events, toolbox);
 
 const webDir = join(import.meta.dirname, "../../web/dist");
 const hosts = [`127.0.0.1:${port}`, `localhost:${port}`];
@@ -38,7 +44,7 @@ if (publicUrl) {
 }
 const token = loadToken(join(dataDir, "access-token"));
 const app = createApp({
-  services: { db, vault, chat, events, engines },
+  services: { db, vault, chat, events, engines, toolbox, toolSettings, origins },
   token,
   hosts,
   ...(existsSync(webDir) && { webDir }),

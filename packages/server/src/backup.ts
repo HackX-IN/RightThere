@@ -5,14 +5,19 @@ import { getTableColumns, inArray } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "./db.ts";
 import {
+  approvals,
   artifacts,
+  auditLog,
   botSkills,
   bots,
+  botToolSources,
   memories,
   messages,
   skills,
   threadBots,
   threads,
+  toolSources,
+  tools,
 } from "./schema.ts";
 import { open, seal, type Vault } from "./vault.ts";
 
@@ -21,7 +26,21 @@ const SALT_BYTES = 16;
 const MAX_UNPACKED_BYTES = 512 * 1024 * 1024;
 
 // Parents come before the tables that refer to them.
-const TABLES = { bots, threads, threadBots, messages, memories, skills, botSkills, artifacts };
+const TABLES = {
+  bots,
+  threads,
+  threadBots,
+  messages,
+  memories,
+  skills,
+  botSkills,
+  artifacts,
+  toolSources,
+  tools,
+  botToolSources,
+  approvals,
+  auditLog,
+};
 
 const contentsSchema = z.object({
   tables: z.record(z.string(), z.array(z.record(z.string(), z.unknown()))),
@@ -92,6 +111,10 @@ export async function restoreBackup(
     tx.update(messages)
       .set({ status: "stopped" })
       .where(inArray(messages.status, ["queued", "running"]))
+      .run();
+    tx.update(approvals)
+      .set({ status: "expired" })
+      .where(inArray(approvals.status, ["waiting", "running"]))
       .run();
     for (const { name, value } of contents.secrets ?? []) vault.set(name, value);
   });

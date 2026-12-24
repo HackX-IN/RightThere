@@ -3,6 +3,7 @@ import { and, asc, desc, eq, gt, inArray, lt } from "drizzle-orm";
 import type { Db } from "./db.ts";
 import type { Events } from "./events.ts";
 import { findMentions } from "./mentions.ts";
+import { outside } from "./outside.ts";
 import { buildPrompt, transcript } from "./prompt.ts";
 import { ReplyParser, type ReplyPart } from "./reply.ts";
 import {
@@ -15,6 +16,7 @@ import {
   threadBots,
   threads,
 } from "./schema.ts";
+import type { Approval, Toolbox } from "./toolbox.ts";
 
 const MAX_HOPS = 6;
 const MAX_ATTEMPTS = 2;
@@ -36,18 +38,24 @@ export class Chat {
   readonly #db: Db;
   readonly #engines: Record<string, Engine>;
   readonly #events: Events;
+  readonly #toolbox: Toolbox;
   readonly #active = new Map<string, { controller: AbortController; finished: Promise<void> }>();
   #closed = false;
   #paused = false;
 
-  constructor(db: Db, engines: Record<string, Engine>, events: Events) {
+  constructor(db: Db, engines: Record<string, Engine>, events: Events, toolbox: Toolbox) {
     this.#db = db;
     this.#engines = engines;
     this.#events = events;
+    this.#toolbox = toolbox;
   }
 
-  /** Picks up replies that a restart interrupted. A reply only writes text, so it can run again. */
+  /**
+   * Picks up replies that a restart interrupted. A reply on its own only writes and looks things up,
+   * so it can run again. Actions that the owner approved are never repeated.
+   */
   resume(): void {
+    this.#toolbox.resume();
     this.#db
       .update(messages)
       .set({ status: "failed", error: "interrupted" })
@@ -109,6 +117,29 @@ export class Chat {
     this.#startNext();
   }
 
+  /** Carries out what a bot asked for, then lets the bot go on with the result. */
+  async approve(approvalId: string, by: string): Promise<void> {
+    const done = await this.#toolbox.approve(approvalId, by);
+    if (this.#toolbox.hasWaiting(done.messageId)) return;
+    const bot = this.#members(done.threadId).find((member) => member.id === done.botId);
+    if (!bot) return;
+    const waiting = this.#db
+      .select()
+      .from(messages)
+      .where(
+        and(
+          eq(messages.threadId, done.threadId),
+          eq(messages.botId, bot.id),
+          eq(messages.status, "queued"),
+        ),
+      )
+      .get();
+    // A reply that has not started yet will see the result anyway.
+    if (!waiting) this.#queue(done.threadId, bot, 0);
+    this.#events.changed(done.threadId);
+    this.#startNext();
+  }
+
   /** Stops the running reply and everything queued, in one thread or everywhere. */
   stop(threadId?: string): void {
     this.#db
@@ -131,6 +162,7 @@ export class Chat {
     try {
       this.stop();
       await Promise.all([...this.#active.values()].map(({ finished }) => finished));
+      await this.#toolbox.close();
       await work();
     } finally {
       this.#paused = false;
@@ -144,6 +176,7 @@ export class Chat {
     const active = [...this.#active.values()];
     for (const { controller } of active) controller.abort(new ChatError("Closing."));
     await Promise.all(active.map(({ finished }) => finished));
+    await this.#toolbox.close();
   }
 
   #startNext(): void {
@@ -181,6 +214,7 @@ export class Chat {
       if (!engine) throw new ChatError("This bot's model provider is not available.");
       signal.throwIfAborted();
       save({ status: "running", attempts: message.attempts + 1 });
+      this.#toolbox.withdraw(id);
       this.#events.changed(threadId);
 
       const parser = new ReplyParser();
@@ -195,7 +229,12 @@ export class Chat {
           this.#events.typing(threadId, id, part.text);
         }
       };
-      const request = { model: bot.model, ...this.#buildPrompt(message, bot) };
+      const tools = this.#toolbox.forReply({ bot, threadId, messageId: id }, signal);
+      const request = {
+        model: bot.model,
+        ...this.#buildPrompt(message, bot, tools.specs.length > 0),
+        ...(tools.specs.length > 0 && { tools }),
+      };
       for await (const event of engine.run(request, signal)) {
         if (event.type === "text") take(parser.push(event.text));
         else save({ inputTokens: event.inputTokens, outputTokens: event.outputTokens });
@@ -208,6 +247,7 @@ export class Chat {
         save({ status: "queued", text: "", attempts: message.attempts });
         return;
       }
+      this.#toolbox.withdraw(id);
       if (signal.aborted) save({ status: "stopped", text: text.trim() });
       else save({ status: "failed", text: text.trim(), error: describeError(error) });
     }
@@ -298,7 +338,7 @@ export class Chat {
       .map((row) => row.text);
   }
 
-  #buildPrompt(message: Message, bot: typeof bots.$inferSelect) {
+  #buildPrompt(message: Message, bot: typeof bots.$inferSelect, hasTools: boolean) {
     const { summary, history } = this.#history(message.threadId, message.id);
     return buildPrompt({
       bot,
@@ -315,6 +355,7 @@ export class Chat {
       memories: this.#memories(bot.id),
       summary,
       messages: history,
+      hasTools,
       now: new Date(),
     });
   }
@@ -336,6 +377,14 @@ export class Chat {
       .orderBy(asc(messages.id))
       .all();
     const made = this.#db.select().from(artifacts).where(eq(artifacts.threadId, threadId)).all();
+    // A reply that starts over must know what was already done for it.
+    const actions = this.#toolbox.forMessages([
+      ...rows.map((row) => row.id),
+      ...(before < Number.MAX_SAFE_INTEGER ? [before] : []),
+    ]);
+    const past = actions
+      .filter(({ messageId }) => messageId === before)
+      .map((action) => ({ id: before, from: "RightThere", text: describeAction(action) }));
     const history = rows
       .map((row) => ({
         id: row.id,
@@ -345,10 +394,11 @@ export class Chat {
           ...made
             .filter((artifact) => artifact.messageId === row.id)
             .map(({ kind, title, content }) => `[Artifact, ${kind}: ${title}]\n${content}`),
+          ...actions.filter((action) => action.messageId === row.id).map(describeAction),
         ].join("\n\n"),
       }))
       .filter(({ text }) => text);
-    return { summary: thread?.summary ?? "", history };
+    return { summary: thread?.summary ?? "", history: [...history, ...past] };
   }
 
   async #summarize(threadId: string, signal: AbortSignal): Promise<void> {
@@ -383,6 +433,22 @@ export class Chat {
       .where(eq(threads.id, threadId))
       .run();
   }
+}
+
+const OUTCOMES: Record<Approval["status"], string> = {
+  waiting: "is waiting for the owner. It has not been done.",
+  running: "was approved and is running now.",
+  done: "was approved by the owner and is done.",
+  failed: "was approved by the owner but failed.",
+  unknown:
+    "was approved and started, but nobody knows whether it finished. Never repeat it unasked.",
+  declined: "was declined by the owner. It has not been done.",
+  expired: "was not answered in time. It has not been done.",
+};
+
+function describeAction({ source, tool, input, status, result }: Approval): string {
+  const what = `[Action "${tool}" of "${source}" with ${JSON.stringify(input)} ${OUTCOMES[status]}]`;
+  return result ? `${what}\n${outside(source, result)}` : what;
 }
 
 /** A code the app can explain. Details of an unexpected error stay out of the chat. */

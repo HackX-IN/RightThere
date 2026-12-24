@@ -1,0 +1,374 @@
+import { createHash } from "node:crypto";
+import type { ToolResult, Tools } from "@rightthere/llm";
+import { and, asc, eq, inArray, lt } from "drizzle-orm";
+import type { Db } from "./db.ts";
+import type { Events } from "./events.ts";
+import { outside } from "./outside.ts";
+import { approvals, auditLog, bots, botToolSources, toolSources, tools } from "./schema.ts";
+import {
+  type CallResult,
+  findInputError,
+  NotStartedError,
+  type ToolInfo,
+  type ToolSource,
+} from "./tool-source.ts";
+
+export type SourceRow = typeof toolSources.$inferSelect;
+export type ToolRow = typeof tools.$inferSelect;
+export type Approval = typeof approvals.$inferSelect;
+type Audit = typeof auditLog.$inferInsert;
+
+const APPROVAL_MS = 30 * 60_000;
+const MAX_WAITING = 10;
+/** Engines refuse longer lists. */
+const MAX_TOOLS_PER_BOT = 120;
+const MAX_NAME = 46;
+
+export class ToolboxError extends Error {
+  override name = "ToolboxError";
+}
+
+export interface Caller {
+  bot: { id: string; name: string };
+  threadId: string;
+  messageId: number;
+}
+
+/**
+ * The one way from a bot to an action. A tool runs at once only when the owner said so for exactly
+ * this tool. Everything else is saved and waits. Any doubt or error means that nothing runs.
+ */
+export class Toolbox {
+  readonly #db: Db;
+  readonly #events: Events;
+  readonly #open: (row: SourceRow) => Promise<ToolSource>;
+  readonly #sources = new Map<string, Promise<ToolSource>>();
+  readonly #running = new Set<Promise<unknown>>();
+
+  constructor(db: Db, events: Events, open: (row: SourceRow) => Promise<ToolSource>) {
+    this.#db = db;
+    this.#events = events;
+    this.#open = open;
+  }
+
+  /** After a restart: what was running may have happened, so it is never started again. */
+  resume(): void {
+    this.#db
+      .update(approvals)
+      .set({ status: "unknown" })
+      .where(eq(approvals.status, "running"))
+      .run();
+    this.#db
+      .update(auditLog)
+      .set({ result: "unknown" })
+      .where(eq(auditLog.result, "started"))
+      .run();
+  }
+
+  /** Asks a source what it offers. A tool that changed loses the owner's permission. */
+  async refresh(sourceId: string, signal?: AbortSignal): Promise<void> {
+    const source = await this.#source(sourceId);
+    const offered = await source.list(signal);
+    this.#db.transaction((tx) => {
+      const before = tx.select().from(tools).where(eq(tools.sourceId, sourceId)).all();
+      tx.delete(tools).where(eq(tools.sourceId, sourceId)).run();
+      for (const info of new Map(offered.map((tool) => [tool.name, tool])).values()) {
+        const fingerprint = fingerprintOf(info);
+        const old = before.find((tool) => tool.name === info.name);
+        const rule = old?.fingerprint === fingerprint || old?.rule === "off" ? old.rule : "ask";
+        tx.insert(tools)
+          .values({ ...info, sourceId, fingerprint, rule })
+          .run();
+      }
+    });
+    this.#events.changed();
+  }
+
+  setRule(sourceId: string, name: string, rule: ToolRow["rule"]): void {
+    const where = and(eq(tools.sourceId, sourceId), eq(tools.name, name));
+    if (rule === "allow" && this.#db.select().from(tools).where(where).get()?.changes) {
+      throw new ToolboxError("This tool says that it changes things, so it always asks.");
+    }
+    if (!this.#db.update(tools).set({ rule }).where(where).run().changes) {
+      throw new ToolboxError("This tool is no longer offered.");
+    }
+    this.#events.changed();
+  }
+
+  /** Closes a source, so that its next use opens it with the current settings. */
+  async forget(sourceId: string): Promise<void> {
+    const source = this.#sources.get(sourceId);
+    this.#sources.delete(sourceId);
+    await (await source?.catch(() => undefined))?.close();
+  }
+
+  /** Waits for actions that are under way, then lets go of every source. */
+  async close(): Promise<void> {
+    await Promise.allSettled(this.#running);
+    await Promise.all([...this.#sources.keys()].map((id) => this.forget(id)));
+  }
+
+  /** What one bot may ask for during one reply. */
+  forReply(caller: Caller, signal: AbortSignal): Tools {
+    const offered = new Map(
+      this.#toolsOf(caller.bot.id)
+        .slice(0, MAX_TOOLS_PER_BOT)
+        .map((entry) => [nameFor(entry), entry]),
+    );
+    return {
+      specs: [...offered].map(([name, { tool }]) => ({
+        name,
+        description:
+          tool.rule === "allow"
+            ? tool.description
+            : `${tool.description}\n\nNeeds the owner's approval each time.`,
+        inputSchema: tool.inputSchema,
+      })),
+      call: async (name, input) => {
+        const entry = offered.get(name);
+        if (!entry) return refuse("There is no such tool.");
+        try {
+          return await this.#request(caller, entry.source, entry.tool.name, input, signal);
+        } catch {
+          return refuse("RightThere stopped this action because of an error. Do not repeat it.");
+        }
+      },
+    };
+  }
+
+  async #request(
+    caller: Caller,
+    source: SourceRow,
+    name: string,
+    input: unknown,
+    signal: AbortSignal,
+  ): Promise<ToolResult> {
+    signal.throwIfAborted();
+    const audit = { bot: caller.bot.name, source: source.name, tool: name };
+    // Read again for every call: the owner may have changed something since the reply began.
+    const tool = this.#toolsOf(caller.bot.id).find(
+      (entry) => entry.source.id === source.id && entry.tool.name === name,
+    )?.tool;
+    if (!tool) {
+      this.#log({ ...audit, decision: "blocked", by: "rule", result: "none" });
+      return refuse("The owner turned this tool off. Do not try another way.");
+    }
+    const wrong = findInputError(tool.inputSchema, input);
+    if (wrong) return refuse(`Nothing was done. Correct the arguments: ${wrong}`);
+    const checked = input as Record<string, unknown>;
+
+    if (tool.rule === "allow") {
+      const id = this.#log({ ...audit, decision: "allowed", by: "rule", result: "started" });
+      const { status, result } = await this.#run(source.id, tool, checked, signal);
+      this.#db.update(auditLog).set({ result: status }).where(eq(auditLog.id, id)).run();
+      return { text: outside(source.name, result), isError: status !== "done" };
+    }
+
+    const same = JSON.stringify(checked);
+    const waiting = this.#db
+      .select()
+      .from(approvals)
+      .where(and(eq(approvals.messageId, caller.messageId), eq(approvals.status, "waiting")))
+      .all();
+    const known = waiting.some(
+      (one) =>
+        one.sourceId === source.id && one.tool === name && JSON.stringify(one.input) === same,
+    );
+    if (!known) {
+      if (waiting.length >= MAX_WAITING) {
+        return refuse("Too many actions are waiting already. Finish your reply now.");
+      }
+      this.#db
+        .insert(approvals)
+        .values({
+          messageId: caller.messageId,
+          threadId: caller.threadId,
+          botId: caller.bot.id,
+          sourceId: source.id,
+          source: source.name,
+          tool: name,
+          fingerprint: tool.fingerprint,
+          input: checked,
+          expiresAt: Date.now() + APPROVAL_MS,
+        })
+        .run();
+      this.#log({ ...audit, decision: "asked", by: "rule", result: "none" });
+      this.#events.changed(caller.threadId);
+    }
+    return {
+      text: "This has NOT been done. It is waiting for the owner's approval, and you will get the result in a new message if they approve. Say briefly what is waiting, do what does not depend on it, and finish your reply. Do not call this tool again for the same thing.",
+    };
+  }
+
+  /**
+   * Carries out one saved action. The status moves from waiting to running in one step, so an
+   * action can start only once, however often this is called. Returns when it has finished.
+   */
+  async approve(id: string, by: string): Promise<Approval> {
+    const claimed = this.#db.transaction((tx) => {
+      this.expire();
+      const [row] = tx
+        .update(approvals)
+        .set({ status: "running" })
+        .where(and(eq(approvals.id, id), eq(approvals.status, "waiting")))
+        .returning()
+        .all();
+      return row;
+    });
+    if (!claimed) throw new ToolboxError("This request is no longer waiting.");
+    const work = this.#carryOut(claimed, by);
+    this.#running.add(work);
+    try {
+      return await work;
+    } finally {
+      this.#running.delete(work);
+    }
+  }
+
+  async #carryOut(claimed: Approval, by: string): Promise<Approval> {
+    this.#events.changed(claimed.threadId);
+    const audit = { bot: this.#botName(claimed.botId), source: claimed.source, tool: claimed.tool };
+    let status: "done" | "failed" | "unknown" = "failed";
+    let result: string;
+    const tool = this.#toolsOf(claimed.botId ?? "").find(
+      (entry) => entry.source.id === claimed.sourceId && entry.tool.name === claimed.tool,
+    )?.tool;
+    if (!tool || !claimed.sourceId || tool.fingerprint !== claimed.fingerprint) {
+      result =
+        "The tool was changed, turned off or removed after this was asked. Nothing was done.";
+      this.#log({ ...audit, decision: "blocked", by: "rule", result: "none" });
+    } else {
+      const logId = this.#log({ ...audit, decision: "approved", by, result: "started" });
+      ({ status, result } = await this.#run(claimed.sourceId, tool, claimed.input));
+      this.#db.update(auditLog).set({ result: status }).where(eq(auditLog.id, logId)).run();
+    }
+    this.#db.update(approvals).set({ status, result }).where(eq(approvals.id, claimed.id)).run();
+    this.#events.changed(claimed.threadId);
+    return { ...claimed, status, result };
+  }
+
+  decline(id: string, by: string): void {
+    const [row] = this.#db
+      .update(approvals)
+      .set({ status: "declined" })
+      .where(and(eq(approvals.id, id), eq(approvals.status, "waiting")))
+      .returning()
+      .all();
+    if (!row) throw new ToolboxError("This request is no longer waiting.");
+    this.#log({
+      bot: this.#botName(row.botId),
+      source: row.source,
+      tool: row.tool,
+      decision: "declined",
+      by,
+      result: "none",
+    });
+    this.#events.changed(row.threadId);
+  }
+
+  /** Ends requests whose time is over. */
+  expire(): void {
+    const ended = this.#db
+      .update(approvals)
+      .set({ status: "expired" })
+      .where(and(eq(approvals.status, "waiting"), lt(approvals.expiresAt, Date.now())))
+      .run();
+    if (ended.changes > 0) this.#events.changed();
+  }
+
+  /** Withdraws what a reply asked for, because the reply is starting over. */
+  withdraw(messageId: number): void {
+    this.#db
+      .update(approvals)
+      .set({ status: "expired" })
+      .where(and(eq(approvals.messageId, messageId), eq(approvals.status, "waiting")))
+      .run();
+  }
+
+  hasWaiting(messageId: number): boolean {
+    return this.forMessages([messageId]).some(({ status }) => status === "waiting");
+  }
+
+  forMessages(messageIds: number[]): Approval[] {
+    if (messageIds.length === 0) return [];
+    return this.#db
+      .select()
+      .from(approvals)
+      .where(inArray(approvals.messageId, messageIds))
+      .orderBy(asc(approvals.createdAt))
+      .all();
+  }
+
+  async #run(
+    sourceId: string,
+    tool: ToolRow,
+    input: Record<string, unknown>,
+    signal?: AbortSignal,
+  ): Promise<{ status: "done" | "failed" | "unknown"; result: string }> {
+    try {
+      const source = await this.#source(sourceId);
+      const answer: CallResult = await source.call(tool.name, input, signal);
+      return { status: answer.isError ? "failed" : "done", result: answer.text };
+    } catch (error) {
+      if (error instanceof NotStartedError) {
+        return { status: "failed", result: `${error.message} Nothing was done.` };
+      }
+      return {
+        status: "unknown",
+        result:
+          "The connection failed while this was running. It may or may not have happened. Do not repeat it: check first, or tell the owner.",
+      };
+    }
+  }
+
+  async #source(id: string): Promise<ToolSource> {
+    let source = this.#sources.get(id);
+    if (!source) {
+      const row = this.#db.select().from(toolSources).where(eq(toolSources.id, id)).get();
+      if (!row) throw new NotStartedError("This tool was removed.");
+      source = this.#open(row);
+      this.#sources.set(id, source);
+      source.catch(() => this.#sources.delete(id));
+    }
+    return source;
+  }
+
+  #toolsOf(botId: string): { source: SourceRow; tool: ToolRow }[] {
+    return this.#db
+      .select({ source: toolSources, tool: tools })
+      .from(botToolSources)
+      .innerJoin(toolSources, eq(toolSources.id, botToolSources.sourceId))
+      .innerJoin(tools, eq(tools.sourceId, toolSources.id))
+      .where(eq(botToolSources.botId, botId))
+      .orderBy(asc(toolSources.name), asc(tools.name))
+      .all()
+      .filter(({ tool }) => tool.rule !== "off");
+  }
+
+  #botName(id: string | null): string {
+    const row = id && this.#db.select().from(bots).where(eq(bots.id, id)).get();
+    return row ? row.name : "Deleted bot";
+  }
+
+  #log(entry: Audit): number {
+    return Number(this.#db.insert(auditLog).values(entry).run().lastInsertRowid);
+  }
+}
+
+function refuse(text: string): ToolResult {
+  return { text, isError: true };
+}
+
+function fingerprintOf({ name, description, inputSchema, changes }: ToolInfo): string {
+  const text = JSON.stringify([name, description, inputSchema, changes]);
+  return createHash("sha256").update(text).digest("base64url");
+}
+
+/** Engines allow few characters in a name. The short hash keeps two long names apart. */
+function nameFor({ source, tool }: { source: SourceRow; tool: ToolRow }): string {
+  const plain = `${source.name}_${tool.name}`;
+  const safe = plain.replace(/[^A-Za-z0-9_-]/g, "_");
+  if (safe === plain && safe.length <= MAX_NAME) return safe;
+  const hash = createHash("sha256").update(plain).digest("hex").slice(0, 6);
+  return `${safe.slice(0, MAX_NAME - 7)}_${hash}`;
+}
