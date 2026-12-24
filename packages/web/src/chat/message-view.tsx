@@ -88,7 +88,18 @@ export function MessageView({
                 : [!first && "rounded-ss-md", !last && "rounded-es-md"],
             )}
           >
-            {own ? <OwnText text={text} /> : <Markdown text={text} />}
+            {message.via === "meeting" && own ? (
+              <details>
+                <summary className="cursor-pointer rounded-md font-medium outline-none focus-visible:ring-2 focus-visible:ring-current">
+                  What was said in the meeting
+                </summary>
+                <div className="mt-2 text-body-sm">{text}</div>
+              </details>
+            ) : own ? (
+              <OwnText text={text} />
+            ) : (
+              <Markdown text={text} />
+            )}
           </div>
           {working ? null : <CopyButton message={message} />}
         </div>

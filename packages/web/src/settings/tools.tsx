@@ -4,44 +4,33 @@ import { useQuery } from "@tanstack/react-query";
 import {
   AppWindow,
   Blocks,
-  Bug,
   CalendarClock,
-  CalendarDays,
   ChevronRight,
   Code2,
-  FileText,
   Globe,
   type LucideIcon,
-  Mail,
-  MessageSquare,
   Plus,
   SquareTerminal,
+  Video,
 } from "lucide-react";
 import { type FormEvent, type ReactNode, useId, useState } from "react";
 import { BotAvatar, readLook } from "../bots/avatar.tsx";
 import { readable } from "../chat/actions.tsx";
 import { api, errorText, type ToolSource, useBots, useSave, useTools } from "../lib/api.ts";
 import { ConfirmDialog } from "../shell/dialogs.tsx";
+import { AppLogo } from "../ui/app-logo.tsx";
 import { Button } from "../ui/button.tsx";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "../ui/dialog.tsx";
 import { Field, FieldDescription, FieldLabel } from "../ui/field.tsx";
 import { Input } from "../ui/input.tsx";
 import { OptionSelect } from "../ui/option-select.tsx";
 import { Textarea } from "../ui/textarea.tsx";
 import { SettingsGroup, SettingsListRow, SettingsRow, SettingsSwitchRow } from "./rows.tsx";
+import { FormActions, FormCard, Subpage } from "./subpage.tsx";
 
 interface Preset {
   id: string;
   name: string;
   about: string;
-  icon: LucideIcon;
   address: string;
   /** How the service lets RightThere in. `client` needs an app that the owner registers there. */
   access: "sign-in" | "key" | "client";
@@ -53,7 +42,6 @@ const PRESETS: Preset[] = [
     id: "gmail",
     name: "Gmail",
     about: "Read, search and draft emails",
-    icon: Mail,
     address: "https://gmailmcp.googleapis.com/mcp/v1",
     access: "client",
     help: "Google asks every self-run app to have its own client. Create one of the type “Web application” in the Google Cloud console, under APIs & Services, Credentials.",
@@ -62,7 +50,6 @@ const PRESETS: Preset[] = [
     id: "calendar",
     name: "Google Calendar",
     about: "See and plan events",
-    icon: CalendarDays,
     address: "https://calendarmcp.googleapis.com/mcp/v1",
     access: "client",
     help: "Google asks every self-run app to have its own client. Create one of the type “Web application” in the Google Cloud console, under APIs & Services, Credentials.",
@@ -71,7 +58,6 @@ const PRESETS: Preset[] = [
     id: "notion",
     name: "Notion",
     about: "Pages and databases",
-    icon: FileText,
     address: "https://mcp.notion.com/mcp",
     access: "sign-in",
   },
@@ -79,7 +65,6 @@ const PRESETS: Preset[] = [
     id: "linear",
     name: "Linear",
     about: "Issues and projects",
-    icon: Bug,
     address: "https://mcp.linear.app/mcp",
     access: "sign-in",
   },
@@ -87,7 +72,6 @@ const PRESETS: Preset[] = [
     id: "github",
     name: "GitHub",
     about: "Repositories, issues and pull requests",
-    icon: Code2,
     address: "https://api.githubcopilot.com/mcp/",
     access: "key",
     help: "A personal access token from GitHub, Settings, Developer settings. Give it only the repositories your bots need.",
@@ -96,7 +80,6 @@ const PRESETS: Preset[] = [
     id: "slack",
     name: "Slack",
     about: "Channels and messages",
-    icon: MessageSquare,
     address: "https://mcp.slack.com/mcp",
     access: "client",
     help: "Create an app for your workspace at api.slack.com/apps and use its client.",
@@ -123,13 +106,28 @@ const BUILTIN: Record<string, { label: string; about: string; icon: LucideIcon }
     about: "Lets a bot plan its own work when you ask for it.",
     icon: CalendarClock,
   },
+  meetings: {
+    label: "Meetings",
+    about: "Lets a bot plan to join a meeting when you ask for it, and read the notes later.",
+    icon: Video,
+  },
 };
 export const sourceLabel = ({ kind, name, target }: ToolSource) =>
-  (kind === "builtin" && BUILTIN[target]?.label) || name;
-const iconOf = (source: ToolSource) =>
-  (source.kind === "builtin" && BUILTIN[source.target]?.icon) ||
-  PRESETS.find(({ address }) => address === source.target)?.icon ||
-  KIND_ICON[source.kind];
+  (kind === "builtin" && BUILTIN[target]?.label) ||
+  PRESETS.find(({ id, address }) => id === name && address === target)?.name ||
+  name;
+
+function SourceLogo({ source, className }: { source: ToolSource; className?: string }) {
+  return (
+    <AppLogo
+      id={PRESETS.find(({ address }) => address === source.target)?.id}
+      fallback={
+        (source.kind === "builtin" && BUILTIN[source.target]?.icon) || KIND_ICON[source.kind]
+      }
+      className={className ?? ""}
+    />
+  );
+}
 
 export function ToolSettings() {
   const sources = useTools();
@@ -148,12 +146,13 @@ export function ToolSettings() {
     <>
       <SettingsGroup title="Connected">
         {sources.data?.map((source) => {
-          const Icon = iconOf(source);
           const count = source.tools.filter(({ rule }) => rule !== "off").length;
           return (
             <SettingsListRow
               key={source.id}
-              leading={<Icon aria-hidden="true" className="size-[18px] text-ink-secondary" />}
+              leading={
+                <SourceLogo source={source} className="size-8 rounded-lg [&_svg]:size-[18px]" />
+              }
               label={sourceLabel(source)}
               onClick={() => setOpenId(source.id)}
             >
@@ -178,7 +177,13 @@ export function ToolSettings() {
       {free.length > 0 ? (
         <Tiles title="Apps">
           {free.map((preset) => (
-            <Tile key={preset.id} {...preset} onAdd={() => setAdding(preset)} />
+            <Tile
+              key={preset.id}
+              logo={preset.id}
+              name={preset.name}
+              about={preset.about}
+              onAdd={() => setAdding(preset)}
+            />
           ))}
         </Tiles>
       ) : null}
@@ -188,16 +193,16 @@ export function ToolSettings() {
         ))}
       </Tiles>
       {adding ? (
-        <AddDialog
+        <AddPage
           what={adding}
-          onClose={() => setAdding(null)}
+          onBack={() => setAdding(null)}
           onAdded={(id) => {
             setAdding(null);
             setOpenId(id);
           }}
         />
       ) : null}
-      {open ? <SourceDialog source={open} onClose={() => setOpenId(null)} /> : null}
+      {open ? <SourcePage source={open} onBack={() => setOpenId(null)} /> : null}
     </>
   );
 }
@@ -205,28 +210,28 @@ export function ToolSettings() {
 function Tiles({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section>
-      <h3 className="mb-1 px-4 text-body-sm font-medium">{title}</h3>
-      <div className="grid gap-x-2 sm:grid-cols-2">{children}</div>
+      <h3 className="mb-2.5 px-4 text-body-sm font-medium">{title}</h3>
+      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">{children}</div>
     </section>
   );
 }
 
 function Tile({
-  icon: Icon,
+  logo,
+  icon,
   name,
   about,
   onAdd,
 }: {
-  icon: LucideIcon;
+  logo?: string;
+  icon?: LucideIcon;
   name: string;
   about: string;
   onAdd: () => void;
 }) {
   return (
-    <div className="flex items-center gap-3 rounded-xl px-4 py-2 hover:bg-raised/40">
-      <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-ink/[0.06] text-ink-secondary">
-        <Icon aria-hidden="true" className="size-[18px]" />
-      </span>
+    <div className="settings-card flex items-center gap-3 rounded-xl bg-menu px-3.5 py-3">
+      <AppLogo id={logo} {...(icon && { fallback: icon })} />
       <span className="min-w-0 flex-1">
         <span className="block truncate text-body font-medium">{name}</span>
         <span className="block truncate text-body-sm text-ink-secondary">{about}</span>
@@ -245,13 +250,13 @@ const toName = (text: string) =>
     .replace(/^[^a-z]+|_+$/g, "")
     .slice(0, 20);
 
-function AddDialog({
+function AddPage({
   what,
-  onClose,
+  onBack,
   onAdded,
 }: {
   what: Exclude<Adding, null>;
-  onClose: () => void;
+  onBack: () => void;
   onAdded: (id: string) => void;
 }) {
   const ids = {
@@ -313,22 +318,24 @@ function AddDialog({
   const problem = add.error ?? load.error;
   const busy = add.isPending || load.isPending;
   return (
-    <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
-      <DialogContent className="max-h-[calc(100%-2rem)] overflow-y-auto sm:max-w-[440px]">
-        <form className="contents" onSubmit={submit}>
-          <DialogHeader>
-            <DialogTitle>{title}</DialogTitle>
-            <DialogDescription>
-              {preset
-                ? (preset.help ?? `You sign in at ${preset.name} in your browser after this.`)
-                : {
-                    mcp: "It can read what your bots send it. Add only servers you trust.",
-                    openapi: "Each operation of the API becomes a tool.",
-                    program:
-                      "A program runs with your rights on this computer, so only a file here can allow one.",
-                  }[kind]}
-            </DialogDescription>
-          </DialogHeader>
+    <Subpage
+      title={title}
+      description={
+        preset
+          ? (preset.help ?? `You sign in at ${preset.name} in your browser after this.`)
+          : {
+              mcp: "It can read what your bots send it. Add only servers you trust.",
+              openapi: "Each operation of the API becomes a tool.",
+              program:
+                "A program runs with your rights on this computer, so only a file here can allow one.",
+            }[kind]
+      }
+      leading={<AppLogo id={preset?.id} fallback={KIND_ICON[kind]} />}
+      busy={busy}
+      onBack={onBack}
+    >
+      <form className="space-y-4" onSubmit={submit}>
+        <FormCard>
           {first ? (
             <Field>
               <FieldLabel htmlFor={ids.text}>Address or text of the description</FieldLabel>
@@ -444,25 +451,22 @@ function AddDialog({
               {errorText(problem, "Could not add it. The name may be taken.")}
             </p>
           ) : null}
-          <DialogFooter>
-            <Button type="button" variant="outline" disabled={busy} onClick={onClose}>
-              Cancel
-            </Button>
-            <Button
-              type="submit"
-              disabled={
-                busy ||
-                (first ? !spec.trim() : !name || !target.trim()) ||
-                (preset?.access === "client" && !client.id.trim()) ||
-                (preset?.access === "key" && !key.trim())
-              }
-            >
-              {first ? "Read it" : busy ? "Connecting…" : "Connect"}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+        </FormCard>
+        <FormActions>
+          <Button
+            type="submit"
+            disabled={
+              busy ||
+              (first ? !spec.trim() : !name || !target.trim()) ||
+              (preset?.access === "client" && !client.id.trim()) ||
+              (preset?.access === "key" && !key.trim())
+            }
+          >
+            {first ? "Read it" : busy ? "Connecting…" : "Connect"}
+          </Button>
+        </FormActions>
+      </form>
+    </Subpage>
   );
 }
 
@@ -472,7 +476,7 @@ const RULES = [
   { value: "off", label: "Off" },
 ] as const;
 
-function SourceDialog({ source, onClose }: { source: ToolSource; onClose: () => void }) {
+function SourcePage({ source, onBack }: { source: ToolSource; onBack: () => void }) {
   const bots = useBots();
   const keyId = useId();
   const [key, setKey] = useState<string | null>(null);
@@ -497,7 +501,7 @@ function SourceDialog({ source, onClose }: { source: ToolSource; onClose: () => 
   const setBot = useSave((next: { botId: string; on: boolean }) =>
     api.tools.setBot({ id: source.id, ...next }),
   );
-  const remove = useSave(() => api.tools.remove({ id: source.id }), onClose);
+  const remove = useSave(() => api.tools.remove({ id: source.id }), onBack);
   const problem =
     show.error ??
     signIn.error ??
@@ -507,191 +511,182 @@ function SourceDialog({ source, onClose }: { source: ToolSource; onClose: () => 
     setBot.error ??
     null;
   return (
-    <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="flex max-h-[min(720px,calc(100%-3rem))] flex-col gap-0 overflow-hidden bg-app p-0 sm:max-w-[600px]">
-        <DialogHeader className="shrink-0 px-8 pt-6 pb-4">
-          <DialogTitle className="text-heading3">{sourceLabel(source)}</DialogTitle>
-          <DialogDescription className="wrap-anywhere">
-            {(source.kind === "builtin" && BUILTIN[source.target]?.about) || source.target}
-          </DialogDescription>
-        </DialogHeader>
-        <div className="thin-scroll min-h-0 flex-1 space-y-6 overflow-y-auto px-4 pb-8">
-          {problem ? (
-            <p role="alert" className="px-4 text-body-sm text-danger">
-              {errorText(problem, "That did not work.")}
-            </p>
-          ) : null}
-          <SettingsGroup>
-            {source.target === "browser" && source.kind === "builtin"
-              ? bots.data?.map((bot) => (
-                  <SettingsRow
-                    key={bot.id}
-                    label={`${bot.name}'s window`}
-                    description="Sign in to sites there, so that the bot can use them."
-                    control={
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        disabled={show.isPending}
-                        onClick={() => show.mutate(bot.id)}
-                      >
-                        Open
-                      </Button>
-                    }
-                  />
-                ))
-              : null}
-            {source.kind === "mcp" ? (
+    <Subpage
+      title={sourceLabel(source)}
+      description={(source.kind === "builtin" && BUILTIN[source.target]?.about) || source.target}
+      leading={<SourceLogo source={source} />}
+      onBack={onBack}
+    >
+      {problem ? (
+        <p role="alert" className="px-4 text-body-sm text-danger">
+          {errorText(problem, "That did not work.")}
+        </p>
+      ) : null}
+      <SettingsGroup>
+        {source.target === "browser" && source.kind === "builtin"
+          ? bots.data?.map((bot) => (
               <SettingsRow
-                label={source.access === "signed_in" ? "Signed in" : "Sign-in"}
-                description={
-                  page
-                    ? "Finish there, then come back. The tools appear here."
-                    : "In your browser. RightThere never sees your password."
-                }
+                key={bot.id}
+                label={`${bot.name}'s window`}
+                description="Sign in to sites there, so that the bot can use them."
                 control={
-                  page ? (
-                    <a
-                      href={page}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="rounded-full bg-ink px-3 py-1 text-body-sm font-medium text-app outline-none hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
-                    >
-                      Open {new URL(page).host}
-                    </a>
-                  ) : (
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      disabled={signIn.isPending}
-                      onClick={() => signIn.mutate(undefined)}
-                    >
-                      {source.access === "signed_in" ? "Sign in again" : "Sign in"}
-                    </Button>
-                  )
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    disabled={show.isPending}
+                    onClick={() => show.mutate(bot.id)}
+                  >
+                    Open
+                  </Button>
                 }
               />
-            ) : null}
-            {source.kind === "program" || source.kind === "builtin" ? null : (
-              <SettingsRow
-                label="Key"
-                description={source.access === "key" ? "Saved, encrypted" : "None"}
-                control={
-                  key === null ? (
-                    <Button variant="secondary" size="sm" onClick={() => setKey("")}>
-                      {source.access === "key" ? "Replace" : "Add"}
-                    </Button>
-                  ) : null
-                }
-              >
-                {key === null ? null : (
-                  <form
-                    className="mt-2 flex gap-2"
-                    onSubmit={(event) => {
-                      event.preventDefault();
-                      saveKey.mutate(undefined);
-                    }}
-                  >
-                    <Input
-                      id={keyId}
-                      type="password"
-                      aria-label="Key"
-                      autoFocus
-                      autoComplete="off"
-                      value={key}
-                      onChange={(event) => setKey(event.target.value)}
-                    />
-                    <Button type="submit" disabled={!key.trim() || saveKey.isPending}>
-                      Save
-                    </Button>
-                  </form>
-                )}
-              </SettingsRow>
-            )}
-            <SettingsRow
-              label="Tools"
-              description={
-                source.tools.length === 0
-                  ? "None read yet. Sign in or add a key, then check."
-                  : "A tool that changed since you allowed it asks again."
-              }
-              control={
+            ))
+          : null}
+        {source.kind === "mcp" ? (
+          <SettingsRow
+            label={source.access === "signed_in" ? "Signed in" : "Sign-in"}
+            description={
+              page
+                ? "Finish there, then come back. The tools appear here."
+                : "In your browser. RightThere never sees your password."
+            }
+            control={
+              page ? (
+                <a
+                  href={page}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="rounded-full bg-ink px-3 py-1 text-body-sm font-medium text-app outline-none hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+                >
+                  Open {new URL(page).host}
+                </a>
+              ) : (
                 <Button
                   variant="secondary"
                   size="sm"
-                  disabled={refresh.isPending}
-                  onClick={() => refresh.mutate(undefined)}
+                  disabled={signIn.isPending}
+                  onClick={() => signIn.mutate(undefined)}
                 >
-                  {refresh.isPending ? "Checking…" : "Check again"}
+                  {source.access === "signed_in" ? "Sign in again" : "Sign in"}
                 </Button>
-              }
-            />
-          </SettingsGroup>
-          <SettingsGroup title="Bots that may use it">
-            {bots.data?.map((bot) => (
-              <SettingsSwitchRow
-                key={bot.id}
-                label={
-                  <span className="flex items-center gap-2">
-                    <BotAvatar look={readLook(bot.avatar, bot.id)} size={26} />
-                    {bot.name}
-                  </span>
-                }
-                checked={source.botIds.includes(bot.id)}
-                disabled={setBot.isPending}
-                onCheckedChange={(on) => setBot.mutate({ botId: bot.id, on })}
-              />
-            ))}
-          </SettingsGroup>
-          {source.tools.length > 0 ? (
-            <SettingsGroup title="What each tool may do">
-              {source.tools.map((tool) => (
-                <SettingsRow
-                  key={tool.name}
-                  label={readable(tool.name)}
-                  description={
-                    <span className="line-clamp-2">
-                      {tool.changes ? "Changes things, so it always asks. " : ""}
-                      {tool.description}
-                    </span>
-                  }
-                  control={
-                    <OptionSelect
-                      aria-label={`Rule for ${readable(tool.name)}`}
-                      className="w-28"
-                      size="sm"
-                      value={tool.rule}
-                      options={RULES.filter(({ value }) => value !== "allow" || !tool.changes)}
-                      onValueChange={(rule) => setRule.mutate({ tool: tool.name, rule })}
-                    />
-                  }
-                />
-              ))}
-            </SettingsGroup>
-          ) : null}
-          {source.kind === "builtin" ? null : (
-            <Button
-              variant="destructive-secondary"
-              className="mx-4"
-              onClick={() => setRemoving(true)}
-            >
-              Remove {source.name}
-            </Button>
-          )}
-        </div>
-        {removing ? (
-          <ConfirmDialog
-            title={`Remove ${source.name}?`}
-            description="Your bots can no longer use it, and its key or sign-in is deleted here."
-            confirmLabel="Remove"
-            busy={remove.isPending}
-            failed={remove.isError}
-            onCancel={() => setRemoving(false)}
-            onConfirm={() => remove.mutate(undefined)}
+              )
+            }
           />
         ) : null}
-      </DialogContent>
-    </Dialog>
+        {source.kind === "program" || source.kind === "builtin" ? null : (
+          <SettingsRow
+            label="Key"
+            description={source.access === "key" ? "Saved, encrypted" : "None"}
+            control={
+              key === null ? (
+                <Button variant="secondary" size="sm" onClick={() => setKey("")}>
+                  {source.access === "key" ? "Replace" : "Add"}
+                </Button>
+              ) : null
+            }
+          >
+            {key === null ? null : (
+              <form
+                className="mt-2 flex gap-2"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  saveKey.mutate(undefined);
+                }}
+              >
+                <Input
+                  id={keyId}
+                  type="password"
+                  aria-label="Key"
+                  autoFocus
+                  autoComplete="off"
+                  value={key}
+                  onChange={(event) => setKey(event.target.value)}
+                />
+                <Button type="submit" disabled={!key.trim() || saveKey.isPending}>
+                  Save
+                </Button>
+              </form>
+            )}
+          </SettingsRow>
+        )}
+        <SettingsRow
+          label="Tools"
+          description={
+            source.tools.length === 0
+              ? "None read yet. Sign in or add a key, then check."
+              : "A tool that changed since you allowed it asks again."
+          }
+          control={
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={refresh.isPending}
+              onClick={() => refresh.mutate(undefined)}
+            >
+              {refresh.isPending ? "Checking…" : "Check again"}
+            </Button>
+          }
+        />
+      </SettingsGroup>
+      <SettingsGroup title="Bots that may use it">
+        {bots.data?.map((bot) => (
+          <SettingsSwitchRow
+            key={bot.id}
+            label={
+              <span className="flex items-center gap-2">
+                <BotAvatar look={readLook(bot.avatar, bot.id)} size={26} />
+                {bot.name}
+              </span>
+            }
+            checked={source.botIds.includes(bot.id)}
+            disabled={setBot.isPending}
+            onCheckedChange={(on) => setBot.mutate({ botId: bot.id, on })}
+          />
+        ))}
+      </SettingsGroup>
+      {source.tools.length > 0 ? (
+        <SettingsGroup title="What each tool may do">
+          {source.tools.map((tool) => (
+            <SettingsRow
+              key={tool.name}
+              label={readable(tool.name)}
+              description={
+                <span className="line-clamp-2">
+                  {tool.changes ? "Changes things, so it always asks. " : ""}
+                  {tool.description}
+                </span>
+              }
+              control={
+                <OptionSelect
+                  aria-label={`Rule for ${readable(tool.name)}`}
+                  className="w-28"
+                  size="sm"
+                  value={tool.rule}
+                  options={RULES.filter(({ value }) => value !== "allow" || !tool.changes)}
+                  onValueChange={(rule) => setRule.mutate({ tool: tool.name, rule })}
+                />
+              }
+            />
+          ))}
+        </SettingsGroup>
+      ) : null}
+      {source.kind === "builtin" ? null : (
+        <Button variant="destructive-secondary" className="mx-4" onClick={() => setRemoving(true)}>
+          Remove {source.name}
+        </Button>
+      )}
+      {removing ? (
+        <ConfirmDialog
+          title={`Remove ${source.name}?`}
+          description="Your bots can no longer use it, and its key or sign-in is deleted here."
+          confirmLabel="Remove"
+          busy={remove.isPending}
+          failed={remove.isError}
+          onCancel={() => setRemoving(false)}
+          onConfirm={() => remove.mutate(undefined)}
+        />
+      ) : null}
+    </Subpage>
   );
 }
 

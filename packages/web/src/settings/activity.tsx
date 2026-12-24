@@ -1,10 +1,12 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
+import { ShieldCheck } from "lucide-react";
 import { readable } from "../chat/actions.tsx";
 import { api } from "../lib/api.ts";
 import { separatorTime } from "../lib/time.ts";
 import { Button } from "../ui/button.tsx";
+import { EmptyState } from "../ui/scene.tsx";
 import { Spinner } from "../ui/spinner.tsx";
-import { SettingsGroup, SettingsRow } from "./rows.tsx";
+import { SettingsCard, SettingsGroup, SettingsRow } from "./rows.tsx";
 
 type Entry = Awaited<ReturnType<typeof api.audit.list>>[number];
 
@@ -33,6 +35,19 @@ export function ActivityLog() {
   });
   const entries = log.data?.pages.flat() ?? [];
   if (log.isPending) return <Spinner className="mx-auto my-10 size-5 text-ink-secondary" />;
+  if (entries.length === 0) {
+    return (
+      <SettingsCard>
+        <EmptyState
+          look={{ kind: "dragon", color: "#8f6bff" }}
+          icon={ShieldCheck}
+          title={log.isError ? "Could not load the activity" : "Nothing has happened yet"}
+        >
+          When a bot uses a tool, you see here what it asked for, who allowed it and how it ended.
+        </EmptyState>
+      </SettingsCard>
+    );
+  }
   return (
     <>
       <SettingsGroup as="ul">
@@ -55,17 +70,6 @@ export function ActivityLog() {
             </li>
           );
         })}
-        {entries.length === 0 ? (
-          <li>
-            <SettingsRow
-              label={
-                <span className="text-ink-secondary">
-                  {log.isError ? "Could not load the activity." : "Nothing yet"}
-                </span>
-              }
-            />
-          </li>
-        ) : null}
       </SettingsGroup>
       {log.hasNextPage ? (
         <Button

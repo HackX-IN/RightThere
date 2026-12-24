@@ -6,9 +6,11 @@
     const saved = localStorage.getItem("theme");
     const system = light.matches ? "light" : "dark";
     root.dataset.theme = saved === "light" || saved === "dark" ? saved : system;
+    root.toggleAttribute("data-still", localStorage.getItem("motion") === "off");
   };
   apply();
   light.addEventListener("change", apply);
+  addEventListener("preferences", apply);
   if (window.desktop) root.dataset.desktop = window.desktop.platform;
   if (navigator.platform.startsWith("Mac")) root.dataset.os = "mac";
 }

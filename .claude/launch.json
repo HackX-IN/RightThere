@@ -7,6 +7,13 @@
       "runtimeArgs": ["packages/server/test/preview.ts", "8799"],
       "port": 8799,
       "url": "http://127.0.0.1:8799"
+    },
+    {
+      "name": "preview-new",
+      "runtimeExecutable": "node",
+      "runtimeArgs": ["packages/server/test/preview.ts", "8798", "--new"],
+      "port": 8798,
+      "url": "http://127.0.0.1:8798"
     }
   ]
 }

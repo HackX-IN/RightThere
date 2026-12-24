@@ -8,16 +8,20 @@ import { Input } from "../ui/input.tsx";
 import { BotAvatar, randomLook, writeLook } from "./avatar.tsx";
 import { LookPicker } from "./look-picker.tsx";
 import { type ModelChoice, ModelPicker } from "./model-picker.tsx";
+import type { ReadyBot } from "./ready-bots.ts";
 
 export function CreateBotDialog({
+  ready,
   onCancel,
   onCreated,
 }: {
+  /** One of our suggestions to start from. */
+  ready?: ReadyBot | undefined;
   onCancel: () => void;
   onCreated: (threadId: string) => void;
 }) {
-  const [name, setName] = useState("");
-  const [look, setLook] = useState(randomLook);
+  const [name, setName] = useState(ready?.name ?? "");
+  const [look, setLook] = useState(() => ready?.look ?? randomLook());
   const input = useRef<HTMLInputElement>(null);
   const engines = useEngines();
   const [picked, setPicked] = useState<ModelChoice | null>(null);
@@ -32,6 +36,7 @@ export function CreateBotDialog({
       const bot = await api.bots.create({
         name: name.trim(),
         avatar: writeLook(look),
+        ...(ready && { role: ready.role }),
         engine,
         model,
       });
@@ -54,7 +59,7 @@ export function CreateBotDialog({
           }}
         >
           <DialogHeader>
-            <DialogTitle className="text-center">New bot</DialogTitle>
+            <DialogTitle className="text-center">{ready ? ready.job : "New bot"}</DialogTitle>
           </DialogHeader>
           <div className="flex justify-center py-2">
             {/* The key makes a newly picked character pop up. */}
@@ -81,6 +86,11 @@ export function CreateBotDialog({
           <LookPicker value={look} onChange={setLook} />
           {choices > 1 || !PROVIDERS[engine]?.cli ? (
             <ModelPicker value={{ engine, model }} onChange={setPicked} />
+          ) : null}
+          {ready ? (
+            <p className="rounded-xl bg-ink/[0.04] px-3.5 py-2.5 text-body-sm text-ink-secondary">
+              {ready.role} <span className="text-ink-tertiary">You can change this later.</span>
+            </p>
           ) : null}
           <DialogFooter>
             <Button type="button" variant="outline" disabled={create.isPending} onClick={onCancel}>

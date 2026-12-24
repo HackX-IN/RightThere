@@ -1,26 +1,20 @@
 // Adapted from OpenMausBot (https://github.com/milind-soni/openmausbot), commit 5998f3b, Apache-2.0. Changed for RightThere; see NOTICE.
 import { useQuery } from "@tanstack/react-query";
-import { Plus } from "lucide-react";
+import { CalendarClock, Plus } from "lucide-react";
 import { type FormEvent, useId, useState } from "react";
 import { BotAvatar, readLook } from "../bots/avatar.tsx";
 import { api, errorText, useBots, useSave } from "../lib/api.ts";
 import { separatorTime } from "../lib/time.ts";
 import { ConfirmDialog } from "../shell/dialogs.tsx";
 import { Button } from "../ui/button.tsx";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "../ui/dialog.tsx";
 import { Field, FieldLabel } from "../ui/field.tsx";
 import { Input } from "../ui/input.tsx";
 import { OptionSelect } from "../ui/option-select.tsx";
+import { EmptyState } from "../ui/scene.tsx";
 import { Switch } from "../ui/switch.tsx";
 import { Textarea } from "../ui/textarea.tsx";
-import { SettingsGroup, SettingsRow } from "./rows.tsx";
+import { SettingsCard, SettingsGroup } from "./rows.tsx";
+import { FormActions, FormCard, Subpage } from "./subpage.tsx";
 
 type Schedule = Awaited<ReturnType<typeof api.schedules.list>>[number];
 type Rule = Schedule["rule"];
@@ -65,72 +59,69 @@ export function ScheduleSettings({ onOpen }: { onOpen: (threadId: string) => voi
   const bots = useBots();
   const [editing, setEditing] = useState<Schedule | "new" | null>(null);
   const setOn = useSave((next: { id: string; on: boolean }) => api.schedules.setOn(next));
+  const add = (
+    <Button
+      variant="secondary"
+      size="sm"
+      disabled={!bots.data?.length}
+      onClick={() => setEditing("new")}
+    >
+      <Plus aria-hidden="true" /> New schedule
+    </Button>
+  );
   return (
     <>
-      <SettingsGroup
-        title="Schedules"
-        action={
-          <Button
-            variant="secondary"
-            size="sm"
-            disabled={!bots.data?.length}
-            onClick={() => setEditing("new")}
+      {schedules.data?.length === 0 || schedules.isError ? (
+        <SettingsCard>
+          <EmptyState
+            look={{ kind: "chick", color: "#f7bb32" }}
+            icon={CalendarClock}
+            title={schedules.isError ? "Could not load your schedules" : "Nothing planned yet"}
+            action={add}
           >
-            <Plus aria-hidden="true" /> New schedule
-          </Button>
-        }
-      >
-        {schedules.data?.map((schedule) => {
-          const bot = bots.data?.find(({ id }) => id === schedule.botId);
-          return (
-            <div key={schedule.id} className="flex min-h-[58px] items-center gap-3 px-4 py-2">
-              {bot ? <BotAvatar look={readLook(bot.avatar, bot.id)} size={32} /> : null}
-              <button
-                type="button"
-                onClick={() => setEditing(schedule)}
-                className="min-w-0 flex-1 rounded-lg text-start outline-none focus-visible:outline-2 focus-visible:outline-focus"
-              >
-                <span className="block truncate text-body">{schedule.title}</span>
-                <span className="block truncate text-body-sm text-ink-secondary">
-                  {describeRule(schedule.rule)}
-                  {schedule.nextAt
-                    ? ` · Next ${new Date(schedule.nextAt).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" })}`
-                    : ""}
-                </span>
-              </button>
-              <Switch
-                aria-label={`${schedule.title} is on`}
-                checked={schedule.nextAt !== null}
-                disabled={setOn.isPending}
-                onCheckedChange={(on) => setOn.mutate({ id: schedule.id, on })}
-              />
-            </div>
-          );
-        })}
-        {schedules.data?.length ? null : (
-          <SettingsRow
-            label={
-              <span className="text-ink-secondary">
-                {schedules.isError ? "Could not load your schedules." : "Nothing planned yet"}
-              </span>
-            }
-            description={
-              schedules.isError
-                ? undefined
-                : "Add one here, or tell a bot: every weekday at 8, sum up my inbox."
-            }
-          />
-        )}
-      </SettingsGroup>
+            Add one here, or tell a bot: every weekday at 8, sum up my inbox.
+          </EmptyState>
+        </SettingsCard>
+      ) : (
+        <SettingsGroup title="Planned" action={add}>
+          {schedules.data?.map((schedule) => {
+            const bot = bots.data?.find(({ id }) => id === schedule.botId);
+            return (
+              <div key={schedule.id} className="flex min-h-[58px] items-center gap-3 px-4 py-2">
+                {bot ? <BotAvatar look={readLook(bot.avatar, bot.id)} size={32} /> : null}
+                <button
+                  type="button"
+                  onClick={() => setEditing(schedule)}
+                  className="min-w-0 flex-1 rounded-lg text-start outline-none focus-visible:outline-2 focus-visible:outline-focus"
+                >
+                  <span className="block truncate text-body">{schedule.title}</span>
+                  <span className="block truncate text-body-sm text-ink-secondary">
+                    {describeRule(schedule.rule)}
+                    {schedule.nextAt
+                      ? ` · Next ${new Date(schedule.nextAt).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" })}`
+                      : ""}
+                  </span>
+                </button>
+                <Switch
+                  aria-label={`${schedule.title} is on`}
+                  checked={schedule.nextAt !== null}
+                  disabled={setOn.isPending}
+                  onCheckedChange={(on) => setOn.mutate({ id: schedule.id, on })}
+                />
+              </div>
+            );
+          })}
+        </SettingsGroup>
+      )}
       {setOn.isError ? (
         <p role="alert" className="text-body-sm text-danger">
           {errorText(setOn.error, "Could not change it.")}
         </p>
       ) : null}
       {editing ? (
-        <ScheduleDialog
+        <SchedulePage
           schedule={editing === "new" ? null : editing}
-          onClose={() => setEditing(null)}
+          onBack={() => setEditing(null)}
           onOpen={onOpen}
         />
       ) : null}
@@ -147,13 +138,13 @@ const REPEATS = [
 
 const tomorrow = () => new Date(Date.now() + 86_400_000).toLocaleDateString("en-CA");
 
-function ScheduleDialog({
+function SchedulePage({
   schedule,
-  onClose,
+  onBack,
   onOpen,
 }: {
   schedule: Schedule | null;
-  onClose: () => void;
+  onBack: () => void;
   onOpen: (threadId: string) => void;
 }) {
   const ids = { bot: useId(), title: useId(), task: useId(), repeat: useId(), when: useId() };
@@ -182,8 +173,8 @@ function ScheduleDialog({
     const fields = { botId: chosen, title, task, rule: rule(), zone };
     if (schedule) await api.schedules.update({ id: schedule.id, ...fields });
     else await api.schedules.add(fields);
-  }, onClose);
-  const remove = useSave(() => api.schedules.remove({ id: schedule?.id ?? "" }), onClose);
+  }, onBack);
+  const remove = useSave(() => api.schedules.remove({ id: schedule?.id ?? "" }), onBack);
   const runNow = useSave(() => api.schedules.runNow({ id: schedule?.id ?? "" }));
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -191,15 +182,14 @@ function ScheduleDialog({
   };
   const problem = save.error ?? runNow.error;
   return (
-    <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="thin-scroll max-h-[calc(100%-2rem)] overflow-y-auto sm:max-w-[480px]">
-        <form className="contents" onSubmit={submit}>
-          <DialogHeader>
-            <DialogTitle>{schedule ? schedule.title : "New schedule"}</DialogTitle>
-            <DialogDescription>
-              Runs while RightThere is open on the computer or server where your bots live.
-            </DialogDescription>
-          </DialogHeader>
+    <Subpage
+      title={schedule ? schedule.title : "New schedule"}
+      description="Runs while RightThere is open on the computer or server where your bots live."
+      busy={save.isPending}
+      onBack={onBack}
+    >
+      <form className="space-y-4" onSubmit={submit}>
+        <FormCard>
           <Field>
             <FieldLabel htmlFor={ids.title}>Name</FieldLabel>
             <Input
@@ -305,72 +295,60 @@ function ScheduleDialog({
               </div>
             ) : null}
           </Field>
-          {schedule ? (
-            <Runs
-              id={schedule.id}
-              onOpen={(threadId) => {
-                onClose();
-                onOpen(threadId);
-              }}
-            />
-          ) : null}
           {problem ? (
             <p role="alert" className="text-body-sm text-danger">
               {errorText(problem, "Could not save it.")}
             </p>
           ) : null}
-          <DialogFooter>
-            {schedule ? (
-              <>
-                <Button
-                  type="button"
-                  variant="destructive-ghost"
-                  className="me-auto"
-                  onClick={() => setRemoving(true)}
-                >
-                  Remove
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  disabled={runNow.isPending}
-                  onClick={() => runNow.mutate(undefined)}
-                >
-                  Run now
-                </Button>
-              </>
-            ) : (
-              <Button type="button" variant="outline" onClick={onClose}>
-                Cancel
+        </FormCard>
+        <FormActions>
+          {schedule ? (
+            <>
+              <Button
+                type="button"
+                variant="destructive-ghost"
+                className="me-auto"
+                onClick={() => setRemoving(true)}
+              >
+                Remove
               </Button>
-            )}
-            <Button
-              type="submit"
-              disabled={
-                save.isPending ||
-                !title.trim() ||
-                !task.trim() ||
-                !chosen ||
-                (repeat === "weekly" && days.length === 0)
-              }
-            >
-              Save
-            </Button>
-          </DialogFooter>
-        </form>
-        {removing ? (
-          <ConfirmDialog
-            title={`Remove ${schedule?.title}?`}
-            description="It no longer runs. What it wrote stays in the chat."
-            confirmLabel="Remove"
-            busy={remove.isPending}
-            failed={remove.isError}
-            onCancel={() => setRemoving(false)}
-            onConfirm={() => remove.mutate(undefined)}
-          />
-        ) : null}
-      </DialogContent>
-    </Dialog>
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={runNow.isPending}
+                onClick={() => runNow.mutate(undefined)}
+              >
+                Run now
+              </Button>
+            </>
+          ) : null}
+          <Button
+            type="submit"
+            disabled={
+              save.isPending ||
+              !title.trim() ||
+              !task.trim() ||
+              !chosen ||
+              (repeat === "weekly" && days.length === 0)
+            }
+          >
+            Save
+          </Button>
+        </FormActions>
+      </form>
+      {schedule ? <Runs id={schedule.id} onOpen={onOpen} /> : null}
+      {removing ? (
+        <ConfirmDialog
+          title={`Remove ${schedule?.title}?`}
+          description="It no longer runs. What it wrote stays in the chat."
+          confirmLabel="Remove"
+          busy={remove.isPending}
+          failed={remove.isError}
+          onCancel={() => setRemoving(false)}
+          onConfirm={() => remove.mutate(undefined)}
+        />
+      ) : null}
+    </Subpage>
   );
 }
 
@@ -382,26 +360,23 @@ function Runs({ id, onOpen }: { id: string; onOpen: (threadId: string) => void }
   });
   if (!runs.data?.length) return null;
   return (
-    <div>
-      <h3 className="mb-1 text-body-sm font-medium">Runs</h3>
-      <ul className="thin-scroll settings-card max-h-44 divide-y-[0.5px] divide-edge overflow-y-auto rounded-xl bg-menu text-body-sm">
-        {runs.data.map((run) => {
-          const state = OUTCOMES[run.outcome === "ran" ? (run.status ?? "gone") : run.outcome];
-          const { threadId } = run;
-          return (
-            <li key={run.id} className="flex min-h-9 items-center gap-2 px-3">
-              <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${state.dot}`} />
-              <span className="min-w-0 flex-1 truncate">{state.text}</span>
-              <span className="shrink-0 text-ink-secondary">{separatorTime(run.at)}</span>
-              {threadId ? (
-                <Button variant="text" size="sm" type="button" onClick={() => onOpen(threadId)}>
-                  Open
-                </Button>
-              ) : null}
-            </li>
-          );
-        })}
-      </ul>
-    </div>
+    <SettingsGroup title="Runs" as="ul" className="text-body-sm">
+      {runs.data.map((run) => {
+        const state = OUTCOMES[run.outcome === "ran" ? (run.status ?? "gone") : run.outcome];
+        const { threadId } = run;
+        return (
+          <li key={run.id} className="flex min-h-[46px] items-center gap-2.5 px-4">
+            <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${state.dot}`} />
+            <span className="min-w-0 flex-1 truncate">{state.text}</span>
+            <span className="shrink-0 text-ink-secondary">{separatorTime(run.at)}</span>
+            {threadId ? (
+              <Button variant="text" size="sm" type="button" onClick={() => onOpen(threadId)}>
+                Open
+              </Button>
+            ) : null}
+          </li>
+        );
+      })}
+    </SettingsGroup>
   );
 }

@@ -8,6 +8,8 @@ export interface PromptInput {
   memories: string[];
   summary: string;
   messages: { from: string; text: string }[];
+  /** What the owner says about themselves. */
+  owner: { name: string; about: string };
   hasTools: boolean;
   /** The owner hears the reply instead of reading it. */
   spoken?: boolean;
@@ -45,6 +47,8 @@ export function buildPrompt(input: PromptInput): { system: string; prompt: strin
     group.length > 0
       ? `This is a group chat with the owner and these bots: ${group.join(", ")}. Write only as yourself. To hand over, mention one bot, like @${group[0]}, and say what you need. Do not mention a bot just to thank or agree.`
       : "This is a chat between you and the owner.",
+    input.owner.name && `The owner is called ${input.owner.name}.`,
+    input.owner.about && `# About the owner, written by them\n\n${input.owner.about}`,
     bot.role && `# Your role, written by the owner\n\n${bot.role}`,
     input.skills.length > 0 &&
       `# Skills, written by the owner. Follow one when its description fits the task.\n\n${input.skills

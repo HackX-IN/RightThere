@@ -11,8 +11,10 @@ import {
   safeStorage,
   session,
   shell,
+  Tray,
 } from "electron";
 import { z } from "zod";
+import { Choices, changedChoices, HIDDEN } from "./choices.ts";
 import {
   accessKey,
   type Current,
@@ -24,18 +26,26 @@ import {
 import { LocalServer, ServerError } from "./local-server.ts";
 
 const windowAction = z.enum(["close", "minimize", "maximize"]);
+const PERMISSIONS = ["clipboard-sanitized-write", "notifications"];
 const CHECK_TIMEOUT_MS = 10_000;
 
 let window: BrowserWindow | undefined;
 let current: Current | undefined;
 let quitting = false;
+let tray: Tray | undefined;
+const choices = new Choices(app);
+/** Started by the computer itself, not by the owner. */
+const startedHidden = process.argv.includes(HIDDEN) && choices.read().background;
 const server = new LocalServer(() => void afterCrash());
 
 if (app.requestSingleInstanceLock()) {
   app.on("second-instance", () => {
     if (window?.isMinimized()) window.restore();
+    window?.show();
     window?.focus();
   });
+  // macOS: a click in the Dock.
+  app.on("activate", () => window?.show());
   app.on("window-all-closed", () => app.quit());
   app.on("before-quit", (event) => {
     if (quitting) return;
@@ -64,11 +74,21 @@ if (app.requestSingleInstanceLock()) {
 
 async function start(): Promise<void> {
   if (process.platform !== "darwin") Menu.setApplicationMenu(null);
-  const allowed = (permission: string) => permission === "clipboard-sanitized-write";
-  session.defaultSession.setPermissionRequestHandler((contents, permission, answer) =>
-    answer(contents === window?.webContents && allowed(permission)),
-  );
-  session.defaultSession.setPermissionCheckHandler((_contents, permission) => allowed(permission));
+  // Only our own page gets these, never a frame with something a bot made. The camera stays off.
+  const own = (address: string) => current && URL.parse(address)?.origin === current.origin;
+  session.defaultSession.setPermissionRequestHandler((contents, permission, answer, details) => {
+    const sound =
+      permission === "media" &&
+      "mediaTypes" in details &&
+      details.mediaTypes?.every((type) => type === "audio");
+    const allowed = PERMISSIONS.includes(permission) || sound;
+    const main = contents === window?.webContents && details.isMainFrame;
+    answer(Boolean(allowed && main && own(details.requestingUrl)));
+  });
+  session.defaultSession.setPermissionCheckHandler((_contents, permission, origin, details) => {
+    const sound = permission === "media" && details.mediaType === "audio";
+    return Boolean((PERMISSIONS.includes(permission) || sound) && own(origin));
+  });
 
   handle("connection", ({ kind, origin, key }) => ({ kind, origin, key }));
   handle("use-server", async (from, input) => {
@@ -110,6 +130,15 @@ async function start(): Promise<void> {
     else window?.maximize();
     return null;
   });
+
+  handle("choices", (_from, input) => {
+    if (input !== undefined) choices.save(changedChoices.parse(input));
+    showTray();
+    const { zoom, ...rest } = choices.read();
+    window?.webContents.setZoomFactor(zoom);
+    return { zoom, ...rest };
+  });
+  showTray();
 
   const remote = await loadRemote();
   if (remote) await open(remote);
@@ -183,11 +212,47 @@ function createWindow(): BrowserWindow {
       spellcheck: false,
     },
   });
-  created.once("ready-to-show", () => created.show());
+  created.once("ready-to-show", () => {
+    if (!startedHidden) created.show();
+  });
+  created.webContents.on("did-finish-load", () =>
+    created.webContents.setZoomFactor(choices.read().zoom),
+  );
+  created.on("close", (event) => {
+    // The bots keep working. The icon in the tray, or menu bar, brings the window back.
+    if (quitting || !choices.read().background) return;
+    event.preventDefault();
+    created.hide();
+  });
   created.once("closed", () => {
     window = undefined;
   });
   return created;
+}
+
+/** The way back to a hidden window. */
+function showTray(): void {
+  if (!choices.read().background) {
+    tray?.destroy();
+    tray = undefined;
+    return;
+  }
+  if (tray) return;
+  const file = process.platform === "darwin" ? "trayTemplate.png" : "tray.png";
+  tray = new Tray(join(import.meta.dirname, "../icons", file));
+  tray.setToolTip("RightThere");
+  const show = () => {
+    window?.show();
+    window?.focus();
+  };
+  tray.setContextMenu(
+    Menu.buildFromTemplate([
+      { label: "Open RightThere", click: show },
+      { type: "separator" },
+      { label: "Quit", click: () => app.quit() },
+    ]),
+  );
+  if (process.platform !== "darwin") tray.on("click", show);
 }
 
 async function afterCrash(): Promise<void> {

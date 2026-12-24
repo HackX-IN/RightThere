@@ -5,19 +5,14 @@ import { type FormEvent, useId, useState } from "react";
 import { BotAvatar, readLook } from "../bots/avatar.tsx";
 import { api, errorText, useBots, useSave } from "../lib/api.ts";
 import { ConfirmDialog } from "../shell/dialogs.tsx";
+import { AppLogo } from "../ui/app-logo.tsx";
 import { Button } from "../ui/button.tsx";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "../ui/dialog.tsx";
 import { Field, FieldLabel } from "../ui/field.tsx";
 import { Input } from "../ui/input.tsx";
 import { OptionSelect } from "../ui/option-select.tsx";
-import { SettingsGroup, SettingsRow } from "./rows.tsx";
+import { EmptyState } from "../ui/scene.tsx";
+import { SettingsCard, SettingsGroup, SettingsRow } from "./rows.tsx";
+import { FormActions, FormCard, Subpage } from "./subpage.tsx";
 
 type Connection = Awaited<ReturnType<typeof api.telegram.state>>["connections"][number];
 
@@ -46,61 +41,64 @@ export function TelegramSettings() {
   };
   return (
     <>
-      <SettingsGroup
-        title="Telegram bots"
-        action={
-          <Button variant="secondary" size="sm" onClick={() => setAdding(true)}>
-            <Plus aria-hidden="true" /> Connect
-          </Button>
-        }
-      >
-        {connections.map((connection) => {
-          const bot = bots.data?.find(({ id }) => id === connection.botId);
-          return (
-            <SettingsRow
-              key={connection.id}
-              icon={
-                bot ? (
-                  <BotAvatar look={readLook(bot.avatar, bot.id)} size={18} />
-                ) : (
-                  <Send aria-hidden="true" className="size-[18px]" />
-                )
-              }
-              label={`@${connection.username}`}
-              description={
-                connection.problem ? (
-                  <span className="text-danger">{connection.problem}</span>
-                ) : (
-                  (bot?.name ?? "All bots, you choose who answers")
-                )
-              }
-              control={
-                <Button
-                  variant="destructive-ghost"
-                  size="sm"
-                  onClick={() => setRemoving(connection)}
-                >
-                  Disconnect
-                </Button>
-              }
-            />
-          );
-        })}
-        {connections.length === 0 ? (
-          <SettingsRow
-            label={
-              <span className="text-ink-secondary">
-                {state.isError ? "Could not load this page." : "Not connected"}
-              </span>
+      {connections.length === 0 ? (
+        <SettingsCard>
+          <EmptyState
+            look={{ kind: "frog", color: "#3d8bff" }}
+            icon={Send}
+            title={state.isError ? "Could not load this page" : "Take your bots with you"}
+            action={
+              <Button variant="secondary" size="sm" onClick={() => setAdding(true)}>
+                <Plus aria-hidden="true" /> Connect a bot
+              </Button>
             }
-            description={
-              state.isError
-                ? undefined
-                : "Create a bot with @BotFather at Telegram, then connect it here."
-            }
-          />
-        ) : null}
-      </SettingsGroup>
+          >
+            Create a bot with @BotFather at Telegram, then connect it here. It costs nothing.
+          </EmptyState>
+        </SettingsCard>
+      ) : (
+        <SettingsGroup
+          title="Telegram bots"
+          action={
+            <Button variant="secondary" size="sm" onClick={() => setAdding(true)}>
+              <Plus aria-hidden="true" /> Connect
+            </Button>
+          }
+        >
+          {connections.map((connection) => {
+            const bot = bots.data?.find(({ id }) => id === connection.botId);
+            return (
+              <SettingsRow
+                key={connection.id}
+                leading={
+                  bot ? (
+                    <BotAvatar look={readLook(bot.avatar, bot.id)} size={32} />
+                  ) : (
+                    <AppLogo id="telegram" />
+                  )
+                }
+                label={`@${connection.username}`}
+                description={
+                  connection.problem ? (
+                    <span className="text-danger">{connection.problem}</span>
+                  ) : (
+                    (bot?.name ?? "All bots, you choose who answers")
+                  )
+                }
+                control={
+                  <Button
+                    variant="destructive-ghost"
+                    size="sm"
+                    onClick={() => setRemoving(connection)}
+                  >
+                    Disconnect
+                  </Button>
+                }
+              />
+            );
+          })}
+        </SettingsGroup>
+      )}
 
       <SettingsGroup title="Your accounts">
         {users.map((user) => (
@@ -170,7 +168,7 @@ export function TelegramSettings() {
           {errorText(problem, "Could not change it.")}
         </p>
       ) : null}
-      {adding ? <ConnectDialog onClose={() => setAdding(false)} /> : null}
+      {adding ? <ConnectPage onBack={() => setAdding(false)} /> : null}
       {removing ? (
         <ConfirmDialog
           title={`Disconnect @${removing.username}?`}
@@ -186,26 +184,26 @@ export function TelegramSettings() {
   );
 }
 
-function ConnectDialog({ onClose }: { onClose: () => void }) {
+function ConnectPage({ onBack }: { onBack: () => void }) {
   const ids = { token: useId(), who: useId() };
   const bots = useBots();
   const [token, setToken] = useState("");
   const [who, setWho] = useState(ALL);
-  const save = useSave(() => api.telegram.add({ token, botId: who === ALL ? null : who }), onClose);
+  const save = useSave(() => api.telegram.add({ token, botId: who === ALL ? null : who }), onBack);
   const submit = (event: FormEvent) => {
     event.preventDefault();
     save.mutate(undefined);
   };
   return (
-    <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="sm:max-w-[440px]">
-        <form className="contents" onSubmit={submit}>
-          <DialogHeader>
-            <DialogTitle>Connect a Telegram bot</DialogTitle>
-            <DialogDescription>
-              At Telegram, open @BotFather, send /newbot and copy the token it gives you.
-            </DialogDescription>
-          </DialogHeader>
+    <Subpage
+      title="Connect a Telegram bot"
+      description="At Telegram, open @BotFather, send /newbot and copy the token it gives you."
+      leading={<AppLogo id="telegram" />}
+      busy={save.isPending}
+      onBack={onBack}
+    >
+      <form className="space-y-4" onSubmit={submit}>
+        <FormCard>
           <Field>
             <FieldLabel htmlFor={ids.token}>Token</FieldLabel>
             <Input
@@ -235,16 +233,13 @@ function ConnectDialog({ onClose }: { onClose: () => void }) {
               {errorText(save.error, "This is not a token from BotFather.")}
             </p>
           ) : null}
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={onClose}>
-              Cancel
-            </Button>
-            <Button type="submit" disabled={!token.trim() || save.isPending}>
-              Connect
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+        </FormCard>
+        <FormActions>
+          <Button type="submit" disabled={!token.trim() || save.isPending}>
+            Connect
+          </Button>
+        </FormActions>
+      </form>
+    </Subpage>
   );
 }

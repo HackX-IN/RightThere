@@ -1,9 +1,30 @@
 // Adapted from Rakazo (https://github.com/elie222/rakazo), commit a167bc0, and OpenMausBot (https://github.com/milind-soni/openmausbot), commit 5998f3b, both Apache-2.0. Changed for RightThere; see NOTICE.
 import { useQuery } from "@tanstack/react-query";
-import { ArrowDown, ChevronDown, Menu, SquarePen } from "lucide-react";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  ArrowDown,
+  ChevronDown,
+  Lightbulb,
+  ListChecks,
+  Menu,
+  MessageSquare,
+  PenLine,
+  Phone,
+  Search,
+  SquarePen,
+} from "lucide-react";
+import {
+  type ReactNode,
+  type RefObject,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { BotAvatar, chatColors, GroupAvatar, readLook } from "../bots/avatar.tsx";
 import { ModelMenu } from "../bots/model-picker.tsx";
+import { startersFor } from "../bots/ready-bots.ts";
 import {
   type Artifact,
   api,
@@ -18,6 +39,7 @@ import { moodOf } from "../shell/sidebar.tsx";
 import { WindowButtons } from "../shell/window-buttons.tsx";
 import { Button } from "../ui/button.tsx";
 import { IconTooltip } from "../ui/icon-tooltip.tsx";
+import { EmptyState } from "../ui/scene.tsx";
 import { Spinner } from "../ui/spinner.tsx";
 import { Composer } from "./composer.tsx";
 import { MessageView } from "./message-view.tsx";
@@ -37,6 +59,9 @@ interface Props {
   onOpenModels: () => void;
   onOpenSkills: () => void;
   onNewChat: () => void;
+  onCall: () => void;
+  /** What goes on elsewhere, such as a call, right above the text box. */
+  live: ReactNode;
 }
 
 export function ChatColumn(props: Props) {
@@ -44,6 +69,9 @@ export function ChatColumn(props: Props) {
   const looks = members.map((bot) => readLook(bot.avatar, bot.id));
   const [first] = looks;
   const [bot] = members;
+  const fill = useRef<((text: string) => void) | null>(null);
+  // A chat without a word yet has its text box in the middle, with ideas below.
+  const welcome = thread?.kind === "direct" && !thread.last;
   const mood = thread ? moodOf(thread, connected) : "idle";
   const direct = thread?.kind === "direct";
   const tint = direct && first ? chatColors(first) : undefined;
@@ -95,6 +123,16 @@ export function ChatColumn(props: Props) {
           <div className="flex min-w-0 items-center justify-end gap-1.5">
             {direct && bot ? (
               <>
+                <IconTooltip label="Call" side="bottom">
+                  <Button
+                    variant="ghost"
+                    size="icon-lg"
+                    aria-label={`Call ${bot.name}`}
+                    onClick={props.onCall}
+                  >
+                    <Phone />
+                  </Button>
+                </IconTooltip>
                 <ModelMenu bot={bot} />
                 <IconTooltip label="New chat" side="bottom">
                   <Button
@@ -114,19 +152,65 @@ export function ChatColumn(props: Props) {
           <Transcript {...props} thread={thread} />
         ) : (
           <div className="grid flex-1 place-items-center p-6 text-center text-body text-ink-secondary">
-            {props.loading ? <Spinner className="size-5" /> : "Choose a chat, or start one with +."}
+            {props.loading ? (
+              <Spinner className="size-5" />
+            ) : (
+              <EmptyState
+                look={{ kind: "bunny", color: "#ff5f9e" }}
+                icon={MessageSquare}
+                title="No chat is open"
+              >
+                Choose one on the left, or start one with +.
+              </EmptyState>
+            )}
           </div>
         )}
       </div>
+      {props.live ? (
+        <div className={`flex flex-col gap-2 px-4 pb-2 ${COLUMN}`}>{props.live}</div>
+      ) : null}
       {thread ? (
         <Composer
+          fill={fill}
           thread={thread}
           members={members}
           connected={connected}
           onOpenSkills={props.onOpenSkills}
         />
       ) : null}
+      {welcome && bot ? <Starters bot={bot} fill={fill} /> : null}
     </main>
+  );
+}
+
+const STARTER_ICONS = [Search, PenLine, ListChecks, Lightbulb];
+
+function Starters({ bot, fill }: { bot: Bot; fill: RefObject<((text: string) => void) | null> }) {
+  return (
+    <div className={`@container min-h-0 flex-1 animate-rise overflow-y-auto px-4 pb-4 ${COLUMN}`}>
+      <ul aria-label="Ideas" className="grid grid-cols-1 gap-2 @md:grid-cols-2">
+        {startersFor(bot.role).map(({ title, hint, text }, index) => {
+          const Icon = STARTER_ICONS[index] ?? Lightbulb;
+          return (
+            <li key={title} className="contents">
+              <button
+                type="button"
+                onClick={() => fill.current?.(text)}
+                className="press group/starter flex min-w-0 items-center gap-3 rounded-xl bg-ink/[0.04] px-3.5 py-2.5 text-start outline-none hover:bg-ink/[0.07] focus-visible:outline-2 focus-visible:outline-focus"
+              >
+                <Icon aria-hidden="true" className="size-4 shrink-0 text-ink-tertiary" />
+                <span className="min-w-0">
+                  <span className="block truncate text-body font-medium text-ink-secondary group-hover/starter:text-ink">
+                    {title}
+                  </span>
+                  <span className="block truncate text-label text-ink-tertiary">{hint}</span>
+                </span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
   );
 }
 
@@ -312,21 +396,26 @@ function Empty({
   const looks = members.map((bot) => readLook(bot.avatar, bot.id));
   const [first] = looks;
   const mood = moodOf(thread, connected);
-  return (
-    <div className="flex flex-1 flex-col items-center justify-center gap-4 text-center">
-      {thread.kind === "group" ? (
-        <GroupAvatar members={looks} size={96} mood={mood} />
-      ) : first ? (
-        <BotAvatar look={first} size={96} mood={mood} />
-      ) : null}
-      <div>
-        <h2 className="text-heading2 font-medium">
-          {thread.kind === "group" ? thread.title : members[0]?.name}
+  if (thread.kind === "direct" && first) {
+    return (
+      <div className="flex flex-1 animate-rise flex-col items-center justify-end gap-3 text-center">
+        <BotAvatar look={first} size={64} mood={mood} />
+        <h2 className="mt-1 text-[28px] leading-[34px] font-semibold tracking-[-0.01em] text-balance">
+          Right there. What do you need?
         </h2>
+        <p className="text-body text-pretty text-ink-secondary">
+          Write to {members[0]?.name}, or start with one of these.
+        </p>
+      </div>
+    );
+  }
+  return (
+    <div className="flex flex-1 animate-rise flex-col items-center justify-center gap-4 text-center">
+      <GroupAvatar members={looks} size={96} mood={mood} />
+      <div>
+        <h2 className="text-heading2 font-medium">{thread.title}</h2>
         <p className="mt-1 text-body text-ink-secondary">
-          {thread.kind === "group"
-            ? "Mention a bot with @ to ask it directly."
-            : "Right there. What do you need?"}
+          Mention a bot with @ to ask it directly.
         </p>
       </div>
     </div>

@@ -33,7 +33,7 @@ export function SettingsGroup({
   return (
     <section data-testid={testId} className={className}>
       {title || action ? (
-        <div className="mb-1 flex min-h-7 items-center justify-end gap-3 px-4">
+        <div className="mb-2.5 flex min-h-7 items-center justify-end gap-3 px-4">
           {title ? (
             <SectionHeading data-setting-label variant="heading" className="me-auto">
               {title}
@@ -90,10 +90,13 @@ export function SettingsRow({
   description,
   control,
   icon,
+  leading,
   children,
 }: {
   label: ReactNode;
   icon?: ReactNode;
+  /** Stands where the icon does, without the tile. */
+  leading?: ReactNode;
   labelFor?: string;
   description?: ReactNode;
   control?: ReactNode;
@@ -102,7 +105,7 @@ export function SettingsRow({
   return (
     <div data-slot="settings-row" className="px-4 py-2.5">
       <div className="flex min-h-7 flex-wrap items-center gap-x-3 gap-y-2">
-        {icon ? <IconTile>{icon}</IconTile> : null}
+        {leading ?? (icon ? <IconTile>{icon}</IconTile> : null)}
         <div className="min-w-0 flex-1 basis-32">
           {labelFor ? (
             <Label

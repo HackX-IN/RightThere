@@ -1,0 +1,56 @@
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { z } from "zod";
+
+export const HIDDEN = "--hidden";
+
+const saved = z.object({ background: z.boolean(), zoom: z.number().min(0.5).max(2) });
+export const changedChoices = z.strictObject({
+  background: saved.shape.background.optional(),
+  zoom: saved.shape.zoom.optional(),
+  login: z.boolean().optional(),
+});
+
+interface App {
+  isPackaged: boolean;
+  getPath(name: "userData"): string;
+  getLoginItemSettings(options?: { args?: string[] }): { openAtLogin: boolean };
+  setLoginItemSettings(settings: { openAtLogin: boolean; args?: string[] }): void;
+}
+
+/** What the owner chose for the app on this computer. */
+export class Choices {
+  readonly #app: App;
+
+  constructor(app: App) {
+    this.#app = app;
+  }
+
+  read() {
+    const { openAtLogin: login } = this.#app.getLoginItemSettings({ args: [HIDDEN] });
+    // While it is not installed, the computer would start plain Electron.
+    return { ...this.#saved(), login, canLogin: this.#app.isPackaged };
+  }
+
+  save({ login, ...change }: z.infer<typeof changedChoices>): void {
+    if (Object.keys(change).length > 0) {
+      writeFileSync(this.#file(), JSON.stringify({ ...this.#saved(), ...change }));
+    }
+    if (login !== undefined && this.#app.isPackaged) {
+      this.#app.setLoginItemSettings({ openAtLogin: login, args: [HIDDEN] });
+    }
+  }
+
+  #saved(): z.infer<typeof saved> {
+    try {
+      return saved.parse(JSON.parse(readFileSync(this.#file(), "utf8")));
+    } catch {
+      // Nothing chosen yet.
+      return { background: false, zoom: 1 };
+    }
+  }
+
+  #file(): string {
+    return join(this.#app.getPath("userData"), "choices.json");
+  }
+}

@@ -4,6 +4,7 @@ import type { Db } from "./db.ts";
 import type { Events } from "./events.ts";
 import { findMentions } from "./mentions.ts";
 import { outside } from "./outside.ts";
+import { readOwner } from "./owner.ts";
 import { buildPrompt, transcript } from "./prompt.ts";
 import { ReplyParser, type ReplyPart } from "./reply.ts";
 import {
@@ -419,6 +420,7 @@ export class Chat {
       memories: this.#memories(bot.id),
       summary,
       messages: history,
+      owner: readOwner(this.#db),
       hasTools,
       spoken: message.via === "call",
       now: new Date(),

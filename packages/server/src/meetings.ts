@@ -292,11 +292,30 @@ function inParts(lines: string[]): string[] {
   return parts;
 }
 
-/** Whether somebody said the bot's name. */
+/** Whether somebody said the bot's name. Speech becomes text by sound, so "Myra" can mean Mira. */
 export function isCalled(text: string, name: string): boolean {
-  const words = (part: string) =>
-    ` ${(part.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).join(" ")} `;
-  return words(text).includes(words(name));
+  const words = (part: string) => part.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+  const wanted = words(name);
+  const said = words(text);
+  return said.some((_, start) =>
+    wanted.every((word, index) => isLike(said[start + index] ?? "", word)),
+  );
+}
+
+/** Same first letter and at most one letter different, or two in a long word. */
+function isLike(said: string, word: string): boolean {
+  if (said === word) return true;
+  if (word.length < 4 || said[0] !== word[0]) return false;
+  let row = Array.from({ length: word.length + 1 }, (_, index) => index);
+  for (const [i, letter] of [...said].entries()) {
+    const next = [i + 1];
+    for (let j = 1; j <= word.length; j++) {
+      const change = (row[j - 1] ?? 0) + (letter === word[j - 1] ? 0 : 1);
+      next.push(Math.min(change, (row[j] ?? 0) + 1, (next[j - 1] ?? 0) + 1));
+    }
+    row = next;
+  }
+  return (row.at(-1) ?? 9) <= (word.length > 7 ? 2 : 1);
 }
 
 const planInput = z.object({

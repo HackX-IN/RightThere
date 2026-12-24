@@ -1,8 +1,11 @@
 /**
  * Runs the built app with made-up bots and scripted replies, to look at the screens without using
  * anyone's plan: `node packages/server/test/preview.ts`. Everything is in memory.
+ * `--empty` shows the first run, and `--new` the app right after it.
  */
+import type { IncomingMessage } from "node:http";
 import { join } from "node:path";
+import type { Duplex } from "node:stream";
 import { serve } from "@hono/node-server";
 import { createApp } from "../src/app.ts";
 import { BrowserTools } from "../src/browser.ts";
@@ -13,6 +16,7 @@ import {
   approvals,
   artifacts,
   auditLog,
+  meetings,
   messages,
   scheduleRuns,
   telegramBots,
@@ -47,7 +51,16 @@ const world = start(
   undefined,
   undefined,
   (row) => sourceOpener(world.vault, world.signIns, "", builtins)(row),
+  undefined,
+  undefined,
+  { hearing: { ready: () => true, transcribe: async () => "Which train should I take?" } },
 );
+const isNew = process.argv.includes("--new");
+if (!isNew) {
+  Object.assign(world.services.ears, {
+    state: () => ({ ready: true, loading: false, problem: "", done: 1, total: 1 }),
+  });
+}
 const builtins = {
   schedules: scheduleTools(world.db, () => world.schedules),
   browser: new BrowserTools(join(import.meta.dirname, "../../../node_modules/.preview-browser")),
@@ -60,7 +73,11 @@ Object.assign(engines, createEngines(vault), { claude: engine });
 const bot = async (name: string, avatar: string, role = "") =>
   (await api.bots.create({ name, avatar, role, engine: "claude", model: "sonnet" })).id;
 
-if (!process.argv.includes("--empty")) {
+if (isNew) {
+  const kit = await bot("Kit", '{"kind":"cat","color":"#8f6bff"}');
+  await api.threads.create({ title: "Kit", botIds: [kit] });
+  await addBuiltins(db, services.toolbox, Object.keys(builtins));
+} else if (!process.argv.includes("--empty")) {
   const mira = await bot(
     "Mira",
     "fox:#ff8534",
@@ -238,6 +255,34 @@ if (!process.argv.includes("--empty")) {
     .values([{ botId: mira, username: "mira_there_bot" }, { username: "my_team_bot" }])
     .run();
   services.telegram.allow(504211873, "Sam");
+  const url = "https://meet.google.com/abc-defg-hij";
+  const now = Date.now();
+  const transcript = [
+    { from: "Someone", text: "Good morning. Shall we start with the budget?" },
+    { from: "Someone", text: "Yes. We are two hundred under, so the museum day fits." },
+    { from: "Someone", text: "Then I book the tickets today, before the price goes up." },
+  ].map((line, index) => ({ ...line, at: now - (4 - index) * 20_000 }));
+  db.insert(meetings)
+    .values([
+      {
+        botId: otto,
+        title: "Weekly planning",
+        url,
+        startsAt: now - 90_000,
+        status: "live",
+        transcript,
+      },
+      { botId: mira, title: "Trip check-in", url, startsAt: now + 86_400_000 },
+      {
+        botId: mira,
+        title: "Kick-off",
+        url,
+        startsAt: now - 6 * 86_400_000,
+        status: "ended",
+        transcript,
+      },
+    ])
+    .run();
   await addBuiltins(db, services.toolbox, Object.keys(builtins));
   await api.memories.add({ botId: mira, text: "Prefers to arrive before noon." });
   await api.memories.add({ botId: mira, text: "Travels with hand luggage only." });
@@ -257,6 +302,12 @@ const app = createApp({
   webDir: join(import.meta.dirname, "../../web/dist"),
   report: (line) => console.error(line),
 });
-serve({ fetch: app.fetch, port, hostname: "127.0.0.1" }, () =>
+const server = serve({ fetch: app.fetch, port, hostname: "127.0.0.1" }, () =>
   console.log(`http://127.0.0.1:${port} key: ${token}`),
+);
+server.on("upgrade", (request: IncomingMessage, socket: Duplex, head: Buffer) =>
+  services.calls.upgrade(request, socket, head, {
+    hosts,
+    origins: hosts.map((host) => `http://${host}`),
+  }),
 );

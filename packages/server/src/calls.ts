@@ -184,7 +184,8 @@ class Call {
       this.#turn.abort();
     });
     void this.#follow();
-    this.#tell({ type: "ready", name: bot.name, avatar: bot.avatar, botId: bot.id });
+    const voice = bot.voice.kind === "system" ? bot.voice.name : "";
+    this.#tell({ type: "ready", name: bot.name, avatar: bot.avatar, botId: bot.id, voice });
   }
 
   end(code: number): void {

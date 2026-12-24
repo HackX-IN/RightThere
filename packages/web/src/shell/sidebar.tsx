@@ -1,9 +1,7 @@
 // Adapted from Rakazo (https://github.com/elie222/rakazo), commit a167bc0, and OpenMausBot (https://github.com/milind-soni/openmausbot), commit 5998f3b, both Apache-2.0. Changed for RightThere; see NOTICE.
 import {
-  CalendarDays,
   ChevronLeft,
   LogOut,
-  Mail,
   MoreHorizontal,
   Pencil,
   Pin,
@@ -14,14 +12,18 @@ import {
   Trash2,
   UserRound,
   Users,
+  X,
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { BotAvatar, GroupAvatar, type Mood, readLook } from "../bots/avatar.tsx";
+import { READY_BOTS, type ReadyBot } from "../bots/ready-bots.ts";
 import { api, type Bot, type Thread, useSave } from "../lib/api.ts";
 import { desktop } from "../lib/desktop.ts";
+import { setPreference, usePreference } from "../lib/preferences.ts";
 import { rosterTime } from "../lib/time.ts";
 import { cn } from "../lib/utils.ts";
 import { type SettingsSection, settingsPages } from "../settings/settings-dialog.tsx";
+import { AppLogo } from "../ui/app-logo.tsx";
 import { Button } from "../ui/button.tsx";
 import {
   Command,
@@ -65,7 +67,7 @@ interface Props {
   drawer: boolean;
   onCloseDrawer: () => void;
   onOpen: (id: string) => void;
-  onCreateBot: () => void;
+  onCreateBot: (ready?: ReadyBot) => void;
   onCreateGroup: () => void;
   onSettings: (section: SettingsSection) => void;
   onSkills: () => void;
@@ -184,6 +186,7 @@ export function Sidebar(props: Props) {
               </Button>
             </div>
           ) : null}
+          {mini || !threads || threads.length === 0 ? null : <Suggestions {...props} />}
           {threads?.length === 0 && !mini ? (
             <p className="px-2 py-2 text-body-sm text-ink-secondary">
               No chats yet. Use + to start one.
@@ -258,6 +261,49 @@ export function Sidebar(props: Props) {
   );
 }
 
+/** A list with room left shows who else could join. */
+function Suggestions({ bots, onCreateBot }: Props) {
+  const shown = usePreference("suggestions") === "on" && bots.length < 5;
+  const free = READY_BOTS.filter(
+    ({ name, role }) => !bots.some((bot) => bot.role === role || bot.name === name),
+  );
+  if (!shown || free.length === 0) return null;
+  return (
+    <section aria-label="Suggested teammates" className="mt-auto animate-rise pt-4">
+      <div className="flex items-center gap-2 px-2 pb-1.5 text-label font-medium text-ink-secondary">
+        <h2 className="flex flex-1 items-center gap-2 after:h-px after:flex-1 after:bg-edge">
+          Add a teammate
+        </h2>
+        <Button
+          variant="ghost"
+          size="icon-xs"
+          aria-label="Hide suggestions"
+          onClick={() => setPreference("suggestions", "off")}
+        >
+          <X />
+        </Button>
+      </div>
+      {free.slice(0, 6 - bots.length).map((ready) => (
+        <button
+          key={ready.name}
+          type="button"
+          onClick={() => onCreateBot(ready)}
+          className="press group/ready flex min-h-[54px] w-full items-center gap-2.5 rounded-xl px-2 text-start outline-none hover:bg-raised/60 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus"
+        >
+          <BotAvatar look={ready.look} size={36} />
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-body font-medium">{ready.name}</span>
+            <span className="block truncate text-body-sm text-ink-secondary">{ready.job}</span>
+          </span>
+          <span className="grid size-6 shrink-0 place-items-center rounded-full bg-ink/[0.06] text-ink-secondary group-hover/ready:bg-ink group-hover/ready:text-app">
+            <Plus aria-hidden="true" className="size-3.5" />
+          </span>
+        </button>
+      ))}
+    </section>
+  );
+}
+
 function readPins(): string[] {
   try {
     const saved: unknown = JSON.parse(localStorage.getItem(PINS) ?? "[]");
@@ -282,8 +328,9 @@ export function moodOf(thread: Thread, connected: boolean): Mood {
   return status === "failed" ? "sad" : "idle";
 }
 
-function previewOf({ last, kind }: Thread): string {
+function previewOf({ last, kind, waiting }: Thread): string {
   if (!last) return "Say hello";
+  if (waiting) return "Needs your OK";
   if (last.status === "queued") return "Thinking…";
   if (last.status === "running") return "Writing…";
   if (last.status === "failed") return "Could not reply";
@@ -298,8 +345,9 @@ function previewOf({ last, kind }: Thread): string {
 /** How a chat is doing, on the corner of its character. */
 function Badge({ thread, unread, tile }: { thread: Thread; unread: boolean; tile: boolean }) {
   const status = thread.last?.status;
-  const colour =
-    status === "running"
+  const colour = thread.waiting
+    ? "bg-warning"
+    : status === "running"
       ? "bg-success"
       : status === "queued"
         ? "bg-ink-tertiary"
@@ -567,6 +615,10 @@ function CreateMenu({
   );
 }
 
+/** The rest is one step further, in Settings. */
+const IN_MENU: SettingsSection[] = ["general", "usage", "activity", "shortcuts"];
+const MENU = settingsPages.filter(({ id }) => IN_MENU.includes(id));
+
 function Footer({ mini, onSettings, onSkills, onSignOut }: Props & { mini: boolean }) {
   return (
     <div
@@ -577,7 +629,7 @@ function Footer({ mini, onSettings, onSkills, onSignOut }: Props & { mini: boole
           <UserRound />
         </DropdownMenuTrigger>
         <DropdownMenuContent side="top" align="start" className="w-56">
-          {settingsPages.map(({ id, label, icon: Icon }) => (
+          {MENU.map(({ id, label, icon: Icon }) => (
             <DropdownMenuItem key={id} onClick={() => onSettings(id)}>
               <Icon />
               {id === "general" ? "Settings" : label}
@@ -603,8 +655,13 @@ function Footer({ mini, onSettings, onSkills, onSignOut }: Props & { mini: boole
         >
           Connect apps
           <span aria-hidden="true" className="flex items-center gap-1 text-ink-tertiary">
-            <Mail className="size-3.5" />
-            <CalendarDays className="size-3.5" />
+            {["gmail", "calendar", "slack"].map((id) => (
+              <AppLogo
+                key={id}
+                id={id}
+                className="size-4 rounded-none bg-transparent [&_svg]:size-3.5"
+              />
+            ))}
           </span>
         </Button>
       )}

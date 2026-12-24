@@ -92,6 +92,12 @@ export const memories = sqliteTable(
   (table) => [index("memories_bot").on(table.botId)],
 );
 
+/** Small choices of the owner that the server needs. Never a secret: those are in the vault. */
+export const settings = sqliteTable("settings", {
+  name: text().primaryKey(),
+  value: text().notNull(),
+});
+
 export const skills = sqliteTable("skills", {
   id: id(),
   name: text().notNull().unique(),

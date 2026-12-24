@@ -8,7 +8,7 @@ import type { JoinMeeting } from "../src/meet.ts";
 import { isCalled } from "../src/meetings.ts";
 import { Segmenter } from "../src/segmenter.ts";
 import { sign, verifyPageData } from "../src/telegram-page.ts";
-import { readWav, speakable } from "../src/voices.ts";
+import { readWav, speakable, writeWav } from "../src/voices.ts";
 import { type Script, start, untilAborted } from "./helpers.ts";
 
 const tone = (seconds: number, level = 0.3) =>
@@ -47,20 +47,11 @@ it("reads out words and not signs", () => {
 });
 
 it("finds the samples in a WAV file, and refuses a strange one", () => {
-  const header = Buffer.alloc(44);
-  header.write("RIFF", 0, "latin1");
-  header.write("WAVEfmt ", 8, "latin1");
-  header.writeUInt32LE(16, 16);
-  header.writeUInt16LE(1, 20);
-  header.writeUInt16LE(1, 22);
-  header.writeUInt32LE(24_000, 24);
-  header.writeUInt16LE(16, 34);
-  header.write("data", 36, "latin1");
-  header.writeUInt32LE(4, 40);
-  const file = Buffer.concat([header, Buffer.from([1, 2, 3, 4])]);
-  expect(readWav(file)).toEqual({ pcm: Buffer.from([1, 2, 3, 4]), rate: 24_000 });
-  header.writeUInt16LE(3, 20);
-  expect(() => readWav(Buffer.concat([header, Buffer.alloc(4)]))).toThrow("format");
+  const sound = { pcm: Buffer.from([1, 2, 3, 4]), rate: 16_000 };
+  const file = writeWav(sound);
+  expect(readWav(file)).toEqual(sound);
+  file.writeUInt16LE(3, 20);
+  expect(() => readWav(file)).toThrow("format");
 });
 
 describe("Telegram's signature", () => {
@@ -283,5 +274,6 @@ describe("a meeting", () => {
 
 it("hears its own name only as a word", () => {
   expect(isCalled("So, Mira: what do you think?", "Mira")).toBe(true);
-  expect(isCalled("Miracles happen", "Mira")).toBe(false);
+  expect(isCalled("Myra, what did we decide?", "Mira")).toBe(true);
+  expect(isCalled("Miracles happen, more or less", "Mira")).toBe(false);
 });

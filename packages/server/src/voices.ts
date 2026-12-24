@@ -122,6 +122,24 @@ export class Voices {
   }
 }
 
+/** Puts the header in front that a browser needs to play it. */
+export function writeWav({ pcm, rate }: Sound): Buffer {
+  const header = Buffer.alloc(44);
+  header.write("RIFF", 0, "latin1");
+  header.writeUInt32LE(36 + pcm.length, 4);
+  header.write("WAVEfmt ", 8, "latin1");
+  header.writeUInt32LE(16, 16);
+  header.writeUInt16LE(1, 20);
+  header.writeUInt16LE(1, 22);
+  header.writeUInt32LE(rate, 24);
+  header.writeUInt32LE(rate * 2, 28);
+  header.writeUInt16LE(2, 32);
+  header.writeUInt16LE(16, 34);
+  header.write("data", 36, "latin1");
+  header.writeUInt32LE(pcm.length, 40);
+  return Buffer.concat([header, pcm]);
+}
+
 /** Finds the samples in a WAV file. Without a header it is plain 24 kHz sound. */
 export function readWav(file: Buffer): Sound {
   if (file.toString("latin1", 0, 4) !== "RIFF") return { pcm: file, rate: 24_000 };

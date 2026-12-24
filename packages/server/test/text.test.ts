@@ -51,6 +51,7 @@ it("a message cannot close its own block in the prompt", () => {
     skills: [],
     memories: [],
     summary: "",
+    owner: { name: "", about: "" },
     hasTools: false,
     now: new Date(),
   };

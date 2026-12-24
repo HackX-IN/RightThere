@@ -1,23 +1,17 @@
 // Adapted from Rakazo (https://github.com/elie222/rakazo), commit a167bc0, and OpenMausBot (https://github.com/milind-soni/openmausbot), commit 5998f3b, both Apache-2.0. Changed for RightThere; see NOTICE.
 import { useQueryClient } from "@tanstack/react-query";
-import { Check, KeyRound, Server, SquareTerminal } from "lucide-react";
+import { Check, Server } from "lucide-react";
 import { useId, useState } from "react";
 import { api, type EngineInfo, errorText, useEngines, useSave } from "../lib/api.ts";
 import { PROVIDERS, providerName } from "../lib/providers.ts";
 import { ConfirmDialog } from "../shell/dialogs.tsx";
+import { AppLogo } from "../ui/app-logo.tsx";
 import { Button } from "../ui/button.tsx";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "../ui/dialog.tsx";
 import { Field, FieldLabel } from "../ui/field.tsx";
 import { Input } from "../ui/input.tsx";
 import { Spinner } from "../ui/spinner.tsx";
 import { SettingsGroup, SettingsRow } from "./rows.tsx";
+import { FormActions, FormCard, Subpage } from "./subpage.tsx";
 
 function describe(info: EngineInfo): string {
   const provider = PROVIDERS[info.engine];
@@ -32,6 +26,11 @@ function describe(info: EngineInfo): string {
     case "error":
       return info.message;
   }
+}
+
+/** Codex is an app of OpenAI. */
+function EngineLogo({ engine }: { engine: string }) {
+  return <AppLogo id={engine === "codex" ? "openai" : engine} fallback={Server} />;
 }
 
 /** `short` keeps the optional providers folded away, for the first run. */
@@ -74,7 +73,7 @@ export function EngineRows({ short = false }: { short?: boolean }) {
         {own?.map((info) => (
           <SettingsRow
             key={info.engine}
-            icon={<SquareTerminal />}
+            leading={<EngineLogo engine={info.engine} />}
             label={providerName(info.engine)}
             description={describe(info)}
             control={<State ready={info.state === "ready"} />}
@@ -94,7 +93,7 @@ export function EngineRows({ short = false }: { short?: boolean }) {
           {keyed.map((info) => (
             <SettingsRow
               key={info.engine}
-              icon={info.engine === "local" ? <Server /> : <KeyRound />}
+              leading={<EngineLogo engine={info.engine} />}
               label={providerName(info.engine)}
               description={describe(info)}
               control={
@@ -121,9 +120,9 @@ export function EngineRows({ short = false }: { short?: boolean }) {
         </p>
       ) : null}
       {connecting ? (
-        <ConnectDialog
+        <ConnectPage
           engine={connecting}
-          onClose={() => setConnecting(null)}
+          onBack={() => setConnecting(null)}
           onConnected={() => {
             setConnecting(null);
             void refresh();
@@ -158,13 +157,13 @@ function State({ ready }: { ready: boolean }) {
   );
 }
 
-function ConnectDialog({
+function ConnectPage({
   engine,
-  onClose,
+  onBack,
   onConnected,
 }: {
   engine: string;
-  onClose: () => void;
+  onBack: () => void;
   onConnected: () => void;
 }) {
   const id = useId();
@@ -176,25 +175,25 @@ function ConnectDialog({
     onConnected,
   );
   return (
-    <Dialog open onOpenChange={(open) => !open && !connect.isPending && onClose()}>
-      <DialogContent className="sm:max-w-md">
-        <form
-          className="contents"
-          onSubmit={(event) => {
-            event.preventDefault();
-            connect.mutate(undefined);
-          }}
-        >
-          <DialogHeader>
-            <DialogTitle>
-              {local ? "Connect a local model" : `Connect ${providerName(engine)}`}
-            </DialogTitle>
-            <DialogDescription>
-              {local
-                ? "Chats go to this server and nowhere else."
-                : `${PROVIDERS[engine]?.hint}. It is stored encrypted and never shown again. ${providerName(engine)} bills what your bots use.`}
-            </DialogDescription>
-          </DialogHeader>
+    <Subpage
+      title={local ? "Connect a local model" : `Connect ${providerName(engine)}`}
+      description={
+        local
+          ? "Chats go to this server and nowhere else."
+          : `${PROVIDERS[engine]?.hint}. It is stored encrypted and never shown again. ${providerName(engine)} bills what your bots use.`
+      }
+      leading={<EngineLogo engine={engine} />}
+      busy={connect.isPending}
+      onBack={onBack}
+    >
+      <form
+        className="space-y-4"
+        onSubmit={(event) => {
+          event.preventDefault();
+          connect.mutate(undefined);
+        }}
+      >
+        <FormCard>
           {local ? (
             <Field>
               <FieldLabel htmlFor={`${id}-address`}>Address</FieldLabel>
@@ -224,19 +223,16 @@ function ConnectDialog({
               {errorText(connect.error, "Could not save it.")}
             </p>
           ) : null}
-          <DialogFooter>
-            <Button type="button" variant="outline" disabled={connect.isPending} onClick={onClose}>
-              Cancel
-            </Button>
-            <Button
-              type="submit"
-              disabled={!(local ? address.trim() : key.trim()) || connect.isPending}
-            >
-              Connect
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+        </FormCard>
+        <FormActions>
+          <Button
+            type="submit"
+            disabled={!(local ? address.trim() : key.trim()) || connect.isPending}
+          >
+            Connect
+          </Button>
+        </FormActions>
+      </form>
+    </Subpage>
   );
 }

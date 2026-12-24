@@ -1,11 +1,13 @@
 import { ORPCError } from "@orpc/server";
 import { EngineError } from "@rightthere/llm";
-import { and, asc, desc, eq, inArray, lt, max, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, lt, max, sql } from "drizzle-orm";
 import { z } from "zod";
 import { createBackup, restoreBackup } from "./backup.ts";
+import { ownerRoutes, usageRoutes } from "./owner.ts";
 import { KEYS, LOCAL_ADDRESS, localAddress } from "./providers.ts";
 import { base, id, requireRow, type Services } from "./rpc.ts";
 import {
+  approvals,
   artifacts,
   botSkills,
   bots,
@@ -248,6 +250,15 @@ export const router = {
           .all()
           .map(({ threadId, ...message }) => [threadId, message]),
       );
+      const waiting = new Set(
+        db
+          .selectDistinct({ threadId: messages.threadId })
+          .from(approvals)
+          .innerJoin(messages, eq(messages.id, approvals.messageId))
+          .where(and(eq(approvals.status, "waiting"), gt(approvals.expiresAt, Date.now())))
+          .all()
+          .map(({ threadId }) => threadId),
+      );
       return db
         .select()
         .from(threads)
@@ -255,6 +266,8 @@ export const router = {
         .all()
         .map(({ summarizedTo: _, ...thread }) => ({
           ...thread,
+          /** An action in this chat needs the owner's answer. */
+          waiting: waiting.has(thread.id),
           botIds: members.filter((row) => row.threadId === thread.id).map((row) => row.botId),
           last: last.get(thread.id) ?? null,
         }));
@@ -467,6 +480,8 @@ export const router = {
   schedules: scheduleRoutes,
   telegram: telegramRoutes,
   voice: voiceRoutes,
+  owner: ownerRoutes,
+  usage: usageRoutes,
   calls: callRoutes,
   meetings: meetingRoutes,
   browser: browserRoutes,

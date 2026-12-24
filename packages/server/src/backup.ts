@@ -16,6 +16,7 @@ import {
   messages,
   scheduleRuns,
   schedules,
+  settings,
   skills,
   telegramBots,
   telegramChats,
@@ -34,6 +35,7 @@ const MAX_UNPACKED_BYTES = 512 * 1024 * 1024;
 
 // Parents come before the tables that refer to them.
 const TABLES = {
+  settings,
   bots,
   threads,
   threadBots,

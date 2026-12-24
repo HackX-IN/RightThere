@@ -3,8 +3,12 @@ import { z } from "zod";
 import { meetingFields } from "./meetings.ts";
 import { base, id, requireRow } from "./rpc.ts";
 import { bots } from "./schema.ts";
-import { ELEVENLABS_KEY } from "./voices.ts";
+import { ELEVENLABS_KEY, writeWav } from "./voices.ts";
 
+const voice = z.object({
+  kind: z.enum(["system", "elevenlabs", "gemini"]),
+  name: z.string().max(200),
+});
 const key = z
   .string()
   .trim()
@@ -30,14 +34,16 @@ export const voiceRoutes = {
   list: base
     .input(z.object({ kind: z.enum(["elevenlabs", "gemini"]) }))
     .handler(({ context: { voices }, input }) => voices.list(input.kind)),
+  /** One spoken sentence, so that the owner can hear a voice before choosing it. */
+  sample: base.input(voice).handler(async ({ context: { voices }, input, signal }) => {
+    const sound = await voices.speak(input, "Hi! I'm right there. How do I sound?", signal);
+    return new File([new Uint8Array(writeWav(sound))], "voice.wav", { type: "audio/wav" });
+  }),
   choose: base
     .input(
       z.object({
         id,
-        voice: z.object({
-          kind: z.enum(["system", "elevenlabs", "gemini"]),
-          name: z.string().max(200),
-        }),
+        voice,
       }),
     )
     .handler(({ context: { db, events }, input }) => {

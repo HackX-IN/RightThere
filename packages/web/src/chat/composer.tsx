@@ -1,8 +1,17 @@
 // Adapted from Rakazo (https://github.com/elie222/rakazo), commit a167bc0, and OpenMausBot (https://github.com/milind-soni/openmausbot), commit 5998f3b, both Apache-2.0. Changed for RightThere; see NOTICE.
 import { ArrowUp, AtSign, FileText, Plus, ScrollText, Square } from "lucide-react";
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import {
+  type RefObject,
+  useEffect,
+  useId,
+  useImperativeHandle,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { BotAvatar, readLook } from "../bots/avatar.tsx";
 import { api, type Bot, errorText, type Thread, useSave } from "../lib/api.ts";
+import { usePreference } from "../lib/preferences.ts";
 import { Button } from "../ui/button.tsx";
 import {
   DropdownMenu,
@@ -22,11 +31,14 @@ export function Composer({
   thread,
   members,
   connected,
+  fill,
   onOpenSkills,
 }: {
   thread: Thread;
   members: Bot[];
   connected: boolean;
+  /** Puts a text in the box from outside. */
+  fill: RefObject<((text: string) => void) | null>;
   onOpenSkills: () => void;
 }) {
   const [draft, setDraft] = useState(() => sessionStorage.getItem(draftKey(thread.id)) ?? "");
@@ -46,6 +58,15 @@ export function Composer({
     setDraft(text);
     sessionStorage.setItem(draftKey(thread.id), text);
   };
+  useImperativeHandle(fill, () => (text: string) => {
+    update(text);
+    setCaret(text.length);
+    requestAnimationFrame(() => {
+      input.current?.focus();
+      input.current?.setSelectionRange(text.length, text.length);
+    });
+  });
+  const sendWith = usePreference("send");
   const send = useSave(async (text: string) => {
     try {
       return await api.messages.send({ threadId: thread.id, text: text.trim() });
@@ -261,7 +282,8 @@ export function Composer({
                 return setClosedAt(query?.start ?? null);
               }
             }
-            if (event.key === "Enter" && !event.shiftKey) {
+            const chosen = sendWith === "enter" ? !event.shiftKey : event.ctrlKey || event.metaKey;
+            if (event.key === "Enter" && chosen) {
               event.preventDefault();
               submit();
             }
