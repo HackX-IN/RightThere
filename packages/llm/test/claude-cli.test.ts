@@ -1,0 +1,124 @@
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { cliEnv, findCli } from "../src/cli-process.ts";
+import { ClaudeCliEngine, type EngineEvent } from "../src/index.ts";
+
+const cli = {
+  command: process.execPath,
+  prefixArgs: [join(import.meta.dirname, "fake-claude.mjs")],
+};
+
+function run(prompt: string, options: { idleTimeoutMs?: number; signal?: AbortSignal } = {}) {
+  const { signal, ...rest } = options;
+  const engine = new ClaudeCliEngine({
+    cli,
+    env: { ...process.env, ANTHROPIC_API_KEY: "test-key", RIGHTTHERE_VAULT_KEY: "test-key" },
+    ...rest,
+  });
+  return engine.run({ model: "sonnet", system: "Private memory", prompt }, signal);
+}
+
+async function collect(events: AsyncIterable<EngineEvent>) {
+  let text = "";
+  let done: EngineEvent | undefined;
+  for await (const event of events) {
+    if (event.type === "text") text += event.text;
+    else done = event;
+  }
+  return { text, done };
+}
+
+function isAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+describe("ClaudeCliEngine", () => {
+  it("streams text and counts cached input", async () => {
+    expect(await collect(run("hi"))).toEqual({
+      text: "Hello",
+      done: { type: "done", inputTokens: 10, outputTokens: 2 },
+    });
+  });
+
+  it("keeps secrets out of the CLI and its built-in tools off", async () => {
+    const seen = JSON.parse((await collect(run("inspect"))).text);
+    expect(seen.system).toBe("Private memory");
+    expect(seen.args).not.toContain("Private memory");
+    expect(seen.env).not.toContain("ANTHROPIC_API_KEY");
+    expect(seen.env).not.toContain("RIGHTTHERE_VAULT_KEY");
+    expect(seen.args[seen.args.indexOf("--tools") + 1]).toBe("");
+    expect(seen.args[seen.args.indexOf("--setting-sources") + 1]).toBe("");
+    expect(seen.args).toContain("--strict-mcp-config");
+    expect(seen.args).toContain("--no-session-persistence");
+    expect(existsSync(seen.cwd)).toBe(false);
+  });
+
+  it.each([
+    ["limit", "usage_limit"],
+    ["refused", "plan_refused"],
+    ["signed-out", "signed_out"],
+    ["crash", "failed"],
+  ])("reports %s as %s", async (prompt, code) => {
+    await expect(collect(run(prompt))).rejects.toMatchObject({ code });
+  });
+
+  it("stops the process when aborted", async () => {
+    const controller = new AbortController();
+    let pid = 0;
+    const running = (async () => {
+      for await (const event of run("hang", { signal: controller.signal })) {
+        if (event.type === "text") pid = Number(event.text);
+        controller.abort(new Error("stopped by owner"));
+      }
+    })();
+    await expect(running).rejects.toThrow("stopped by owner");
+    await expect.poll(() => isAlive(pid)).toBe(false);
+  });
+
+  it("stops the process when the reader leaves early", async () => {
+    let pid = 0;
+    for await (const event of run("hang")) {
+      if (event.type === "text") pid = Number(event.text);
+      break;
+    }
+    await expect.poll(() => isAlive(pid)).toBe(false);
+  });
+
+  it("times out a silent CLI", async () => {
+    await expect(collect(run("hang", { idleTimeoutMs: 1500 }))).rejects.toMatchObject({
+      code: "timeout",
+    });
+  });
+
+  it("reports the plan but not the account's email", async () => {
+    const status = await new ClaudeCliEngine({ cli }).status();
+    expect(status).toEqual({ state: "ready", version: "2.1.330", plan: "pro" });
+  });
+
+  it("reports a missing CLI", async () => {
+    const engine = new ClaudeCliEngine({ cli: { command: join(import.meta.dirname, "missing") } });
+    expect(await engine.status()).toEqual({ state: "not_installed" });
+    await expect(
+      collect(engine.run({ model: "sonnet", system: "", prompt: "hi" })),
+    ).rejects.toMatchObject({ code: "not_installed" });
+  });
+});
+
+describe("CLI helpers", () => {
+  it("passes only allowlisted variables, whatever their case", () => {
+    const env = cliEnv({ Path: "x", OPENAI_API_KEY: "test-key", CUSTOM: "y", OTHER: "z" }, [
+      "CUSTOM",
+    ]);
+    expect(env).toEqual({ Path: "x", CUSTOM: "y" });
+  });
+
+  it("ignores relative PATH entries, which could run a planted program", () => {
+    expect(findCli("rightthere-no-such-cli", { PATH: "." })).toBeUndefined();
+  });
+});

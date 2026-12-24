@@ -1,0 +1,52 @@
+# Product
+
+Locked with the owner on 2026-12-25. Change it only with their agreement.
+
+## Features
+
+| Area        | What we build                                                                                                                                                           |
+| ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Bots        | Create, edit, duplicate, delete. Each has a name, avatar, role, memory, tools, model and voice.                                                                         |
+| Models      | The owner's own Claude Code or Codex login first. API keys (OpenAI, Anthropic, Gemini, OpenRouter) and local or OpenAI-compatible servers are optional.                 |
+| Chats       | Several threads per bot. Group chats with `@mentions`. Bot-to-bot replies stop after 6 hops.                                                                            |
+| Memory      | Long-term per bot, plus a summary per thread. The owner can read, edit and delete it.                                                                                   |
+| Skills      | Instruction files a bot follows for a kind of task.                                                                                                                     |
+| Artifacts   | Documents, tables, charts and simple HTML shown beside the chat. Local only.                                                                                            |
+| Tools       | MCP over HTTPS, stdio MCP from an explicit allowlist, OpenAPI import, and direct connections for Gmail, Google Calendar, Slack, Notion, GitHub and Linear.              |
+| Browser     | One separate browser profile per bot. The owner can watch, take over and approve.                                                                                       |
+| Code runner | Python and JavaScript in a sandbox without access to the owner's files.                                                                                                 |
+| Schedules   | "Every weekday at 8am, summarise my inbox." Shows every run.                                                                                                            |
+| Telegram    | One Telegram bot per RightThere bot, or one shared bot with routing. Owner chooses. Only allowed user IDs.                                                              |
+| Calls       | Live voice with interruption, from the desktop app or a call page opened in Telegram.                                                                                   |
+| Meetings    | The bot joins Meet, Zoom or Teams as a named guest, when assigned to a calendar event or schedule. Notes and a summary afterwards. Fallback: capture through the PC.    |
+| Voices      | Owner chooses, per bot, for calls and meetings: Gemini Live, installed local speech models, ElevenLabs with their own key and voices, or the operating system's voices. |
+| Hosting     | Local by default. Optional own server with Docker Compose. The desktop app switches between them.                                                                       |
+
+## Not building
+
+Mobile apps, WhatsApp, billing or paid plans, public shareable dashboards, team accounts, required
+paid gateways. Composio may come later as an optional connector with the owner's own key; the owner
+has not confirmed it yet.
+
+## Phases
+
+| Phase         | Delivers                                                                                                           | Done when                                                                            |
+| ------------- | ------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------ |
+| 0. Foundation | Repo, CI, these docs, and tests of the risky assumptions                                                           | Every risk below has a measured result                                               |
+| 1. Core app   | Desktop and web UI, bots, chat, groups, memory, skills, light artifacts, secret vault, backup, Local/Remote switch | Several bots keep working after a restart, and no secret is readable through the API |
+| 2. Tools      | MCP, OpenAPI, connectors, approvals, audit log, schedules, browser, code runner, diagnostics                       | No outside change happens without approval                                           |
+| 3. Telegram   | Allowlist, routing, approvals from Telegram, summaries                                                             | Strangers are ignored and no message is lost or repeated                             |
+| 4a. Calls     | Desktop and Telegram calls with interruption                                                                       | A call works from a phone on mobile data                                             |
+| 4b. Meetings  | Join by calendar, consent notice, notes, summary, speaking                                                         | A real meeting gives a summary with owners and action items                          |
+| 5. Release    | Docker Compose, HTTPS guide, installers, Mac testing                                                               | A clean server works from the docs alone                                             |
+| 6. Optional   | One shared Linux computer for bots, using WSL containers or Apple virtualization                                   | Decided after release                                                                |
+
+## Phase 0 risks
+
+| Risk          | Question to answer                                                                    |
+| ------------- | ------------------------------------------------------------------------------------- |
+| Claude CLI    | Does a reply stream through the real CLI on the owner's plan, and how fast?           |
+| Codex CLI     | Same, through `codex app-server`.                                                     |
+| Telegram mic  | Does the microphone work in a Telegram Mini App on iPhone and Android?                |
+| Local speech  | Are speech-to-text and text-to-speech faster than real time on a Ryzen 5 5600GT?      |
+| Meeting audio | Can a bot join a real Google Meet, be heard without a virtual cable, and hear others? |

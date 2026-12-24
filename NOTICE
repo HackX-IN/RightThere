@@ -1,0 +1,10 @@
+RightThere
+Copyright 2026 RightThere contributors
+
+This product includes code adapted from:
+
+Rakazo (https://github.com/elie222/rakazo), commit a167bc0
+Copyright 2026 Rakazo contributors
+Licensed under the Apache License, Version 2.0
+Used in: packages/llm/src/cli-process.ts, packages/llm/src/claude-cli.ts
+Changes: rewritten for RightThere, stateless calls, Windows process handling, own error types.

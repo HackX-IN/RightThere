@@ -1,0 +1,46 @@
+# Architecture
+
+Only `packages/llm` exists today. The rest is the agreed plan; add each part in its phase.
+
+```text
+ Desktop (Electron)      Browser        Telegram chat / call page
+  UI, tray, audio           |                     |
+        +------ HTTPS / WebSocket, auth ----------+
+                            |
+              RightThere backend (Node 24)
+   Local: child process on 127.0.0.1 | Remote: Docker on the owner's server
+   +--------------------------------------------------------------+
+   | router > per-thread queue > run loop > policy gate > tools   |
+   | memory | schedules | voice | meetings | telegram             |
+   | SQLite | encrypted vault | audit log | diagnostics           |
+   +--------------------------------------------------------------+
+        |                    |                     |
+   engines: claude,     MCP, OpenAPI,        browser profile,
+   codex, API keys      connectors           code sandbox
+```
+
+## Stack
+
+Electron, React, Vite, Tailwind and Base UI. Hono, oRPC and Zod. SQLite through `better-sqlite3`,
+Drizzle migrations and FTS5. grammY. Playwright. MCP SDK. pnpm, Biome and Vitest. Turborepo was
+planned; add it only if checks become slow.
+
+## Rules that keep it simple
+
+- **One backend.** The same code runs locally and in Docker. No second database.
+- **One run at a time per thread**, several threads at once, with a global limit.
+- **Runs are saved.** Approval pauses a run and stores the exact action. Resuming never repeats an
+  action that finished or may have finished.
+- **Engines only think.** RightThere owns history, memory, tools and approvals. CLI engines run with
+  built-in tools, settings and session files turned off.
+- **Voice is a layer** over normal runs, so memory, tools and approvals work the same in a call.
+- **Meeting audio stays on the device that captured it** when local transcription is chosen; only
+  text goes to a remote backend.
+- **Clients re-read.** The server announces that something changed; clients fetch the new state.
+- **Local and Remote are separate.** Each has its own login. Moving data is an explicit export.
+
+## Engine contract
+
+`packages/llm/src/engine.ts` defines `status()` and `run()`. `run()` streams text and ends with one
+`done` event or a typed `EngineError`. `plan_refused` means the provider will not count the use
+against the plan: tell the owner and stop. Never switch to paid billing by itself.

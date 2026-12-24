@@ -1,0 +1,23 @@
+{
+  "name": "@rightthere/spikes",
+  "version": "0.0.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "meeting:loopback": "node meeting-join/loopback.ts",
+    "meeting:join": "node meeting-join/join-meet.ts",
+    "miniapp": "node --env-file-if-exists=../.env miniapp-mic/server.ts",
+    "speech": "node local-speech/bench.ts",
+    "claude": "node claude-cli.ts"
+  },
+  "dependencies": {
+    "@rightthere/llm": "workspace:*",
+    "playwright-core": "1.66.1",
+    "sherpa-onnx-node": "2.0.4",
+    "ws": "8.23.4"
+  },
+  "devDependencies": {
+    "@types/ws": "8.18.2"
+  }
+}

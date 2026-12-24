@@ -1,0 +1,42 @@
+/** A way for a bot to think: an official CLI signed in by the owner, or an API key. */
+export interface Engine {
+  readonly id: string;
+  status(signal?: AbortSignal): Promise<EngineStatus>;
+  /** Streams one reply. Aborting the signal stops the work and rejects with the abort reason. */
+  run(request: EngineRequest, signal?: AbortSignal): AsyncIterable<EngineEvent>;
+}
+
+export type EngineStatus =
+  | { state: "ready"; version: string; plan?: string }
+  | { state: "not_installed" }
+  | { state: "signed_out"; version: string }
+  | { state: "error"; message: string };
+
+export interface EngineRequest {
+  model: string;
+  system: string;
+  prompt: string;
+}
+
+export type EngineEvent =
+  { type: "text"; text: string } | { type: "done"; inputTokens: number; outputTokens: number };
+
+export type EngineErrorCode =
+  | "not_installed"
+  | "signed_out"
+  /** The plan's allowance is used up for now. */
+  | "usage_limit"
+  /** The provider will not count this use against the plan. Never retry or bill silently. */
+  | "plan_refused"
+  | "timeout"
+  | "failed";
+
+export class EngineError extends Error {
+  readonly code: EngineErrorCode;
+
+  constructor(code: EngineErrorCode, message: string) {
+    super(message);
+    this.name = "EngineError";
+    this.code = code;
+  }
+}

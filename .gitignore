@@ -1,0 +1,12 @@
+node_modules/
+dist/
+coverage/
+*.log
+.env
+.env.*
+!.env.example
+
+# Speech models and recordings used by spikes
+spikes/local-speech/models/
+spikes/**/output/
+spikes/**/profile/
