@@ -1,0 +1,391 @@
+import { ORPCError, os } from "@orpc/server";
+import type { Engine } from "@rightthere/llm";
+import { and, asc, desc, eq, inArray, lt } from "drizzle-orm";
+import { z } from "zod";
+import { BackupError, createBackup, restoreBackup } from "./backup.ts";
+import { type Chat, ChatError } from "./chat.ts";
+import type { Db } from "./db.ts";
+import type { Events } from "./events.ts";
+import {
+  artifacts,
+  botSkills,
+  bots,
+  memories,
+  messages,
+  skills,
+  threadBots,
+  threads,
+} from "./schema.ts";
+import type { Vault } from "./vault.ts";
+
+export interface Services {
+  db: Db;
+  vault: Vault;
+  chat: Chat;
+  events: Events;
+  engines: Record<string, Engine>;
+}
+
+const PAGE = 50;
+const MAX_BACKUP_BYTES = 256 * 1024 * 1024;
+
+const id = z.uuid();
+const name = z
+  .string()
+  .trim()
+  .min(1)
+  .max(40)
+  // Names go into prompts and mentions, so they cannot hold markup or line breaks.
+  .regex(/^[\p{L}\p{N}][\p{L}\p{M}\p{N} ._'-]*$/u, "Use letters, numbers, spaces and . _ ' -");
+// Prompts call the owner "Owner", so a bot with that name could pass as them.
+const botName = name.refine((value) => value.toLowerCase() !== "owner", "This name is reserved.");
+const botFields = z.object({
+  name: botName,
+  avatar: z.string().max(200),
+  role: z.string().trim().max(8000),
+  engine: z.string().max(40),
+  model: z.string().regex(/^[\w.:/-]{1,100}$/),
+});
+const skillFields = z.object({
+  name,
+  description: z.string().trim().min(1).max(300),
+  body: z.string().trim().min(1).max(8000),
+});
+const passphrase = z.string().min(12).max(1000);
+
+const base = os.$context<Services>().use(async ({ next }) => {
+  try {
+    return await next();
+  } catch (error) {
+    if (error instanceof ChatError || error instanceof BackupError) {
+      throw new ORPCError("CONFLICT", { message: error.message });
+    }
+    if (error instanceof Error && "code" in error && error.code === "SQLITE_CONSTRAINT_UNIQUE") {
+      throw new ORPCError("CONFLICT", { message: "That name is already used." });
+    }
+    throw error;
+  }
+});
+
+export const router = {
+  engines: {
+    status: base.handler(async ({ context, signal }) =>
+      Promise.all(
+        Object.entries(context.engines).map(async ([engine, { status }]) => ({
+          engine,
+          ...(await status.call(context.engines[engine], signal)),
+        })),
+      ),
+    ),
+  },
+
+  bots: {
+    list: base.handler(({ context: { db } }) => {
+      const links = db.select().from(botSkills).all();
+      return db
+        .select()
+        .from(bots)
+        .orderBy(asc(bots.createdAt))
+        .all()
+        .map(({ nameKey: _, ...bot }) => ({
+          ...bot,
+          skillIds: links.filter((link) => link.botId === bot.id).map((link) => link.skillId),
+        }));
+    }),
+    create: base
+      .input(botFields.partial({ avatar: true, role: true }))
+      .handler(({ context, input }) => {
+        requireEngine(context, input.engine);
+        const { db, events } = context;
+        const bot = db
+          .insert(bots)
+          .values({ ...input, nameKey: input.name.toLowerCase() })
+          .returning({ id: bots.id })
+          .get();
+        events.changed();
+        return bot;
+      }),
+    update: base
+      .input(botFields.partial().extend({ id, skillIds: z.array(id).max(20).optional() }))
+      .handler(({ context, input }) => {
+        const { id: botId, skillIds, ...fields } = input;
+        if (fields.engine) requireEngine(context, fields.engine);
+        context.db.transaction((tx) => {
+          requireRow(tx.select().from(bots).where(eq(bots.id, botId)).get());
+          const values = { ...fields, ...(fields.name && { nameKey: fields.name.toLowerCase() }) };
+          if (Object.keys(values).length > 0) {
+            tx.update(bots).set(values).where(eq(bots.id, botId)).run();
+          }
+          if (skillIds) {
+            tx.delete(botSkills).where(eq(botSkills.botId, botId)).run();
+            for (const skillId of new Set(skillIds)) {
+              requireRow(tx.select().from(skills).where(eq(skills.id, skillId)).get());
+              tx.insert(botSkills).values({ botId, skillId }).run();
+            }
+          }
+        });
+        context.events.changed();
+      }),
+    /** Copies the settings, skills and memory, but no chats. */
+    duplicate: base
+      .input(z.object({ id, name: botName }))
+      .handler(({ context: { db, events }, input }) => {
+        const copyId = crypto.randomUUID();
+        db.transaction((tx) => {
+          const bot = requireRow(tx.select().from(bots).where(eq(bots.id, input.id)).get());
+          const { createdAt: _, ...settings } = bot;
+          tx.insert(bots)
+            .values({
+              ...settings,
+              id: copyId,
+              name: input.name,
+              nameKey: input.name.toLowerCase(),
+            })
+            .run();
+          for (const link of tx.select().from(botSkills).where(eq(botSkills.botId, bot.id)).all()) {
+            tx.insert(botSkills)
+              .values({ ...link, botId: copyId })
+              .run();
+          }
+          for (const { text } of tx
+            .select()
+            .from(memories)
+            .where(eq(memories.botId, bot.id))
+            .all()) {
+            tx.insert(memories).values({ botId: copyId, text }).run();
+          }
+        });
+        events.changed();
+        return { id: copyId };
+      }),
+    /** Its messages stay readable. Chats that would have no bot left are deleted with it. */
+    delete: base.input(z.object({ id })).handler(({ context: { db, chat, events }, input }) => {
+      const joined = db
+        .select({ threadId: threadBots.threadId })
+        .from(threadBots)
+        .where(eq(threadBots.botId, input.id))
+        .all();
+      for (const { threadId } of joined) chat.stop(threadId);
+      db.transaction((tx) => {
+        tx.delete(bots).where(eq(bots.id, input.id)).run();
+        for (const { threadId } of joined) {
+          if (!tx.select().from(threadBots).where(eq(threadBots.threadId, threadId)).get()) {
+            tx.delete(threads).where(eq(threads.id, threadId)).run();
+          }
+        }
+      });
+      events.changed();
+    }),
+  },
+
+  threads: {
+    list: base.handler(({ context: { db } }) => {
+      const members = db.select().from(threadBots).orderBy(threadBots.position).all();
+      return db
+        .select()
+        .from(threads)
+        .orderBy(desc(threads.updatedAt))
+        .all()
+        .map(({ summarizedTo: _, ...thread }) => ({
+          ...thread,
+          botIds: members.filter((row) => row.threadId === thread.id).map((row) => row.botId),
+        }));
+    }),
+    /** One bot makes a direct chat, several make a group. */
+    create: base
+      .input(
+        z.object({
+          title: z.string().trim().min(1).max(120),
+          botIds: z.array(id).min(1).max(8),
+        }),
+      )
+      .handler(({ context: { db, events }, input }) => {
+        const botIds = [...new Set(input.botIds)];
+        const thread = db.transaction((tx) => {
+          const known = tx.select().from(bots).where(inArray(bots.id, botIds)).all();
+          if (known.length !== botIds.length) throw new ORPCError("NOT_FOUND");
+          const created = tx
+            .insert(threads)
+            .values({ title: input.title, kind: botIds.length > 1 ? "group" : "direct" })
+            .returning({ id: threads.id })
+            .get();
+          for (const [position, botId] of botIds.entries()) {
+            tx.insert(threadBots).values({ threadId: created.id, botId, position }).run();
+          }
+          return created;
+        });
+        events.changed();
+        return thread;
+      }),
+    rename: base
+      .input(z.object({ id, title: z.string().trim().min(1).max(120) }))
+      .handler(({ context: { db, events }, input }) => {
+        db.update(threads).set({ title: input.title }).where(eq(threads.id, input.id)).run();
+        events.changed(input.id);
+      }),
+    /** The owner can correct what the bots remember of the older part of a chat. */
+    setSummary: base
+      .input(z.object({ id, summary: z.string().trim().max(8000) }))
+      .handler(({ context: { db, events }, input }) => {
+        db.update(threads).set({ summary: input.summary }).where(eq(threads.id, input.id)).run();
+        events.changed(input.id);
+      }),
+    delete: base.input(z.object({ id })).handler(({ context: { db, chat, events }, input }) => {
+      chat.stop(input.id);
+      db.delete(threads).where(eq(threads.id, input.id)).run();
+      events.changed();
+    }),
+  },
+
+  messages: {
+    /** Newest page first in time, oldest message first within the page. */
+    list: base
+      .input(z.object({ threadId: id, before: z.int().positive().optional() }))
+      .handler(({ context: { db }, input }) => {
+        const rows = db
+          .select()
+          .from(messages)
+          .where(
+            and(
+              eq(messages.threadId, input.threadId),
+              input.before ? lt(messages.id, input.before) : undefined,
+            ),
+          )
+          .orderBy(desc(messages.id))
+          .limit(PAGE + 1)
+          .all();
+        return { messages: rows.slice(0, PAGE).reverse(), hasMore: rows.length > PAGE };
+      }),
+    send: base
+      .input(z.object({ threadId: id, text: z.string().trim().min(1).max(32_000) }))
+      .handler(({ context: { chat }, input }) => chat.send(input.threadId, input.text)),
+    retry: base
+      .input(z.object({ id: z.int().positive() }))
+      .handler(({ context: { chat }, input }) => chat.retry(input.id)),
+    /** Without a thread, stops everything. */
+    stop: base
+      .input(z.object({ threadId: id.optional() }))
+      .handler(({ context: { chat }, input }) => chat.stop(input.threadId)),
+  },
+
+  memories: {
+    list: base
+      .input(z.object({ botId: id }))
+      .handler(({ context: { db }, input }) =>
+        db
+          .select()
+          .from(memories)
+          .where(eq(memories.botId, input.botId))
+          .orderBy(asc(memories.createdAt))
+          .all(),
+      ),
+    add: base
+      .input(z.object({ botId: id, text: z.string().trim().min(1).max(500) }))
+      .handler(({ context: { db, events }, input }) => {
+        requireRow(db.select().from(bots).where(eq(bots.id, input.botId)).get());
+        const memory = db.insert(memories).values(input).returning({ id: memories.id }).get();
+        events.changed();
+        return memory;
+      }),
+    update: base
+      .input(z.object({ id, text: z.string().trim().min(1).max(500) }))
+      .handler(({ context: { db, events }, input }) => {
+        db.update(memories).set({ text: input.text }).where(eq(memories.id, input.id)).run();
+        events.changed();
+      }),
+    delete: base.input(z.object({ id })).handler(({ context: { db, events }, input }) => {
+      db.delete(memories).where(eq(memories.id, input.id)).run();
+      events.changed();
+    }),
+  },
+
+  skills: {
+    list: base.handler(({ context: { db } }) =>
+      db.select().from(skills).orderBy(asc(skills.name)).all(),
+    ),
+    save: base
+      .input(skillFields.extend({ id: id.optional() }))
+      .handler(({ context: { db, events }, input }) => {
+        const { id: skillId = crypto.randomUUID(), ...fields } = input;
+        db.insert(skills)
+          .values({ id: skillId, ...fields })
+          .onConflictDoUpdate({ target: skills.id, set: fields })
+          .run();
+        events.changed();
+        return { id: skillId };
+      }),
+    delete: base.input(z.object({ id })).handler(({ context: { db, events }, input }) => {
+      db.delete(skills).where(eq(skills.id, input.id)).run();
+      events.changed();
+    }),
+  },
+
+  artifacts: {
+    list: base
+      .input(z.object({ threadId: id }))
+      .handler(({ context: { db }, input }) =>
+        db
+          .select()
+          .from(artifacts)
+          .where(eq(artifacts.threadId, input.threadId))
+          .orderBy(desc(artifacts.createdAt))
+          .all(),
+      ),
+    delete: base.input(z.object({ id })).handler(({ context: { db, events }, input }) => {
+      db.delete(artifacts).where(eq(artifacts.id, input.id)).run();
+      events.changed();
+    }),
+  },
+
+  /** There is no way to read a value back, on purpose. */
+  secrets: {
+    names: base.handler(({ context: { vault } }) => vault.names()),
+    set: base
+      .input(
+        z.object({
+          name: z.string().regex(/^[a-z][a-z0-9._-]{0,63}$/),
+          value: z.string().min(1).max(10_000),
+        }),
+      )
+      .handler(({ context: { vault, events }, input }) => {
+        vault.set(input.name, input.value);
+        events.changed();
+      }),
+    delete: base
+      .input(z.object({ name: z.string().max(64) }))
+      .handler(({ context: { vault, events }, input }) => {
+        vault.delete(input.name);
+        events.changed();
+      }),
+  },
+
+  backup: {
+    create: base
+      .input(z.object({ passphrase, includeSecrets: z.boolean() }))
+      .handler(async ({ context: { db, vault }, input }) => {
+        const file = await createBackup(db, vault, input);
+        return new File([new Uint8Array(file)], "rightthere.backup");
+      }),
+    restore: base
+      .input(z.object({ passphrase, file: z.instanceof(File) }))
+      .handler(async ({ context: { db, vault, chat, events }, input }) => {
+        if (input.file.size > MAX_BACKUP_BYTES) throw new ORPCError("PAYLOAD_TOO_LARGE");
+        const file = Buffer.from(await input.file.arrayBuffer());
+        await chat.whilePaused(() => restoreBackup(db, vault, file, input.passphrase));
+        events.changed();
+      }),
+  },
+
+  events: base.handler(({ context: { events }, signal }) => events.listen(signal)),
+};
+
+function requireEngine({ engines }: Services, engine: string): void {
+  if (!Object.hasOwn(engines, engine)) {
+    throw new ORPCError("BAD_REQUEST", { message: "Unknown model provider." });
+  }
+}
+
+function requireRow<T>(row: T | undefined): T {
+  if (row === undefined) throw new ORPCError("NOT_FOUND");
+  return row;
+}

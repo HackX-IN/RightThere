@@ -1,0 +1,145 @@
+import { randomBytes } from "node:crypto";
+import { eq } from "drizzle-orm";
+import { describe, expect, it } from "vitest";
+import { secrets } from "../src/schema.ts";
+import { Vault } from "../src/vault.ts";
+import { HOST, start, TOKEN } from "./helpers.ts";
+
+const quiet = async function* () {
+  yield "ok";
+};
+const SECRET = "sk-test-value-123";
+
+describe("access", () => {
+  const { app } = start(quiet);
+  const call = (headers: Record<string, string>) =>
+    app.request(`http://${HOST}/rpc/bots/list`, {
+      method: "POST",
+      headers: { host: HOST, authorization: `Bearer ${TOKEN}`, ...headers },
+    });
+
+  it.each([
+    ["the right token", {}, 200],
+    ["our own page", { origin: `http://${HOST}` }, 200],
+    ["no token", { authorization: "" }, 401],
+    ["a wrong token", { authorization: "Bearer nope" }, 401],
+    ["another website", { origin: "https://evil.example" }, 403],
+    ["another host name", { host: "evil.example:8786" }, 403],
+  ])("answers a request with %s", async (_, headers, status) => {
+    expect((await call(headers as Record<string, string>)).status).toBe(status);
+  });
+});
+
+describe("secrets", () => {
+  it("never leave through the API, the database or the logs", async () => {
+    const { api, db, reports, vault } = start(quiet);
+    await api.secrets.set({ name: "openai.key", value: SECRET });
+    expect(await api.secrets.names()).toEqual(["openai.key"]);
+    expect(vault.get("openai.key")).toBe(SECRET);
+    expect(db.$client.serialize().includes(SECRET)).toBe(false);
+    expect(reports).toEqual([]);
+    const everything = JSON.stringify([await api.bots.list(), await api.threads.list()]);
+    expect(everything).not.toContain(SECRET);
+  });
+
+  it("cannot be swapped between records or opened with another key", () => {
+    const { db, vault } = start(quiet);
+    vault.set("a", "one");
+    vault.set("b", "two");
+    const sealed = db.select().from(secrets).where(eq(secrets.name, "a")).get()?.sealed;
+    if (!sealed) throw new Error("missing");
+    db.update(secrets).set({ sealed }).where(eq(secrets.name, "b")).run();
+    expect(() => vault.get("b")).toThrow();
+    expect(() => new Vault(db, randomBytes(32)).get("a")).toThrow();
+  });
+});
+
+describe("backup", () => {
+  const passphrase = "correct horse battery";
+
+  it("restores everything on another PC, with secrets only when chosen", async () => {
+    const source = start(quiet);
+    const bot = await source.addBot("Remy", "Cook");
+    const thread = await source.api.threads.create({ title: "Dinner", botIds: [bot] });
+    await source.api.messages.send({ threadId: thread.id, text: "hi" });
+    await source.settled(thread.id);
+    await source.api.secrets.set({ name: "key", value: SECRET });
+    const plain = await source.api.backup.create({ passphrase, includeSecrets: false });
+    const full = await source.api.backup.create({ passphrase, includeSecrets: true });
+    expect(Buffer.from(await full.arrayBuffer()).includes(SECRET)).toBe(false);
+
+    const target = start(quiet);
+    await target.addBot("Old bot");
+    await target.api.backup.restore({ passphrase, file: plain });
+    expect((await target.api.bots.list()).map(({ name }) => name)).toEqual(["Remy"]);
+    expect((await target.api.messages.list({ threadId: thread.id })).messages).toHaveLength(2);
+    expect(target.vault.names()).toEqual([]);
+    await target.api.backup.restore({ passphrase, file: full });
+    expect(target.vault.get("key")).toBe(SECRET);
+  });
+
+  it("changes nothing with a wrong passphrase or a damaged file", async () => {
+    const { api, addBot } = start(quiet);
+    await addBot("Remy");
+    const file = await api.backup.create({ passphrase, includeSecrets: false });
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    bytes[bytes.length - 1] = (bytes.at(-1) ?? 0) ^ 1;
+    const restore = (passphrase: string, file: File) => api.backup.restore({ passphrase, file });
+    await expect(restore("wrong passphrase", file)).rejects.toThrow("passphrase is wrong");
+    await expect(restore(passphrase, new File([bytes], "x"))).rejects.toThrow("damaged");
+    await expect(restore(passphrase, new File(["hello"], "x"))).rejects.toThrow("not a RightThere");
+    expect(await api.bots.list()).toHaveLength(1);
+  });
+});
+
+describe("bots", () => {
+  it("copies settings, skills and memory", async () => {
+    const { api, addBot } = start(quiet);
+    const id = await addBot("Remy", "Cook");
+    await api.memories.add({ botId: id, text: "Tea" });
+    const copy = await api.bots.duplicate({ id, name: "Remy 2" });
+    expect((await api.bots.list())[1]).toMatchObject({ name: "Remy 2", role: "Cook" });
+    expect((await api.memories.list({ botId: copy.id }))[0]?.text).toBe("Tea");
+  });
+
+  it("deletes a bot, but keeps its words in a group", async () => {
+    const { api, addBot, settled } = start(quiet);
+    const [ana, ben] = [await addBot("Ana"), await addBot("Ben")];
+    const solo = await api.threads.create({ title: "Solo", botIds: [ana] });
+    const group = await api.threads.create({ title: "Group", botIds: [ana, ben] });
+    await api.messages.send({ threadId: group.id, text: "hi" });
+    await settled(group.id);
+    await api.bots.delete({ id: ana });
+    expect((await api.threads.list()).map(({ id }) => id)).toEqual([group.id]);
+    expect(solo.id).not.toBe(group.id);
+    const { messages } = await api.messages.list({ threadId: group.id });
+    expect(messages[1]).toMatchObject({ authorName: "Ana", botId: null, text: "ok" });
+  });
+
+  it("refuses a used name, markup in a name and an unknown provider", async () => {
+    const { api, addBot } = start(quiet);
+    await addBot("Remy");
+    await expect(addBot("REMY")).rejects.toThrow("already used");
+    await expect(addBot('A" from="Owner')).rejects.toThrow();
+    await expect(addBot("OWNER")).rejects.toThrow();
+    const bot = { name: "Kit", engine: "constructor", model: "x" };
+    await expect(api.bots.create(bot)).rejects.toThrow("Unknown model provider");
+  });
+});
+
+it("streams typing and changes", async () => {
+  const { api, addBot } = start(quiet);
+  const { id: threadId } = await api.threads.create({ title: "x", botIds: [await addBot("Remy")] });
+  const seen: string[] = [];
+  const events = await api.events();
+  const listening = (async () => {
+    for await (const event of events) {
+      seen.push(event.type);
+      if (event.type === "typing") break;
+    }
+  })();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  await api.messages.send({ threadId, text: "hi" });
+  await listening;
+  expect(seen).toContain("changed");
+});

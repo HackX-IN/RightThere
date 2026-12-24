@@ -1,6 +1,6 @@
 # Architecture
 
-Only `packages/llm` exists today. The rest is the agreed plan; add each part in its phase.
+Only `packages/llm` and `packages/server` exist today. The rest is the agreed plan; add each part in its phase.
 
 ```text
  Desktop (Electron)      Browser        Telegram chat / call page

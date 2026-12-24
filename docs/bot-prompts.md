@@ -1,6 +1,7 @@
 # Bot prompts
 
-How RightThere's own bots are instructed. This is the standard for Phase 1; no prompt code exists yet.
+How RightThere's own bots are instructed. The code is in
+`packages/server/src/prompt.ts`; it covers chats and groups so far.
 
 ## Layers, in this order
 

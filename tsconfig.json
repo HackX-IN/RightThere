@@ -20,6 +20,7 @@
     ".claude/hooks/*.ts",
     "packages/*/src",
     "packages/*/test",
+    "packages/*/*.ts",
     "spikes/**/*.ts",
     "vitest.config.ts"
   ]
