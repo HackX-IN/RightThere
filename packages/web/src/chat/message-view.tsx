@@ -13,6 +13,14 @@ import { ArtifactCard } from "./artifact.tsx";
 import { ownParts } from "./file-blocks.ts";
 import { Markdown } from "./markdown.tsx";
 
+/** How the owner's message came in. */
+const VIA = {
+  schedule: "Schedule",
+  telegram: "Telegram",
+  call: "Call",
+  meeting: "Meeting",
+};
+
 export function MessageView({
   message,
   bot,
@@ -49,6 +57,7 @@ export function MessageView({
       dateTime={new Date(message.createdAt).toISOString()}
       className="text-label text-ink-tertiary tabular-nums"
     >
+      {own && message.via !== "app" ? `${VIA[message.via]} · ` : ""}
       {clock(message.createdAt)}
     </time>
   );

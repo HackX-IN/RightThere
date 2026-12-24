@@ -8,6 +8,9 @@ const id = () =>
     .primaryKey()
     .$defaultFn(() => crypto.randomUUID());
 
+/** How a bot sounds. The system's voice speaks on the owner's device and sends nothing anywhere. */
+export type Voice = { kind: "system" | "elevenlabs" | "gemini"; name: string };
+
 export const bots = sqliteTable("bots", {
   id: id(),
   name: text().notNull(),
@@ -17,6 +20,7 @@ export const bots = sqliteTable("bots", {
   role: text().notNull().default(""),
   engine: text().notNull(),
   model: text().notNull(),
+  voice: text({ mode: "json" }).$type<Voice>().notNull().default({ kind: "system", name: "" }),
   createdAt: createdAt(),
 });
 
@@ -61,6 +65,10 @@ export const messages = sqliteTable(
     /** A bot's reply is saved as queued before it runs, so a restart can pick it up again. */
     status: text({ enum: ["queued", "running", "done", "failed", "stopped"] }).notNull(),
     error: text(),
+    /** What started it. A reply goes back the same way. */
+    via: text({ enum: ["app", "schedule", "telegram", "call", "meeting"] })
+      .notNull()
+      .default("app"),
     /** How many bots in a row have replied without the owner. */
     hop: integer().notNull().default(0),
     attempts: integer().notNull().default(0),
@@ -135,8 +143,8 @@ export const toolSources = sqliteTable("tool_sources", {
   id: id(),
   /** Starts the names of its tools, so it has only small letters, digits and "_". */
   name: text().notNull().unique(),
-  kind: text({ enum: ["mcp", "program", "openapi"] }).notNull(),
-  /** The address of a server, or the program's name in the allowlist file. */
+  kind: text({ enum: ["mcp", "program", "openapi", "builtin"] }).notNull(),
+  /** The address of a server, the program's name in the allowlist file, or our own part. */
   target: text().notNull(),
   /** The description of an imported API, as the owner gave it. */
   description: text().notNull().default(""),
@@ -222,3 +230,106 @@ export const auditLog = sqliteTable(
   },
   (table) => [index("audit_log_at").on(table.at)],
 );
+
+export type ScheduleRule =
+  | { repeat: "once"; date: string; time: string }
+  | { repeat: "weekly"; days: number[]; time: string }
+  | { repeat: "monthly"; day: number; time: string }
+  | { repeat: "hours"; every: number };
+
+export const schedules = sqliteTable("schedules", {
+  id: id(),
+  botId: text()
+    .notNull()
+    .references(() => bots.id, { onDelete: "cascade" }),
+  /** Where its runs are written. Made again when the owner deleted that chat. */
+  threadId: text().references(() => threads.id, { onDelete: "set null" }),
+  title: text().notNull(),
+  task: text().notNull(),
+  rule: text({ mode: "json" }).$type<ScheduleRule>().notNull(),
+  /** The owner's time zone, because a server may be somewhere else. */
+  zone: text().notNull(),
+  /** Null when it is paused or over. */
+  nextAt: integer(),
+  createdAt: createdAt(),
+});
+
+export const scheduleRuns = sqliteTable(
+  "schedule_runs",
+  {
+    id: integer().primaryKey({ autoIncrement: true }),
+    scheduleId: text()
+      .notNull()
+      .references(() => schedules.id, { onDelete: "cascade" }),
+    at: createdAt(),
+    /** The bot's reply. Null when nothing ran. */
+    messageId: integer().references(() => messages.id, { onDelete: "set null" }),
+    outcome: text({ enum: ["ran", "missed", "busy"] }).notNull(),
+  },
+  (table) => [index("schedule_runs_schedule").on(table.scheduleId, table.id)],
+);
+
+/** A bot at Telegram. Its token is in the vault. */
+export const telegramBots = sqliteTable("telegram_bots", {
+  id: id(),
+  /** Null: one Telegram bot for all, and the owner picks who answers. */
+  botId: text().references(() => bots.id, { onDelete: "cascade" }),
+  username: text().notNull(),
+  /** Everything before this was handled. Saved together with the message it brought. */
+  offset: integer().notNull().default(0),
+  createdAt: createdAt(),
+});
+
+export const telegramUsers = sqliteTable("telegram_users", {
+  /** The number Telegram gives a person. Names can be changed and copied, this cannot. */
+  userId: integer().primaryKey(),
+  name: text().notNull().default(""),
+});
+
+export const telegramChats = sqliteTable(
+  "telegram_chats",
+  {
+    telegramBotId: text()
+      .notNull()
+      .references(() => telegramBots.id, { onDelete: "cascade" }),
+    chatId: integer().notNull(),
+    threadId: text().references(() => threads.id, { onDelete: "set null" }),
+  },
+  (table) => [primaryKey({ columns: [table.telegramBotId, table.chatId] })],
+);
+
+/** What was sent to Telegram, so that nothing is sent twice. */
+export const telegramSent = sqliteTable(
+  "telegram_sent",
+  {
+    telegramBotId: text()
+      .notNull()
+      .references(() => telegramBots.id, { onDelete: "cascade" }),
+    chatId: integer().notNull(),
+    /** A message or an approval. */
+    item: text().notNull(),
+    /** Telegram's own number of it, to change it later. */
+    sentId: integer(),
+  },
+  (table) => [primaryKey({ columns: [table.telegramBotId, table.chatId, table.item] })],
+);
+
+export const meetings = sqliteTable("meetings", {
+  id: id(),
+  botId: text().references(() => bots.id, { onDelete: "set null" }),
+  threadId: text().references(() => threads.id, { onDelete: "set null" }),
+  title: text().notNull(),
+  url: text().notNull(),
+  startsAt: integer().notNull(),
+  /** Answers out loud when somebody says its name. */
+  speaks: integer({ mode: "boolean" }).notNull().default(false),
+  status: text({ enum: ["planned", "joining", "waiting", "live", "ended", "failed", "missed"] })
+    .notNull()
+    .default("planned"),
+  problem: text().notNull().default(""),
+  transcript: text({ mode: "json" })
+    .$type<{ at: number; from: string; text: string }[]>()
+    .notNull()
+    .default([]),
+  createdAt: createdAt(),
+});

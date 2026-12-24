@@ -8,6 +8,7 @@ import { Chat } from "../src/chat.ts";
 import { openDatabase } from "../src/db.ts";
 import { Events } from "../src/events.ts";
 import type { router } from "../src/router.ts";
+import { Schedules } from "../src/schedules.ts";
 import { SignIns } from "../src/sign-in.ts";
 import { sourceOpener, ToolSettings } from "../src/tool-settings.ts";
 import type { ToolSource } from "../src/tool-source.ts";
@@ -71,9 +72,12 @@ export function start(
     engines,
     toolbox,
     toolSettings,
+    schedules: new Schedules(db, chat, events),
+    dataDir,
+    reports: [] as string[],
     origins: [`http://${HOST}`],
   };
-  const reports: string[] = [];
+  const { reports } = services;
   const app = createApp({
     services,
     token: TOKEN,

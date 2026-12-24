@@ -46,7 +46,7 @@ export function Actions({ message }: { message: Message }) {
       <summary className="flex min-h-7 cursor-pointer list-none items-center gap-2 rounded-lg px-1 text-ink-secondary outline-none hover:text-ink focus-visible:outline-2 focus-visible:outline-focus">
         <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${state.dot}`} />
         <span className="truncate">
-          {source}: {readable(tool)}
+          {readable(source)}: {readable(tool)}
         </span>
         <span className="shrink-0 text-ink-tertiary">{state.text}</span>
         <ChevronDown
@@ -108,7 +108,7 @@ export function ApprovalBar({ waiting }: { waiting: ReturnType<typeof useWaiting
         />
         <span className="min-w-0 flex-1">
           <span className="block text-body-sm text-ink-secondary">
-            {action.source}
+            {readable(action.source)}
             {waiting.length > 1 ? ` · 1 of ${waiting.length}` : ""}
           </span>
           <span className="block text-body-lg font-medium wrap-anywhere">

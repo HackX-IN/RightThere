@@ -2,9 +2,11 @@ import { ORPCError, os } from "@orpc/server";
 import type { Engine } from "@rightthere/llm";
 import { z } from "zod";
 import { BackupError } from "./backup.ts";
+import type { BrowserTools } from "./browser.ts";
 import { type Chat, ChatError } from "./chat.ts";
 import type { Db } from "./db.ts";
 import type { Events } from "./events.ts";
+import type { Schedules } from "./schedules.ts";
 import type { ToolSettings } from "./tool-settings.ts";
 import { NotStartedError } from "./tool-source.ts";
 import { type Toolbox, ToolboxError } from "./toolbox.ts";
@@ -18,6 +20,11 @@ export interface Services {
   engines: Record<string, Engine>;
   toolbox: Toolbox;
   toolSettings: ToolSettings;
+  schedules: Schedules;
+  browser?: BrowserTools;
+  dataDir: string;
+  /** The last lines written for whoever runs this, already without secrets and content. */
+  reports: string[];
   /** Addresses of the web app, for coming back from a sign-in elsewhere. */
   origins: string[];
 }

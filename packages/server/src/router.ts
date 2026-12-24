@@ -9,13 +9,16 @@ import {
   artifacts,
   botSkills,
   bots,
+  botToolSources,
   memories,
   messages,
   skills,
   threadBots,
   threads,
+  toolSources,
 } from "./schema.ts";
 import { approvalRoutes, auditRoutes, toolRoutes } from "./tool-router.ts";
+import { browserRoutes, diagnosticsRoutes, scheduleRoutes } from "./work-router.ts";
 
 const PAGE = 50;
 const MAX_BACKUP_BYTES = 256 * 1024 * 1024;
@@ -132,6 +135,13 @@ export const router = {
           .values({ ...input, nameKey: input.name.toLowerCase() })
           .returning({ id: bots.id })
           .get();
+        for (const { id: sourceId } of db
+          .select()
+          .from(toolSources)
+          .where(eq(toolSources.kind, "builtin"))
+          .all()) {
+          db.insert(botToolSources).values({ botId: bot.id, sourceId }).run();
+        }
         events.changed();
         return bot;
       }),
@@ -156,7 +166,7 @@ export const router = {
         });
         context.events.changed();
       }),
-    /** Copies the settings, skills and memory, but no chats. */
+    /** Copies the settings, skills, tools and memory, but no chats. */
     duplicate: base
       .input(z.object({ id, name: botName }))
       .handler(({ context: { db, events }, input }) => {
@@ -176,6 +186,13 @@ export const router = {
             tx.insert(botSkills)
               .values({ ...link, botId: copyId })
               .run();
+          }
+          for (const { sourceId } of tx
+            .select()
+            .from(botToolSources)
+            .where(eq(botToolSources.botId, bot.id))
+            .all()) {
+            tx.insert(botToolSources).values({ sourceId, botId: copyId }).run();
           }
           for (const { text } of tx
             .select()
@@ -446,6 +463,9 @@ export const router = {
 
   tools: toolRoutes,
   approvals: approvalRoutes,
+  schedules: scheduleRoutes,
+  browser: browserRoutes,
+  diagnostics: diagnosticsRoutes,
   audit: auditRoutes,
 
   events: base.handler(({ context: { events }, signal }) => events.listen(signal)),

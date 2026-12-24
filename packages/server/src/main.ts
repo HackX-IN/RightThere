@@ -4,13 +4,16 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { serve } from "@hono/node-server";
 import { createApp } from "./app.ts";
+import { BrowserTools } from "./browser.ts";
 import { Chat } from "./chat.ts";
+import { CodeRunner } from "./code-runner.ts";
 import { openDatabase } from "./db.ts";
 import { Events } from "./events.ts";
 import { createEngines } from "./providers.ts";
+import { Schedules, scheduleTools } from "./schedules.ts";
 import { serverOrigin } from "./server-origin.ts";
 import { SignIns } from "./sign-in.ts";
-import { sourceOpener, ToolSettings } from "./tool-settings.ts";
+import { addBuiltins, sourceOpener, ToolSettings } from "./tool-settings.ts";
 import { Toolbox } from "./toolbox.ts";
 import { loadVaultKey, Vault } from "./vault.ts";
 
@@ -27,9 +30,25 @@ const vault = new Vault(
 const events = new Events();
 const engines = createEngines(vault);
 const signIns = new SignIns(vault);
-const toolbox = new Toolbox(db, events, sourceOpener(vault, signIns, dataDir));
+// Without a screen, as on a server, the browser runs hidden and nobody can sign in to sites with it.
+const noScreen = process.platform === "linux" && !process.env.DISPLAY;
+const browser = new BrowserTools(join(dataDir, "browser"), noScreen);
+const builtins = {
+  schedules: scheduleTools(db, () => schedules),
+  browser,
+  code: new CodeRunner(),
+};
+const toolbox = new Toolbox(db, events, sourceOpener(vault, signIns, dataDir, builtins));
 const toolSettings = new ToolSettings(db, vault, toolbox, signIns, dataDir);
 const chat = new Chat(db, engines, events, toolbox);
+const schedules = new Schedules(db, chat, events);
+await addBuiltins(db, toolbox, Object.keys(builtins));
+const reports: string[] = [];
+const report = (line: string) => {
+  console.error(line);
+  reports.push(`${new Date().toISOString()} ${line}`);
+  if (reports.length > 200) reports.shift();
+};
 
 const webDir = join(import.meta.dirname, "../../web/dist");
 const hosts = [`127.0.0.1:${port}`, `localhost:${port}`];
@@ -44,16 +63,30 @@ if (publicUrl) {
 }
 const token = loadToken(join(dataDir, "access-token"));
 const app = createApp({
-  services: { db, vault, chat, events, engines, toolbox, toolSettings, origins },
+  services: {
+    db,
+    vault,
+    chat,
+    events,
+    engines,
+    toolbox,
+    toolSettings,
+    schedules,
+    browser,
+    dataDir,
+    reports,
+    origins,
+  },
   token,
   hosts,
   ...(existsSync(webDir) && { webDir }),
   origins,
-  report: (line) => console.error(line),
+  report,
 });
 const server = serve({ fetch: app.fetch, port, hostname: "127.0.0.1" }, () => {
   console.log(`RightThere is running on http://127.0.0.1:${port}. Data: ${dataDir}`);
   chat.resume();
+  schedules.start();
   // Only the desktop app is at the other end. It cannot trust a port that something else may hold.
   process.parentPort?.postMessage({ type: "ready", port, token });
 });
@@ -66,6 +99,7 @@ let closing = false;
 async function close(): Promise<void> {
   if (closing) return;
   closing = true;
+  schedules.stop();
   await chat.close();
   server.close();
   if ("closeAllConnections" in server) server.closeAllConnections();

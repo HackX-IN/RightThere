@@ -126,6 +126,10 @@ export function Shell({ bots, onSignOut }: { bots: Bot[]; onSignOut: () => void 
           section={settings}
           onSection={setSettings}
           onClose={() => setSettings(null)}
+          onOpen={(threadId) => {
+            setSettings(null);
+            open(threadId);
+          }}
         />
       ) : null}
       {skillsOpen ? <SkillsDialog onClose={() => setSkillsOpen(false)} /> : null}

@@ -5,8 +5,20 @@
 import { join } from "node:path";
 import { serve } from "@hono/node-server";
 import { createApp } from "../src/app.ts";
+import { BrowserTools } from "../src/browser.ts";
+import { CodeRunner } from "../src/code-runner.ts";
 import { createEngines } from "../src/providers.ts";
-import { approvals, artifacts, auditLog, messages, toolSources, tools } from "../src/schema.ts";
+import { scheduleTools } from "../src/schedules.ts";
+import {
+  approvals,
+  artifacts,
+  auditLog,
+  messages,
+  scheduleRuns,
+  toolSources,
+  tools,
+} from "../src/schema.ts";
+import { addBuiltins, sourceOpener } from "../src/tool-settings.ts";
 import { start } from "./helpers.ts";
 
 const port = Number(process.argv[2] ?? 8799);
@@ -14,22 +26,32 @@ const token = "preview-key-that-opens-only-this-made-up-data";
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 let tried = false;
-const world = start(async function* ({ prompt }) {
-  await wait(1500);
-  if (/fail/i.test(prompt.slice(-200))) throw new Error("scripted");
-  const reply =
-    "Here is the short version.\n\n1. **Trains** leave every hour.\n2. The *9:12* is the quiet one.\n\n| Train | Price |\n| --- | --- |\n| 9:12 | 24 |\n| 10:12 | 31 |\n\nShall I keep looking?";
-  if (/halfway/i.test(prompt.slice(-200)) && !tried) {
-    tried = true;
-    yield "FIRST TRY ";
-    await wait(500);
-    throw new Error("scripted");
-  }
-  for (const part of reply.match(/.{1,6}/gs) ?? []) {
-    await wait(60);
-    yield part;
-  }
-});
+const world = start(
+  async function* ({ prompt }) {
+    await wait(1500);
+    if (/fail/i.test(prompt.slice(-200))) throw new Error("scripted");
+    const reply =
+      "Here is the short version.\n\n1. **Trains** leave every hour.\n2. The *9:12* is the quiet one.\n\n| Train | Price |\n| --- | --- |\n| 9:12 | 24 |\n| 10:12 | 31 |\n\nShall I keep looking?";
+    if (/halfway/i.test(prompt.slice(-200)) && !tried) {
+      tried = true;
+      yield "FIRST TRY ";
+      await wait(500);
+      throw new Error("scripted");
+    }
+    for (const part of reply.match(/.{1,6}/gs) ?? []) {
+      await wait(60);
+      yield part;
+    }
+  },
+  undefined,
+  undefined,
+  (row) => sourceOpener(world.vault, world.signIns, "", builtins)(row),
+);
+const builtins = {
+  schedules: scheduleTools(world.db, () => world.schedules),
+  browser: new BrowserTools(join(import.meta.dirname, "../../../node_modules/.preview-browser")),
+  code: new CodeRunner(),
+};
 const { services, api, db, vault, engine, engines } = world;
 // The helper names its engine "fake"; the app expects a real name.
 delete engines.fake;
@@ -197,6 +219,21 @@ if (!process.argv.includes("--empty")) {
       { ...log, tool: "send_email", decision: "asked", result: "none" },
     ])
     .run();
+  const rule = { repeat: "weekly" as const, days: [1, 2, 3, 4, 5], time: "08:00" };
+  const plan = await api.schedules.add({
+    botId: otto,
+    title: "Morning numbers",
+    task: "Sum up yesterday's spending in three points.",
+    rule,
+    zone: "Europe/Berlin",
+  });
+  db.insert(scheduleRuns)
+    .values([
+      { scheduleId: plan.id, outcome: "missed" },
+      { scheduleId: plan.id, outcome: "ran", messageId: 2 },
+    ])
+    .run();
+  await addBuiltins(db, services.toolbox, Object.keys(builtins));
   await api.memories.add({ botId: mira, text: "Prefers to arrive before noon." });
   await api.memories.add({ botId: mira, text: "Travels with hand luggage only." });
   await api.skills.save({

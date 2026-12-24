@@ -7,6 +7,8 @@ export interface ToolInfo {
   inputSchema: Record<string, unknown>;
   /** The source says that this changes something. We believe this, but never the opposite. */
   changes: boolean;
+  /** Only for our own tools: it changes nothing and sends nothing private, so it need not ask. */
+  safe?: boolean;
 }
 
 export interface CallResult {
@@ -21,7 +23,12 @@ export interface ToolSource {
    * Runs one action, once. Throws `NotStartedError` only when it is certain that nothing happened;
    * after any other error it may have happened.
    */
-  call(tool: string, input: Record<string, unknown>, signal?: AbortSignal): Promise<CallResult>;
+  call(
+    tool: string,
+    input: Record<string, unknown>,
+    signal?: AbortSignal,
+    botId?: string,
+  ): Promise<CallResult>;
   close(): Promise<void>;
 }
 

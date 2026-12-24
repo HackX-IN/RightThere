@@ -2,7 +2,10 @@
 
 import { useQuery } from "@tanstack/react-query";
 import {
+  AppWindow,
+  Blocks,
   Bug,
+  CalendarClock,
   CalendarDays,
   ChevronRight,
   Code2,
@@ -102,9 +105,31 @@ const PRESETS: Preset[] = [
 
 type Adding = Preset | "mcp" | "openapi" | "program" | null;
 
-const KIND_ICON = { mcp: Globe, openapi: Code2, program: SquareTerminal } as const;
+const KIND_ICON = { mcp: Globe, openapi: Code2, program: SquareTerminal, builtin: Blocks } as const;
+/** Our own parts, by the name they have on the server. */
+const BUILTIN: Record<string, { label: string; about: string; icon: LucideIcon }> = {
+  browser: {
+    label: "Browser",
+    about: "Each bot has a browser window of its own. You can watch, take over and sign in there.",
+    icon: AppWindow,
+  },
+  code: {
+    label: "Code runner",
+    about: "Python and JavaScript without network, files or access to this computer.",
+    icon: SquareTerminal,
+  },
+  schedules: {
+    label: "Schedules",
+    about: "Lets a bot plan its own work when you ask for it.",
+    icon: CalendarClock,
+  },
+};
+export const sourceLabel = ({ kind, name, target }: ToolSource) =>
+  (kind === "builtin" && BUILTIN[target]?.label) || name;
 const iconOf = (source: ToolSource) =>
-  PRESETS.find(({ address }) => address === source.target)?.icon ?? KIND_ICON[source.kind];
+  (source.kind === "builtin" && BUILTIN[source.target]?.icon) ||
+  PRESETS.find(({ address }) => address === source.target)?.icon ||
+  KIND_ICON[source.kind];
 
 export function ToolSettings() {
   const sources = useTools();
@@ -129,7 +154,7 @@ export function ToolSettings() {
             <SettingsListRow
               key={source.id}
               leading={<Icon aria-hidden="true" className="size-[18px] text-ink-secondary" />}
-              label={source.name}
+              label={sourceLabel(source)}
               onClick={() => setOpenId(source.id)}
             >
               <span className="text-body-sm text-ink-secondary">
@@ -453,6 +478,7 @@ function SourceDialog({ source, onClose }: { source: ToolSource; onClose: () => 
   const [key, setKey] = useState<string | null>(null);
   const [removing, setRemoving] = useState(false);
   const [page, setPage] = useState<string | null>(null);
+  const show = useSave((id: string) => api.browser.show({ id }));
   const refresh = useSave(() => api.tools.refresh({ id: source.id }));
   const signIn = useSave(
     () => api.tools.signIn({ id: source.id, origin: location.origin }),
@@ -473,13 +499,21 @@ function SourceDialog({ source, onClose }: { source: ToolSource; onClose: () => 
   );
   const remove = useSave(() => api.tools.remove({ id: source.id }), onClose);
   const problem =
-    signIn.error ?? refresh.error ?? saveKey.error ?? setRule.error ?? setBot.error ?? null;
+    show.error ??
+    signIn.error ??
+    refresh.error ??
+    saveKey.error ??
+    setRule.error ??
+    setBot.error ??
+    null;
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="flex max-h-[min(720px,calc(100%-3rem))] flex-col gap-0 overflow-hidden bg-app p-0 sm:max-w-[600px]">
         <DialogHeader className="shrink-0 px-8 pt-6 pb-4">
-          <DialogTitle className="text-heading3">{source.name}</DialogTitle>
-          <DialogDescription className="wrap-anywhere">{source.target}</DialogDescription>
+          <DialogTitle className="text-heading3">{sourceLabel(source)}</DialogTitle>
+          <DialogDescription className="wrap-anywhere">
+            {(source.kind === "builtin" && BUILTIN[source.target]?.about) || source.target}
+          </DialogDescription>
         </DialogHeader>
         <div className="thin-scroll min-h-0 flex-1 space-y-6 overflow-y-auto px-4 pb-8">
           {problem ? (
@@ -488,6 +522,25 @@ function SourceDialog({ source, onClose }: { source: ToolSource; onClose: () => 
             </p>
           ) : null}
           <SettingsGroup>
+            {source.target === "browser" && source.kind === "builtin"
+              ? bots.data?.map((bot) => (
+                  <SettingsRow
+                    key={bot.id}
+                    label={`${bot.name}'s window`}
+                    description="Sign in to sites there, so that the bot can use them."
+                    control={
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        disabled={show.isPending}
+                        onClick={() => show.mutate(bot.id)}
+                      >
+                        Open
+                      </Button>
+                    }
+                  />
+                ))
+              : null}
             {source.kind === "mcp" ? (
               <SettingsRow
                 label={source.access === "signed_in" ? "Signed in" : "Sign-in"}
@@ -519,7 +572,7 @@ function SourceDialog({ source, onClose }: { source: ToolSource; onClose: () => 
                 }
               />
             ) : null}
-            {source.kind === "program" ? null : (
+            {source.kind === "program" || source.kind === "builtin" ? null : (
               <SettingsRow
                 label="Key"
                 description={source.access === "key" ? "Saved, encrypted" : "None"}
@@ -616,13 +669,15 @@ function SourceDialog({ source, onClose }: { source: ToolSource; onClose: () => 
               ))}
             </SettingsGroup>
           ) : null}
-          <Button
-            variant="destructive-secondary"
-            className="mx-4"
-            onClick={() => setRemoving(true)}
-          >
-            Remove {source.name}
-          </Button>
+          {source.kind === "builtin" ? null : (
+            <Button
+              variant="destructive-secondary"
+              className="mx-4"
+              onClick={() => setRemoving(true)}
+            >
+              Remove {source.name}
+            </Button>
+          )}
         </div>
         {removing ? (
           <ConfirmDialog
@@ -651,7 +706,7 @@ export function BotTools({ botId, onManage }: { botId: string; onManage: () => v
       {sources.data?.map((source) => (
         <SettingsSwitchRow
           key={source.id}
-          label={source.name}
+          label={sourceLabel(source)}
           checked={source.botIds.includes(botId)}
           disabled={setBot.isPending}
           onCheckedChange={(on) => setBot.mutate({ id: source.id, on })}

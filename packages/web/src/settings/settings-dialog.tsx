@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import {
   Blocks,
   Brain,
+  CalendarClock,
   Cpu,
   Database,
   History,
@@ -11,6 +12,7 @@ import {
   type LucideIcon,
   Search,
   Settings,
+  Stethoscope,
   Trash2,
   XIcon,
 } from "lucide-react";
@@ -30,17 +32,36 @@ import { Field, FieldDescription, FieldLabel } from "../ui/field.tsx";
 import { Input } from "../ui/input.tsx";
 import { OptionSelect } from "../ui/option-select.tsx";
 import { ActivityLog } from "./activity.tsx";
+import { Diagnostics } from "./diagnostics.tsx";
 import { EngineRows } from "./engines.tsx";
 import { SETTINGS_CONTENT_WIDTH, SettingsGroup, SettingsRow, SettingsSwitchRow } from "./rows.tsx";
+import { ScheduleSettings } from "./schedules.tsx";
 import { ServerRow } from "./server-row.tsx";
 import { ToolSettings } from "./tools.tsx";
 
 export type SettingsSection =
-  "general" | "models" | "tools" | "activity" | "memory" | "vault" | "backup";
+  | "general"
+  | "models"
+  | "tools"
+  | "schedules"
+  | "activity"
+  | "memory"
+  | "vault"
+  | "backup"
+  | "diagnostics";
+
+interface PageProps {
+  onOpen: (threadId: string) => void;
+}
 
 const SECTIONS: Record<
   SettingsSection,
-  { label: string; icon: LucideIcon; description?: string; content: () => ReactNode }
+  {
+    label: string;
+    icon: LucideIcon;
+    description?: string;
+    content: (props: PageProps) => ReactNode;
+  }
 > = {
   general: { label: "General", icon: Settings, content: () => <General /> },
   models: {
@@ -54,6 +75,12 @@ const SECTIONS: Record<
     icon: Blocks,
     description: "What your bots can use. Anything that changes something asks you first.",
     content: () => <ToolSettings />,
+  },
+  schedules: {
+    label: "Schedules",
+    icon: CalendarClock,
+    description: "Work your bots start by themselves.",
+    content: ({ onOpen }) => <ScheduleSettings onOpen={onOpen} />,
   },
   activity: {
     label: "Activity",
@@ -79,6 +106,12 @@ const SECTIONS: Record<
     description: "One encrypted file with your bots, chats and memory.",
     content: () => <Backup />,
   },
+  diagnostics: {
+    label: "Diagnostics",
+    icon: Stethoscope,
+    description: "For finding out what is wrong. It holds no messages, names or keys.",
+    content: () => <Diagnostics />,
+  },
 };
 
 export const settingsPages = (Object.keys(SECTIONS) as SettingsSection[]).map((id) => ({
@@ -91,10 +124,12 @@ export function SettingsDialog({
   section,
   onSection,
   onClose,
+  onOpen,
 }: {
   section: SettingsSection;
   onSection: (section: SettingsSection) => void;
   onClose: () => void;
+  onOpen: (threadId: string) => void;
 }) {
   const { label, description, content } = SECTIONS[section];
   const [query, setQuery] = useState("");
@@ -142,7 +177,7 @@ export function SettingsDialog({
                 <DialogDescription className="mt-1">{description}</DialogDescription>
               ) : null}
             </header>
-            {content()}
+            {content({ onOpen })}
           </div>
         </div>
         <DialogClose

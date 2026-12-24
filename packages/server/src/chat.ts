@@ -69,8 +69,48 @@ export class Chat {
     this.#startNext();
   }
 
+  /** Lets one bot work on a task the owner set earlier. Returns the number of its reply. */
+  startTask(threadId: string, botId: string, text: string, via: Message["via"]): number {
+    const bot = this.#members(threadId).find((member) => member.id === botId);
+    if (!bot) throw new ChatError("This bot is no longer in the chat.");
+    const reply = this.#db.transaction((tx) => {
+      tx.insert(messages)
+        .values({ threadId, author: "owner", authorName: "Owner", text, status: "done", via })
+        .run();
+      tx.update(threads).set({ updatedAt: Date.now() }).where(eq(threads.id, threadId)).run();
+      return this.#queue(threadId, bot, 0, via);
+    });
+    this.#events.changed(threadId);
+    this.#startNext();
+    return reply;
+  }
+
+  /** The chat between the owner and one bot that was used last, or a new one. */
+  directThread(botId: string): string {
+    const bot = this.#db.select().from(bots).where(eq(bots.id, botId)).get();
+    if (!bot) throw new ChatError("This bot was deleted.");
+    const known = this.#db
+      .select({ id: threads.id })
+      .from(threads)
+      .innerJoin(threadBots, eq(threadBots.threadId, threads.id))
+      .where(and(eq(threads.kind, "direct"), eq(threadBots.botId, botId)))
+      .orderBy(desc(threads.updatedAt))
+      .limit(1)
+      .get();
+    if (known) return known.id;
+    return this.#db.transaction((tx) => {
+      const thread = tx
+        .insert(threads)
+        .values({ title: bot.name, kind: "direct" })
+        .returning({ id: threads.id })
+        .get();
+      tx.insert(threadBots).values({ threadId: thread.id, botId, position: 0 }).run();
+      return thread.id;
+    });
+  }
+
   /** Saves the owner's message and queues the bots that should answer. */
-  send(threadId: string, text: string): void {
+  send(threadId: string, text: string, via: Message["via"] = "app"): void {
     this.#db.transaction((tx) => {
       const members = this.#members(threadId);
       if (members.length === 0) throw new ChatError("This chat has no bots left.");
@@ -82,7 +122,7 @@ export class Chat {
         .limit(1)
         .get();
       tx.insert(messages)
-        .values({ threadId, author: "owner", authorName: "Owner", text, status: "done" })
+        .values({ threadId, author: "owner", authorName: "Owner", text, status: "done", via })
         .run();
       tx.update(threads).set({ updatedAt: Date.now() }).where(eq(threads.id, threadId)).run();
 
@@ -90,7 +130,7 @@ export class Chat {
       // Without a mention, the owner is most likely still talking to the bot that spoke last.
       const fallback = members.find((bot) => bot.id === previous?.botId) ?? members[0];
       const answering = mentioned.length > 0 ? mentioned : fallback ? [fallback] : [];
-      for (const bot of answering) this.#queue(threadId, bot, 0);
+      for (const bot of answering) this.#queue(threadId, bot, 0, via);
     });
     this.#events.changed(threadId);
     this.#startNext();
@@ -135,7 +175,8 @@ export class Chat {
       )
       .get();
     // A reply that has not started yet will see the result anyway.
-    if (!waiting) this.#queue(done.threadId, bot, 0);
+    const asked = this.#db.select().from(messages).where(eq(messages.id, done.messageId)).get();
+    if (!waiting) this.#queue(done.threadId, bot, 0, asked?.via ?? "app");
     this.#events.changed(done.threadId);
     this.#startNext();
   }
@@ -286,7 +327,7 @@ export class Chat {
         .all();
       for (const next of findMentions(text, others)) {
         if (waiting.some((queued) => queued.botId === next.id)) continue;
-        this.#queue(threadId, next, message.hop + 1);
+        this.#queue(threadId, next, message.hop + 1, message.via);
       }
     });
   }
@@ -303,8 +344,13 @@ export class Chat {
     return recent.some((earlier) => earlier.botId === message.botId && earlier.text === text);
   }
 
-  #queue(threadId: string, bot: { id: string; name: string }, hop: number): void {
-    this.#db
+  #queue(
+    threadId: string,
+    bot: { id: string; name: string },
+    hop: number,
+    via: Message["via"],
+  ): number {
+    const { lastInsertRowid } = this.#db
       .insert(messages)
       .values({
         threadId,
@@ -313,8 +359,10 @@ export class Chat {
         authorName: bot.name,
         status: "queued",
         hop,
+        via,
       })
       .run();
+    return Number(lastInsertRowid);
   }
 
   #members(threadId: string): (typeof bots.$inferSelect)[] {

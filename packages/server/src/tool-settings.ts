@@ -3,7 +3,7 @@ import type { Db } from "./db.ts";
 import { guardedFetch, isLocalHost } from "./guarded-fetch.ts";
 import { McpSource, readPrograms } from "./mcp.ts";
 import { OpenApiSource, readOpenApi } from "./openapi.ts";
-import { botToolSources, toolSources, tools } from "./schema.ts";
+import { bots, botToolSources, toolSources, tools } from "./schema.ts";
 import type { SignIns } from "./sign-in.ts";
 import { NotStartedError, type ToolSource } from "./tool-source.ts";
 import { type SourceRow, type Toolbox, ToolboxError } from "./toolbox.ts";
@@ -12,8 +12,18 @@ import type { Vault } from "./vault.ts";
 export const MAX_DESCRIPTION = 5 * 1024 * 1024;
 
 /** How the sources in the database are opened. */
-export function sourceOpener(vault: Vault, signIns: SignIns, dataDir: string) {
+export function sourceOpener(
+  vault: Vault,
+  signIns: SignIns,
+  dataDir: string,
+  builtins: Record<string, ToolSource> = {},
+) {
   return async ({ id, kind, target, description }: SourceRow): Promise<ToolSource> => {
+    if (kind === "builtin") {
+      const part = builtins[target];
+      if (!part) throw new NotStartedError("This part of RightThere is not available here.");
+      return part;
+    }
     if (kind === "program") {
       const program = (await readPrograms(dataDir))[target];
       if (!program)
@@ -26,6 +36,32 @@ export function sourceOpener(vault: Vault, signIns: SignIns, dataDir: string) {
     if (signIns.isSignedIn(id)) return McpSource.http({ url: target, auth: signIns.provider(id) });
     return McpSource.http({ url: target });
   };
+}
+
+/** Makes our own tools known. A new one is on for every bot. The gate treats them like all others. */
+export async function addBuiltins(db: Db, toolbox: Toolbox, names: string[]): Promise<void> {
+  for (const target of names) {
+    const old = db
+      .select()
+      .from(toolSources)
+      .where(and(eq(toolSources.kind, "builtin"), eq(toolSources.target, target)))
+      .get();
+    const taken = db.select().from(toolSources).where(eq(toolSources.name, target)).get();
+    const id =
+      old?.id ??
+      db.transaction((tx) => {
+        const row = tx
+          .insert(toolSources)
+          .values({ name: taken ? `rightthere_${target}` : target, kind: "builtin", target })
+          .returning()
+          .get();
+        for (const bot of tx.select({ id: bots.id }).from(bots).all()) {
+          tx.insert(botToolSources).values({ botId: bot.id, sourceId: row.id }).run();
+        }
+        return row.id;
+      });
+    await toolbox.refresh(id);
+  }
 }
 
 /** What the owner can set up. Bots have no way to reach any of this. */
@@ -119,6 +155,9 @@ export class ToolSettings {
   }
 
   async remove(id: string): Promise<void> {
+    if (this.#require(id).kind === "builtin") {
+      throw new ToolboxError("This is part of RightThere. Turn it off for your bots instead.");
+    }
     await this.#toolbox.forget(id);
     this.#db.delete(toolSources).where(eq(toolSources.id, id)).run();
     this.#signIns.forget(id);

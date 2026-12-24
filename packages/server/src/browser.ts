@@ -1,0 +1,258 @@
+import { join } from "node:path";
+import { type BrowserContext, chromium, type Locator, type Page } from "playwright-core";
+import { z } from "zod";
+import { PublicProxy, withInstalledBrowser } from "./chrome.ts";
+import { type CallResult, NotStartedError, type ToolSource } from "./tool-source.ts";
+
+const IDLE_MS = 30 * 60_000;
+const LOAD_MS = 30_000;
+const ACT_MS = 10_000;
+const MAX_PAGE_CHARS = 40_000;
+const SEARCH = "https://html.duckduckgo.com/html/?q=";
+/** DuckDuckGo asks a browser without a window whether it is a person. */
+const HIDDEN_SEARCH = "https://www.bing.com/search?q=";
+
+const ref = z.string().regex(/^(f\d+)?e\d+$/, "Use the ref from the page, such as e12.");
+const page = z.string().max(4000);
+const inputs = {
+  search: z.object({ query: z.string().min(1).max(300) }),
+  follow: z.object({ ref }),
+  read: z.object({}),
+  back: z.object({}),
+  open: z.object({ address: z.string().max(4000) }),
+  click: z.object({ page, ref, text: z.string().max(300) }),
+  fill: z.object({ page, ref, field: z.string().max(300), text: z.string().max(10_000) }),
+};
+
+const TOOLS: Record<keyof typeof inputs, { description: string; safe?: true; changes?: true }> = {
+  search: {
+    description: "Searches the web in your own browser and returns the results as a page.",
+    safe: true,
+  },
+  follow: {
+    description: "Opens a link of the current page, given by its ref, and returns the new page.",
+    safe: true,
+  },
+  read: {
+    description:
+      "Returns the current page: its address, title and content. Things you can use have a ref.",
+    safe: true,
+  },
+  back: { description: "Goes back to the page before and returns it.", safe: true },
+  open: {
+    description:
+      "Opens a web address that you write yourself. Prefer search and follow, which need no approval.",
+  },
+  click: {
+    description:
+      "Clicks a button or another element. Give the address of the page, the ref, and the element's exact text, so that the owner sees what is clicked.",
+    changes: true,
+  },
+  fill: {
+    description:
+      "Types into a field or picks an option. Give the address of the page, the ref and the field's name. Passwords and card details are typed only by the owner.",
+  },
+};
+
+/** One browser window per bot, with its own sign-ins. The owner sees it and can take over. */
+export class BrowserTools implements ToolSource {
+  readonly #dir: string;
+  readonly #headless: boolean;
+  readonly #open = new Map<string, Promise<BrowserContext>>();
+  readonly #idle = new Map<string, NodeJS.Timeout>();
+  #proxy: Promise<{ proxy: PublicProxy; server: string }> | undefined;
+
+  constructor(dir: string, headless = false) {
+    this.#dir = dir;
+    this.#headless = headless;
+  }
+
+  async list() {
+    return Object.entries(TOOLS).map(([name, { description, safe, changes }]) => ({
+      name,
+      description,
+      inputSchema: z.toJSONSchema(inputs[name as keyof typeof inputs]) as Record<string, unknown>,
+      changes: changes ?? false,
+      safe: safe ?? false,
+    }));
+  }
+
+  async call(
+    tool: string,
+    input: Record<string, unknown>,
+    _signal?: AbortSignal,
+    botId?: string,
+  ): Promise<CallResult> {
+    if (!botId) throw new NotStartedError("No bot.");
+    const current = await this.#page(botId);
+    if (tool === "search") {
+      const { query } = inputs.search.parse(input);
+      await visit(current, (this.#headless ? HIDDEN_SEARCH : SEARCH) + encodeURIComponent(query));
+    } else if (tool === "open") {
+      await visit(current, webAddress(inputs.open.parse(input).address));
+    } else if (tool === "follow") {
+      const link = await find(current, inputs.follow.parse(input).ref);
+      const address = await link.evaluate((node) => {
+        const found = (node as Element).closest("a[href]");
+        return found ? (found as HTMLAnchorElement).href : "";
+      });
+      if (!address) throw new NotStartedError("This is not a link. Use click for it.");
+      await visit(current, webAddress(unwrapped(address)));
+    } else if (tool === "back") {
+      await current.goBack({ timeout: LOAD_MS, waitUntil: "domcontentloaded" });
+    } else if (tool === "click") {
+      const wanted = inputs.click.parse(input);
+      const target = await find(current, wanted.ref, wanted.page);
+      const names = await target.evaluate(namesOf);
+      if (!names.map(plain).includes(plain(wanted.text)) || !plain(wanted.text)) {
+        throw new NotStartedError(`This element says "${names[0] ?? ""}", not "${wanted.text}".`);
+      }
+      await target.click({ timeout: ACT_MS });
+      await current.waitForLoadState("domcontentloaded", { timeout: LOAD_MS }).catch(() => {});
+      await current.waitForTimeout(800);
+    } else if (tool === "fill") {
+      const wanted = inputs.fill.parse(input);
+      const target = await find(current, wanted.ref, wanted.page);
+      if (await target.evaluate(isPrivateField)) {
+        throw new NotStartedError(
+          "Only the owner types passwords, codes and card details. Ask them to do it in your browser window.",
+        );
+      }
+      const isList = await target.evaluate((node) => node.nodeName === "SELECT");
+      if (isList) await target.selectOption({ label: wanted.text }, { timeout: ACT_MS });
+      else await target.fill(wanted.text, { timeout: ACT_MS });
+    } else if (tool !== "read") {
+      throw new NotStartedError("There is no such tool.");
+    }
+    return { text: await describe(await this.#page(botId)) };
+  }
+
+  /** Shows a bot's window, so that the owner can sign in to a site there. */
+  async show(botId: string): Promise<void> {
+    if (this.#headless)
+      throw new NotStartedError("This server has no screen to show a browser on.");
+    await (await this.#page(botId)).bringToFront();
+  }
+
+  async close(): Promise<void> {
+    const open = [...this.#open.values()];
+    this.#open.clear();
+    for (const timer of this.#idle.values()) clearTimeout(timer);
+    this.#idle.clear();
+    await Promise.all(open.map(async (one) => (await one.catch(() => undefined))?.close()));
+    (await this.#proxy)?.proxy.close();
+    this.#proxy = undefined;
+  }
+
+  async #page(botId: string): Promise<Page> {
+    let context = this.#open.get(botId);
+    if (!context) {
+      context = this.#launch(botId);
+      this.#open.set(botId, context);
+      const forget = () => this.#open.delete(botId);
+      context.then((ready) => ready.once("close", forget), forget);
+    }
+    clearTimeout(this.#idle.get(botId));
+    const idle = setTimeout(() => void context.then((ready) => ready.close()), IDLE_MS);
+    idle.unref();
+    this.#idle.set(botId, idle);
+    const ready = await context;
+    // A click may have opened a new tab, and the owner may have closed the last one.
+    return ready.pages().at(-1) ?? ready.newPage();
+  }
+
+  async #launch(botId: string): Promise<BrowserContext> {
+    this.#proxy ??= (async () => {
+      const proxy = new PublicProxy();
+      return { proxy, server: await proxy.start() };
+    })();
+    const { proxy, server } = await this.#proxy;
+    return withInstalledBrowser((found) =>
+      chromium.launchPersistentContext(join(this.#dir, botId), {
+        ...found,
+        headless: this.#headless,
+        acceptDownloads: false,
+        viewport: this.#headless ? { width: 1280, height: 860 } : null,
+        proxy: {
+          server,
+          // Chrome would otherwise go around the proxy for this computer itself.
+          bypass: "<-loopback>",
+          username: proxy.username,
+          password: proxy.password,
+        },
+        args: ["--force-webrtc-ip-handling-policy=disable_non_proxied_udp", "--disable-quic"],
+      }),
+    );
+  }
+}
+
+async function visit(current: Page, address: string): Promise<void> {
+  try {
+    await current.goto(address, { timeout: LOAD_MS, waitUntil: "domcontentloaded" });
+  } catch {
+    throw new NotStartedError("This page did not load. It may not exist or not allow visitors.");
+  }
+  await current.waitForLoadState("load", { timeout: 5000 }).catch(() => {});
+}
+
+function webAddress(text: string): string {
+  const url = URL.parse(text);
+  if (!url || !/^https?:$/.test(url.protocol) || url.username || url.password) {
+    throw new NotStartedError("Only http and https addresses can be opened.");
+  }
+  return url.href;
+}
+
+/** Search results point at the search engine, which then sends the visitor on. */
+function unwrapped(address: string): string {
+  const url = new URL(address);
+  const target = url.hostname.endsWith("duckduckgo.com") && url.searchParams.get("uddg");
+  return target || address;
+}
+
+/** The element the bot saw. After any change of page its ref means nothing any more. */
+async function find(current: Page, id: string, address?: string): Promise<Locator> {
+  if (address !== undefined && address !== current.url()) {
+    throw new NotStartedError("The browser shows another page now. Read it first.");
+  }
+  const target = current.locator(`aria-ref=${id}`);
+  if ((await target.count().catch(() => 0)) !== 1) {
+    throw new NotStartedError("This element is gone. Read the page again.");
+  }
+  return target;
+}
+
+async function describe(current: Page): Promise<string> {
+  const content = await current.ariaSnapshot({ mode: "ai", timeout: LOAD_MS });
+  const cut =
+    content.length > MAX_PAGE_CHARS
+      ? `${content.slice(0, MAX_PAGE_CHARS)}\n[The page goes on.]`
+      : content;
+  return `Address: ${current.url()}\nTitle: ${await current.title()}\n\n${cut}`;
+}
+
+const plain = (text: string) => text.replace(/\s+/g, " ").trim().toLowerCase();
+
+// The two functions below run in the page. They need the text as people see it, without hidden parts.
+function namesOf(node: Element): string[] {
+  const labels = "labels" in node ? [...((node as HTMLInputElement).labels ?? [])] : [];
+  return [
+    // biome-ignore lint/performance/useDomNodeTextContent: only what can be seen
+    (node as HTMLElement).innerText,
+    node.getAttribute("aria-label"),
+    "value" in node && /^(submit|button|reset)$/.test((node as HTMLInputElement).type)
+      ? (node as HTMLInputElement).value
+      : null,
+    // biome-ignore lint/performance/useDomNodeTextContent: only what can be seen
+    ...labels.map((label) => label.innerText),
+    node.getAttribute("title"),
+    node.querySelector("img[alt]")?.getAttribute("alt"),
+  ].filter((text): text is string => Boolean(text?.trim()));
+}
+
+function isPrivateField(node: Element): boolean {
+  const hints = ["autocomplete", "name", "id", "type"].map((key) => node.getAttribute(key) ?? "");
+  return /password|passwd|one-time-code|\botp\b|^cc-|card.?(number|num|no)|cvc|cvv|iban/i.test(
+    hints.join("\n"),
+  );
+}

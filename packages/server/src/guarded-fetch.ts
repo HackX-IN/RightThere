@@ -61,7 +61,7 @@ export function isLocalHost(hostname: string): boolean {
 }
 
 /** The connection uses exactly the addresses that were checked, so a second lookup cannot differ. */
-const publicLookup: LookupFunction = (hostname, options, callback) => {
+export const publicLookup: LookupFunction = (hostname, options, callback) => {
   resolveName(hostname, { ...options, all: true }, (error, found) => {
     if (error) return callback(error, "");
     const [first] = found;

@@ -72,10 +72,16 @@ export class Toolbox {
     this.#db.transaction((tx) => {
       const before = tx.select().from(tools).where(eq(tools.sourceId, sourceId)).all();
       tx.delete(tools).where(eq(tools.sourceId, sourceId)).run();
-      for (const info of new Map(offered.map((tool) => [tool.name, tool])).values()) {
+      const row = tx.select().from(toolSources).where(eq(toolSources.id, sourceId)).get();
+      for (const { safe, ...info } of new Map(offered.map((t) => [t.name, t])).values()) {
         const fingerprint = fingerprintOf(info);
         const old = before.find((tool) => tool.name === info.name);
-        const rule = old?.fingerprint === fingerprint || old?.rule === "off" ? old.rule : "ask";
+        const rule =
+          old?.fingerprint === fingerprint || old?.rule === "off"
+            ? old.rule
+            : safe && row?.kind === "builtin"
+              ? "allow"
+              : "ask";
         tx.insert(tools)
           .values({ ...info, sourceId, fingerprint, rule })
           .run();
@@ -159,7 +165,7 @@ export class Toolbox {
 
     if (tool.rule === "allow") {
       const id = this.#log({ ...audit, decision: "allowed", by: "rule", result: "started" });
-      const { status, result } = await this.#run(source.id, tool, checked, signal);
+      const { status, result } = await this.#run(source.id, tool, checked, caller.bot.id, signal);
       this.#db.update(auditLog).set({ result: status }).where(eq(auditLog.id, id)).run();
       return { text: outside(source.name, result), isError: status !== "done" };
     }
@@ -239,7 +245,12 @@ export class Toolbox {
       this.#log({ ...audit, decision: "blocked", by: "rule", result: "none" });
     } else {
       const logId = this.#log({ ...audit, decision: "approved", by, result: "started" });
-      ({ status, result } = await this.#run(claimed.sourceId, tool, claimed.input));
+      ({ status, result } = await this.#run(
+        claimed.sourceId,
+        tool,
+        claimed.input,
+        claimed.botId ?? undefined,
+      ));
       this.#db.update(auditLog).set({ result: status }).where(eq(auditLog.id, logId)).run();
     }
     this.#db.update(approvals).set({ status, result }).where(eq(approvals.id, claimed.id)).run();
@@ -303,11 +314,12 @@ export class Toolbox {
     sourceId: string,
     tool: ToolRow,
     input: Record<string, unknown>,
+    botId?: string,
     signal?: AbortSignal,
   ): Promise<{ status: "done" | "failed" | "unknown"; result: string }> {
     try {
       const source = await this.#source(sourceId);
-      const answer: CallResult = await source.call(tool.name, input, signal);
+      const answer: CallResult = await source.call(tool.name, input, signal, botId);
       return { status: answer.isError ? "failed" : "done", result: answer.text };
     } catch (error) {
       if (error instanceof NotStartedError) {

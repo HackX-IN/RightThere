@@ -62,7 +62,7 @@ it("does nothing until the owner approves, then does it once and tells the bot",
   expect(both.map(({ status }) => status).sort()).toEqual(["fulfilled", "rejected"]);
   await settled(threadId);
   expect(source.call).toHaveBeenCalledTimes(1);
-  expect(source.call).toHaveBeenCalledWith("send", { to: "a" }, undefined);
+  expect(source.call).toHaveBeenCalledWith("send", { to: "a" }, undefined, expect.any(String));
   expect(engine.requests.at(-1)?.prompt).toContain("It worked.");
   await expect(api.approvals.approve({ id })).rejects.toThrow("no longer waiting");
 
