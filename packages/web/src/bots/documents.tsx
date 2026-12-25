@@ -1,11 +1,14 @@
 import { useQuery } from "@tanstack/react-query";
 import { FileText, Plus, Trash2 } from "lucide-react";
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { size } from "../chat/attachment-tray.tsx";
 import { FILE_ENDINGS } from "../chat/attachments.ts";
 import { api, type Bot, errorText, useSave } from "../lib/api.ts";
 import { Button } from "../ui/button.tsx";
+import { ConfirmInline } from "../ui/confirm-inline.tsx";
 import { SectionHeading } from "../ui/section-heading.tsx";
+
+const AT_ONCE = 5;
 
 /** What the owner gave this bot to read when a task needs it. */
 export function Documents({ bot }: { bot: Bot }) {
@@ -13,8 +16,17 @@ export function Documents({ bot }: { bot: Bot }) {
     queryKey: ["documents", bot.id],
     queryFn: () => api.documents.list({ botId: bot.id }),
   });
-  const add = useSave((files: File[]) => api.documents.add({ botId: bot.id, files }));
-  const remove = useSave((id: string) => api.documents.remove({ id }));
+  // The server takes a handful at a time, so many are sent in turns.
+  const add = useSave(async (files: File[]) => {
+    for (let at = 0; at < files.length; at += AT_ONCE) {
+      await api.documents.add({ botId: bot.id, files: files.slice(at, at + AT_ONCE) });
+    }
+  });
+  const [removing, setRemoving] = useState<{ id: string; name: string } | null>(null);
+  const remove = useSave(
+    (id: string) => api.documents.remove({ id }),
+    () => setRemoving(null),
+  );
   const picker = useRef<HTMLInputElement>(null);
   return (
     <section aria-label="Documents">
@@ -48,6 +60,21 @@ export function Documents({ bot }: { bot: Bot }) {
           {errorText(add.error ?? remove.error, "Could not save that change.")}
         </p>
       ) : null}
+      {removing ? (
+        <ConfirmInline
+          asking
+          question={`Remove "${removing.name}"?`}
+          description={`${bot.name} can no longer read it.`}
+          confirmLabel="Remove"
+          className="mb-1.5 px-4"
+          busy={remove.isPending}
+          failed={remove.isError}
+          onCancel={() => setRemoving(null)}
+          onConfirm={() => remove.mutate(removing.id)}
+        >
+          {null}
+        </ConfirmInline>
+      ) : null}
       {documents.data?.length ? (
         <ul className="settings-card divide-y-[0.5px] divide-edge rounded-xl bg-menu">
           {documents.data.map((document) => (
@@ -67,7 +94,10 @@ export function Documents({ bot }: { bot: Bot }) {
                 size="icon-xs"
                 aria-label={`Remove ${document.name}`}
                 disabled={remove.isPending}
-                onClick={() => remove.mutate(document.id)}
+                onClick={() => {
+                  add.reset();
+                  setRemoving(document);
+                }}
               >
                 <Trash2 className="size-3.5" />
               </Button>
@@ -76,9 +106,11 @@ export function Documents({ bot }: { bot: Bot }) {
         </ul>
       ) : (
         <p className="px-4 text-body-sm text-ink-secondary">
-          {documents.isError
-            ? "Could not load the documents."
-            : `Add text, Word or Excel files that ${bot.name} should be able to look things up in.`}
+          {documents.isPending
+            ? "Loading…"
+            : documents.isError
+              ? "Could not load the documents."
+              : `Add text, Word or Excel files that ${bot.name} should be able to look things up in.`}
         </p>
       )}
     </section>

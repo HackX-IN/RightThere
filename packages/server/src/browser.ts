@@ -430,9 +430,15 @@ export class BrowserTools implements ToolSource {
     } else if (tool !== "read") {
       throw new NotStartedError("There is no such tool.");
     }
-    return {
-      text: await this.#describe(botId, await this.#page(botId), 1, signal),
-    };
+    try {
+      return { text: await this.#describe(botId, await this.#page(botId), 1, signal) };
+    } catch (error) {
+      if (tool === "read") throw error;
+      // What was done is done. A page that cannot be shown must not read as "nothing happened".
+      return {
+        text: "It was done, but the page that came of it could not be read. Do not do it again: read the page or ask the owner.",
+      };
+    }
   }
 
   #folder(botId: string): string {

@@ -181,6 +181,7 @@ function xlsx(zip: Zip, limit: number): string {
     let type = "";
     let at = 0;
     let value = "";
+    let held = out.length + body.length;
     for (const { name, closing, empty, inside, text } of tags(zip.read(sheet.path))) {
       if (name === "c" && !closing) {
         type = attribute(inside, "t");
@@ -190,12 +191,16 @@ function xlsx(zip: Zip, limit: number): string {
       }
       if ((name === "v" || name === "t") && !closing && !empty) value += decode(text);
       if (name === "c" && (closing || empty) && value && at >= 0 && at < MAX_COLUMNS) {
-        row[at] = type === "s" ? (shared[Number(value)] ?? "") : value;
+        // One long shared text named by many cells would otherwise fill the memory.
+        const cell = (type === "s" ? (shared[Number(value)] ?? "") : value).slice(0, limit - held);
+        row[at] = cell;
+        held += cell.length;
       }
       if (name === "row" && closing) {
         if (row.length) body += `${Array.from(row, (cell) => cell ?? "").join("\t")}\n`;
         row = [];
-        if (out.length + body.length > limit) break;
+        held = out.length + body.length;
+        if (held > limit) break;
       }
     }
     if (body) out += `## ${sheet.name}\n${body}\n`;

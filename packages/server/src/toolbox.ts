@@ -43,9 +43,15 @@ const MAX_NAME = 46;
 const MAX_STEPS = 20;
 const MAX_ABOUT = 200;
 
-/** The same look, by the same bot, in the same chat: a program's window has to be the same one too. */
-const taskKey = (thread: string, bot: string, source: string, tool: string, input: unknown) =>
-  JSON.stringify([thread, bot, source, tool, (input as { window?: unknown }).window ?? null]);
+/**
+ * The same look, by the same bot, in the same chat. What is asked for has to be the same too: words
+ * in the arguments could carry something out. A window of a program is named by its number alone,
+ * because its title changes as it is used.
+ */
+const taskKey = (thread: string, bot: string, source: string, tool: string, input: unknown) => {
+  const { window } = input as { window?: unknown };
+  return JSON.stringify([thread, bot, source, tool, window ?? input]);
+};
 
 /** The programs on the owner's computer: no rule lets a bot look at or use one without asking. */
 const everyTime = ({ kind, name }: { kind: string; name: string }) =>

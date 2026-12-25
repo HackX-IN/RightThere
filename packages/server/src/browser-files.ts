@@ -1,6 +1,7 @@
 import { readdirSync, statSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { extname, join } from "node:path";
+import { Worker } from "node:worker_threads";
 import { BlockedAddressError, guardedFetch } from "./guarded-fetch.ts";
 import { NotStartedError } from "./tool-source.ts";
 
@@ -58,39 +59,40 @@ export async function fetchFile(
 
 export const isPdf = (bytes: Uint8Array) => Buffer.from(bytes.subarray(0, 1024)).includes("%PDF-");
 
+/** A PDF from a stranger can keep its reader busy for ever, so it is read beside the app. */
+const PDF_MS = 30_000;
+const PDF_MEMORY_MB = 512;
+
 /** The words of a PDF, page by page, up to `maxChars`. */
-export async function pdfText(
+export function pdfText(
   bytes: Uint8Array,
   maxChars: number,
   signal?: AbortSignal,
 ): Promise<string> {
-  // Loaded on first use: it is large, and most bots never read a PDF.
-  const { getDocumentProxy } = await import("unpdf");
-  // pdf.js takes the buffer for itself, so it gets a copy.
-  const pdf = await getDocumentProxy(bytes.slice(), { verbosity: 0 }).catch(() => {
-    throw new NotStartedError("This PDF cannot be read. It may be damaged or need a password.");
+  const refused = "This PDF cannot be read. It may be damaged, too complex or need a password.";
+  return new Promise((resolve, reject) => {
+    const worker = new Worker(
+      join(import.meta.dirname, `pdf-worker${extname(import.meta.filename)}`),
+      {
+        workerData: { bytes, maxChars, maxPages: MAX_PDF_PAGES },
+        resourceLimits: { maxOldGenerationSizeMb: PDF_MEMORY_MB },
+      },
+    );
+    const late = AbortSignal.any([AbortSignal.timeout(PDF_MS), ...(signal ? [signal] : [])]);
+    const stop = () =>
+      end(() => reject(signal?.aborted ? signal.reason : new NotStartedError(refused)));
+    const end = (settle: () => void) => {
+      late.removeEventListener("abort", stop);
+      void worker.terminate();
+      settle();
+    };
+    late.addEventListener("abort", stop, { once: true });
+    worker.once("message", (text: unknown) =>
+      end(() => (typeof text === "string" ? resolve(text) : reject(new NotStartedError(refused)))),
+    );
+    worker.once("error", () => end(() => reject(new NotStartedError(refused))));
+    worker.once("exit", () => end(() => reject(new NotStartedError(refused))));
   });
-  try {
-    let text = "";
-    const last = Math.min(pdf.numPages, MAX_PDF_PAGES);
-    let number = 1;
-    for (; number <= last && text.length < maxChars; number++) {
-      signal?.throwIfAborted();
-      const { items } = await (await pdf.getPage(number)).getTextContent();
-      const words = items.map((item) =>
-        "str" in item ? item.str + (item.hasEOL ? "\n" : "") : "",
-      );
-      text += `[Page ${number} of ${pdf.numPages}]\n${words.join("")}\n\n`;
-    }
-    if (number <= pdf.numPages) text += "[The rest of this PDF is too long to read.]";
-    else if (!text.replace(/\[Page \d+ of \d+\]/g, "").trim()) {
-      text = `This PDF has ${pdf.numPages} pages with no text in them. They may be scanned pictures.`;
-    }
-    return text;
-  } finally {
-    await pdf.cleanup().catch(() => {});
-    await pdf.loadingTask.destroy().catch(() => {});
-  }
 }
 
 /** The names of the saved files. Folders and links are not files of ours. */

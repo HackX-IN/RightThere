@@ -171,12 +171,19 @@ function ArtifactDialog({ artifact, onClose }: { artifact: Artifact; onClose: ()
     save.reset();
   };
   const action = "rounded-full text-ink-secondary";
+  const dirty = draft !== null && draft !== artifact.content;
+  const [discarding, setDiscarding] = useState<"stop" | "close" | null>(null);
+  const discard = () => {
+    setDiscarding(null);
+    if (discarding === "close") onClose();
+    else stopEditing();
+  };
   const { icon: Icon, label } = KINDS[artifact.kind];
   return (
     <Dialog
       open
       // Escape or a click outside must not throw away what was typed.
-      onOpenChange={(open) => !open && (draft === null || draft === artifact.content) && onClose()}
+      onOpenChange={(open) => !open && (dirty ? setDiscarding("close") : onClose())}
     >
       <DialogContent
         showCloseButton={false}
@@ -185,15 +192,18 @@ function ArtifactDialog({ artifact, onClose }: { artifact: Artifact; onClose: ()
         <header className="shrink-0 border-b border-edge">
           <ConfirmInline
             tight
-            asking={deleting}
-            question={`Delete "${artifact.title}"?`}
-            description="It is deleted for good."
-            confirmLabel="Delete"
+            asking={deleting || discarding !== null}
+            question={discarding ? "Discard your changes?" : `Delete "${artifact.title}"?`}
+            description={discarding ? "What you typed is lost." : "It is deleted for good."}
+            confirmLabel={discarding ? "Discard" : "Delete"}
             className="ps-5 pe-3"
             busy={remove.isPending}
             failed={remove.isError}
-            onCancel={() => setDeleting(false)}
-            onConfirm={() => remove.mutate(undefined)}
+            onCancel={() => {
+              setDeleting(false);
+              setDiscarding(null);
+            }}
+            onConfirm={() => (discarding ? discard() : remove.mutate(undefined))}
           >
             <div className="flex h-16 items-center gap-1 ps-4 pe-3">
               <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-ink/[0.06] text-ink-secondary">
@@ -207,7 +217,11 @@ function ArtifactDialog({ artifact, onClose }: { artifact: Artifact; onClose: ()
               </div>
               {draft !== null ? (
                 <>
-                  <Button variant="ghost" size="sm" onClick={stopEditing}>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => (dirty ? setDiscarding("stop") : stopEditing())}
+                  >
                     Cancel
                   </Button>
                   <Button
@@ -219,7 +233,7 @@ function ArtifactDialog({ artifact, onClose }: { artifact: Artifact; onClose: ()
                   </Button>
                 </>
               ) : null}
-              {source && editable && draft === null ? (
+              {editable && draft === null ? (
                 <Button
                   variant="ghost"
                   size="icon-lg"
@@ -276,7 +290,6 @@ function ArtifactDialog({ artifact, onClose }: { artifact: Artifact; onClose: ()
                 <Trash2 />
               </Button>
               <DialogClose
-                disabled={draft !== null && draft !== artifact.content}
                 aria-label="Close"
                 render={<Button variant="ghost" size="icon-lg" className={action} />}
               >

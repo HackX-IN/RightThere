@@ -41,7 +41,7 @@ function WhileOpen() {
     enabled: desktop !== undefined,
   });
   // On another server the schedules run there, whatever this computer does.
-  if (connection.data?.kind === "remote") {
+  if (!desktop || connection.data?.kind === "remote") {
     return (
       <SettingsGroup>
         <SettingsRow label="Schedules run only while your server is running" />

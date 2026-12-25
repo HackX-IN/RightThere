@@ -208,9 +208,18 @@ export function useWaiting(threadId: string) {
 /** Words in a tool's name after which nothing can be called back. */
 const LASTING =
   /\b(delete|remove|trash|send|forward|reply|pay|purchase|buy|publish|post|share|merge)/i;
-/** Names that only look. A tool can act without saying that it changes things, so nothing else does. */
-const LOOKING =
-  /\b(get|list|read|search|find|fetch|query|view|lookup|windows|tabs|more|scroll|wait|hover|expand)\b/i;
+/**
+ * Names that only look, read the same way as the server reads them: the verb comes first, after the
+ * app's own name. A tool can act without saying that it changes things, so nothing else counts.
+ */
+function looks(source: string, tool: string): boolean {
+  let name = tool.toLowerCase().replaceAll("-", "_");
+  const app = `${source.toLowerCase().replaceAll("-", "_")}_`;
+  while (name.startsWith(app)) name = name.slice(app.length);
+  return /^(search|read|get|list|find|fetch|query|view|look|lookup|follow|back|forward|reload|more|scroll|wait|hover|tabs|windows|run)(_|$)/.test(
+    name,
+  );
+}
 
 const RISKS = {
   look: "Only looks. What it reads goes to the bot's model.",
@@ -219,12 +228,12 @@ const RISKS = {
   lasting: "This may not be something you can take back.",
 };
 
-export function riskOf(tool: string, harmless: boolean): keyof typeof RISKS {
+export function riskOf(source: string, tool: string, harmless: boolean): keyof typeof RISKS {
   // "notion-delete-page" and "bulkDelete" say it too.
   const words = readable(tool.replace(/([a-z])([A-Z])/g, "$1 $2"));
   if (LASTING.test(words)) return "lasting";
   if (!harmless) return "change";
-  return LOOKING.test(words) ? "look" : "act";
+  return looks(source, tool) ? "look" : "act";
 }
 
 /** Set by an answer, so that the next card takes the focus that would otherwise be lost. */
@@ -265,7 +274,7 @@ export function ApprovalBar({ waiting }: { waiting: ReturnType<typeof useWaiting
   if (!action) return null;
   // A tool that changes things always asks, so this is not offered for it.
   const harmless = source?.tools.find(({ name }) => name === action.tool)?.changes === false;
-  const risk = riskOf(action.tool, harmless);
+  const risk = riskOf(action.source, action.tool, harmless);
   const RiskIcon = risk === "look" ? Eye : risk === "lasting" ? TriangleAlert : PencilLine;
   const busy = approve.isPending || forTask.isPending || decline.isPending || always.isPending;
   const problem = approve.error ?? forTask.error ?? decline.error ?? always.error;

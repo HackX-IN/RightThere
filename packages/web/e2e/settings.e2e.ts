@@ -174,5 +174,7 @@ it("a document is added to a bot's library and removed again", async () => {
     .locator('input[aria-label="Documents to add"]')
     .setInputFiles({ name: "facts.md", mimeType: "text/markdown", buffer: Buffer.from("Milk") });
   await panel.getByRole("button", { name: "Remove facts.md" }).click();
+  // Removing is asked about first.
+  await panel.getByRole("button", { name: "Remove", exact: true }).click();
   await expect.poll(() => panel.getByText("facts.md").count()).toBe(0);
 });
