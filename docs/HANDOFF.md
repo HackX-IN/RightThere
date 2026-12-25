@@ -13,12 +13,14 @@ remote repository and nothing is published.
 
 ## Proven, and how
 
-- **Checks:** `pnpm check` passes on Windows. CI and macOS have never run.
+- **Checks:** `pnpm check` passes on Windows. CI has never run because it needs a GitHub repository. macOS has never run.
 - **Packaged Windows app, driven for real** with throwaway data: first run, a bot, settings, zoom,
   hiding to the tray, second start, quitting, and a call with a recorded voice, the real speech model
   and real Claude Code. Not tried: the installer itself, start at login, notifications.
 - **Claude Code:** real replies, handover, memory, artifact, hard kill (`packages/server/test/live.ts`).
-- **Browser:** real Chrome (`browser-live.ts`).
+- **Bots' browser and code sandbox** (decision 15): real Chrome and the real internet, on Windows
+  (`browser-live.ts`). The code sandbox has no automated test. The shared Linux computer of Phase 6 is
+  not built.
 - **Meetings:** real Chrome on a stand-in Meet page (`meeting-live.ts`). Never a real meeting.
 - **Stand-ins only:** Telegram, replies from Codex, Anthropic API, OpenAI, Gemini, OpenRouter and local
   servers, ElevenLabs and Gemini voices, every connected app (MCP).
@@ -38,8 +40,8 @@ remote repository and nothing is published.
 - **Telegram:** connect a bot in Settings, Telegram. Then test a chat, an approval and a call from a
   phone. A call needs an https address, see `docs/hosting.md`.
 - **Meeting:** add a Google Meet link in Settings, Meetings, and let the bot in.
-- **Mac:** `pnpm check`, `pnpm desktop`, then `pnpm package`.
-- **Installer:** run it once on Windows.
+- **Mac:** `pnpm check`, `pnpm desktop`, then `pnpm package`. The app still needs an `.icns` icon.
+- **Installer:** run it once on Windows, then try start at login and notifications. It is unsigned.
 - **Codex:** `codex login`, then a chat with a Codex model.
 - **Decide:** GitHub, public or private; Composio later or not.
 

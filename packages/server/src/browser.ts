@@ -207,6 +207,10 @@ async function visit(current: Page, address: string): Promise<void> {
   try {
     await current.goto(address, { timeout: LOAD_MS, waitUntil: "domcontentloaded" });
   } catch {
+    // Chrome shows its error page a moment later, which would break off the next visit.
+    await current
+      .waitForURL(/^chrome-error:/, { timeout: 1000, waitUntil: "commit" })
+      .catch(() => {});
     throw new NotStartedError("This page did not load. It may not exist or not allow visitors.");
   }
   await current.waitForLoadState("load", { timeout: 5000 }).catch(() => {});
