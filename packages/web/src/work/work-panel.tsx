@@ -1,0 +1,136 @@
+import {
+  AppWindow,
+  CalendarClock,
+  ChevronDown,
+  Globe,
+  type LucideIcon,
+  MousePointerClick,
+  Plug,
+  SquareTerminal,
+  Video,
+} from "lucide-react";
+import { useState } from "react";
+import { Input, readable } from "../chat/actions.tsx";
+import type { Bot } from "../lib/api.ts";
+import { PanelHeader } from "../shell/panel-header.tsx";
+import { Button } from "../ui/button.tsx";
+import { BrowserView } from "./browser-view.tsx";
+import { useWork, type WorkStep } from "./work.ts";
+
+const ICONS: Record<string, LucideIcon> = {
+  browser: Globe,
+  code: SquareTerminal,
+  apps: MousePointerClick,
+  schedules: CalendarClock,
+  meetings: Video,
+};
+const STATES = {
+  running: { text: "Working on it", dot: "bg-blue animate-pulse" },
+  done: { text: "Done", dot: "bg-success" },
+  failed: { text: "Did not work", dot: "bg-danger" },
+  unknown: { text: "May have happened", dot: "bg-warning" },
+};
+
+/** The first words of what the step is about, such as a search or an address. */
+function about({ input }: WorkStep): string {
+  const text = Object.values(input).find((value) => typeof value === "string" && value.trim());
+  return typeof text === "string" ? (text.trim().split("\n")[0] ?? "") : "";
+}
+
+function Step({ step, named }: { step: WorkStep; named: boolean }) {
+  const Icon = ICONS[step.source] ?? Plug;
+  const state = STATES[step.status];
+  const detail = about(step);
+  const isCode = step.source === "code";
+  return (
+    <details open={isCode && step.status === "running" ? true : undefined} className="group/step">
+      <summary className="flex min-h-11 cursor-pointer list-none items-center gap-3 rounded-xl px-2 py-1.5 outline-none hover:bg-ink/[0.045] focus-visible:outline-2 focus-visible:outline-focus">
+        <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-ink/[0.06] text-ink-secondary">
+          <Icon aria-hidden="true" className="size-4" />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-body-sm font-medium text-ink first-letter:uppercase">
+            {named ? `${step.bot}: ` : ""}
+            {isCode ? "Run code" : readable(step.tool)}
+          </span>
+          {detail ? (
+            <span className="block truncate text-label text-ink-secondary" dir="auto">
+              {detail}
+            </span>
+          ) : null}
+        </span>
+        <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${state.dot}`} />
+        <span className="sr-only">{state.text}</span>
+        <ChevronDown
+          aria-hidden="true"
+          className="size-3.5 shrink-0 text-ink-tertiary group-open/step:rotate-180"
+        />
+      </summary>
+      <div className="mt-1 mb-2 space-y-3 rounded-xl bg-ink/[0.045] px-3 py-2.5 font-mono text-label">
+        <Input input={step.input} />
+        {step.result ? (
+          <div>
+            <p className="text-ink-tertiary">result</p>
+            <p className="max-h-72 overflow-y-auto whitespace-pre-wrap break-words" dir="auto">
+              {step.result}
+            </p>
+          </div>
+        ) : null}
+      </div>
+    </details>
+  );
+}
+
+/** What the bots of a chat are doing, beside the chat. */
+export function WorkPanel({
+  threadId,
+  members,
+  askedBrowser,
+  onClose,
+}: {
+  threadId: string;
+  members: Bot[];
+  /** The bot whose browser the owner asked for. */
+  askedBrowser: string | null;
+  onClose: () => void;
+}) {
+  const steps = useWork(threadId).data ?? [];
+  const [opened, setOpened] = useState(false);
+  const used = steps.findLast(({ source }) => source === "browser")?.botId;
+  const [first] = members;
+  const shown =
+    members.find(({ id }) => id === (askedBrowser ?? used)) ?? (opened ? first : undefined);
+  const running = steps.some(({ status }) => status === "running");
+  return (
+    <>
+      <PanelHeader title={running ? "Working on it" : "Live work"} onClose={onClose} />
+      {shown ? (
+        <BrowserView key={shown.id} bot={shown} start={askedBrowser === shown.id || opened} />
+      ) : null}
+      {steps.length > 0 ? (
+        <ul className="mt-4 -mx-2" aria-label="Steps">
+          {steps.toReversed().map((step) => (
+            <li key={step.id}>
+              <Step step={step} named={members.length > 1} />
+            </li>
+          ))}
+        </ul>
+      ) : shown ? null : (
+        <div className="grid justify-items-center gap-3 px-4 py-16 text-center">
+          <AppWindow aria-hidden="true" className="size-8 text-ink-tertiary" />
+          <p className="text-body-sm text-ink-secondary">
+            Searches, web pages, code and other tools show here while they are used.
+          </p>
+        </div>
+      )}
+      {!shown && first ? (
+        <div className="mt-4 grid justify-items-center">
+          <Button variant="secondary" size="sm" onClick={() => setOpened(true)}>
+            <Globe />
+            Open {first.name}'s browser
+          </Button>
+        </div>
+      ) : null}
+    </>
+  );
+}

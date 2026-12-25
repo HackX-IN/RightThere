@@ -11,6 +11,7 @@ import { serve } from "@hono/node-server";
 import { and, asc, eq } from "drizzle-orm";
 import { createApp } from "../src/app.ts";
 import { BrowserTools } from "../src/browser.ts";
+import { BROWSER_PATH, BrowserViews } from "../src/browser-view.ts";
 import { CodeRunner } from "../src/code-runner.ts";
 import { createEngines } from "../src/providers.ts";
 import { scheduleTools } from "../src/schedules.ts";
@@ -82,6 +83,7 @@ const builtins = {
   code: new CodeRunner(),
   apps: world.services.apps,
 };
+const browserViews = new BrowserViews(builtins.browser);
 const { services, api, db, vault, engine, engines } = world;
 // The helper names its engine "fake"; the app expects a real name.
 delete engines.fake;
@@ -383,9 +385,36 @@ if (isNew) {
   }
 }
 
+/** Some finished work in the first chat, as a bot leaves it behind. */
+const [worker] = isNew ? [] : await api.bots.list();
+const place = (await api.threads.list()).find(
+  ({ kind, botIds }) => kind === "direct" && botIds[0] === worker?.id,
+);
+if (worker && place) {
+  const did = (source: string, tool: string, input: Record<string, unknown>) =>
+    services.toolbox.work.start(place.id, {
+      messageId: 0,
+      botId: worker.id,
+      bot: worker.name,
+      source,
+      tool,
+      input,
+    });
+  did("browser", "search", { query: "Night trains from Berlin to Vienna" })(
+    "done",
+    "Four results.",
+  );
+  did("code", "run", { language: "python", code: "print(sum([89, 24, 12]))" })("done", "125");
+}
+
 const hosts = [`127.0.0.1:${port}`];
 const app = createApp({
-  services: { ...services, origins: [`http://127.0.0.1:${port}`] },
+  services: {
+    ...services,
+    browser: builtins.browser,
+    browserViews,
+    origins: [`http://127.0.0.1:${port}`],
+  },
   token,
   hosts,
   origins: hosts.map((host) => `http://${host}`),
@@ -396,7 +425,7 @@ const server = serve({ fetch: app.fetch, port, hostname: "127.0.0.1" }, () =>
   console.log(`http://127.0.0.1:${port} key: ${token}`),
 );
 server.on("upgrade", (request: IncomingMessage, socket: Duplex, head: Buffer) =>
-  services.calls.upgrade(request, socket, head, {
+  (request.url === BROWSER_PATH ? browserViews : services.calls).upgrade(request, socket, head, {
     hosts,
     origins: hosts.map((host) => `http://${host}`),
   }),

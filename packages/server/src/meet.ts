@@ -100,6 +100,9 @@ export function meetJoiner(prepare?: (context: BrowserContext) => Promise<void>)
         "--use-fake-device-for-media-stream",
         "--autoplay-policy=no-user-gesture-required",
         "--mute-audio",
+        // The app shows the meeting. Its window is needed, because Meet and Teams want a real one,
+        // but not in the owner's way.
+        "--window-position=-32000,-32000",
         "--disable-backgrounding-occluded-windows",
         "--disable-renderer-backgrounding",
         "--disable-background-timer-throttling",

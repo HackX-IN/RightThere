@@ -16,6 +16,7 @@ import { serve } from "@hono/node-server";
 import { createApp } from "./app.ts";
 import { Apps } from "./apps.ts";
 import { BrowserTools } from "./browser.ts";
+import { BROWSER_PATH, BrowserViews } from "./browser-view.ts";
 import { Calls } from "./calls.ts";
 import { Chat } from "./chat.ts";
 import { CodeRunner } from "./code-runner.ts";
@@ -71,9 +72,8 @@ const vault = new Vault(
 const events = new Events();
 const engines = createEngines(vault);
 const signIns = new SignIns(vault);
-// Without a screen, as on a server, the browser runs hidden and nobody can sign in to sites with it.
-const noScreen = process.platform === "linux" && !process.env.DISPLAY;
-const browser = new BrowserTools(join(dataDir, "browser"), noScreen);
+const browser = new BrowserTools(join(dataDir, "browser"));
+const browserViews = new BrowserViews(browser);
 const apps =
   process.platform === "win32" || process.platform === "darwin" ? new Apps(db) : undefined;
 const builtins = {
@@ -153,6 +153,7 @@ const app = createApp({
     calls,
     meetings,
     browser,
+    browserViews,
     ...(apps && { apps }),
     addBuiltins: addOwnTools,
     dataDir,
@@ -165,11 +166,12 @@ const app = createApp({
   origins,
   report,
 });
+const upgrades = new Map<string, Listening | BrowserViews>([
+  [LISTEN_PATH, listening],
+  [BROWSER_PATH, browserViews],
+]);
 server.on("upgrade", (request: IncomingMessage, socket: Duplex, head: Buffer) =>
-  (request.url === LISTEN_PATH ? listening : calls).upgrade(request, socket, head, {
-    hosts,
-    origins,
-  }),
+  (upgrades.get(request.url ?? "") ?? calls).upgrade(request, socket, head, { hosts, origins }),
 );
 // One forgotten failure must not end every bot. Its message may hold content, so only its place is kept.
 process.on("unhandledRejection", (reason) => {
@@ -204,6 +206,7 @@ async function close(): Promise<void> {
   schedules.stop();
   telegram.close();
   calls.close();
+  browserViews.close();
   await stopCopies();
   await meetings.close();
   listening.close();

@@ -7,18 +7,26 @@ const CLOSE_MS = 200;
 /** Beside the chat when there is room, over it when there is not. */
 export function SidePanel({
   open,
+  wide = false,
+  quiet = false,
   onClose,
   children,
 }: {
   open: boolean;
+  /** For live work, which needs more room. It has a width of its own. */
+  wide?: boolean;
+  /** It opened by itself, so the owner may be typing elsewhere. */
+  quiet?: boolean;
   onClose: () => void;
   children: ReactNode;
 }) {
-  const { width, handle } = useWidth("panel-width", 340, 320, 560, -1);
+  const normal = useWidth("panel-width", 340, 320, 560, -1);
+  const large = useWidth("work-width", 480, 360, 860, -1);
+  const { width, handle } = wide ? large : normal;
   const ref = useRef<HTMLElement>(null);
   useEffect(() => {
-    if (open) ref.current?.focus({ preventScroll: true });
-  }, [open]);
+    if (open && !quiet) ref.current?.focus({ preventScroll: true });
+  }, [open, quiet]);
   // The content stays until the panel has slid shut.
   const [filled, setFilled] = useState(open);
   if (open && !filled) setFilled(true);

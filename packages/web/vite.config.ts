@@ -32,6 +32,8 @@ export default defineConfig({
     rolldownOptions: {
       input: ["index.html", "call.html"],
       output: {
+        // Shared files may end up needing each other. Without this, React could be used too early.
+        strictExecutionOrder: true,
         // The name of a shared file would otherwise list every part that uses it.
         chunkFileNames: ({ name }) =>
           `assets/${name.startsWith("shared") ? "shared" : "[name]"}-[hash].js`,

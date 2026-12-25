@@ -1,11 +1,11 @@
 import { readFileSync, statSync } from "node:fs";
 import { release } from "node:os";
 import { join } from "node:path";
-import { count } from "drizzle-orm";
+import { count, eq } from "drizzle-orm";
 import { z } from "zod";
 import { base, id, type Services } from "./rpc.ts";
 import { scheduleFields } from "./schedules.ts";
-import { messages, toolSources } from "./schema.ts";
+import { bots, messages, toolSources } from "./schema.ts";
 import { NotStartedError } from "./tool-source.ts";
 
 export const scheduleRoutes = {
@@ -33,10 +33,13 @@ export const scheduleRoutes = {
 };
 
 export const browserRoutes = {
-  /** Shows a bot's own browser window, for signing in to a site. */
-  show: base.input(z.object({ id })).handler(({ context: { browser }, input }) => {
-    if (!browser) throw new NotStartedError("The browser is not available here.");
-    return browser.show(input.id);
+  /** Lets the page show a bot's browser once. */
+  ticket: base.input(z.object({ id })).handler(({ context: { browserViews, db }, input }) => {
+    if (!browserViews) throw new NotStartedError("The browser is not available here.");
+    if (!db.select().from(bots).where(eq(bots.id, input.id)).get()) {
+      throw new NotStartedError("This bot no longer exists.");
+    }
+    return browserViews.ticket(input.id);
   }),
 };
 

@@ -4,6 +4,7 @@ import { z } from "zod";
 import type { Apps } from "./apps.ts";
 import { BackupError } from "./backup.ts";
 import type { BrowserTools } from "./browser.ts";
+import type { BrowserViews } from "./browser-view.ts";
 import type { Calls } from "./calls.ts";
 import { type Chat, ChatError } from "./chat.ts";
 import type { Db } from "./db.ts";
@@ -33,6 +34,7 @@ export interface Services {
   calls: Calls;
   meetings: Meetings;
   browser?: BrowserTools;
+  browserViews?: BrowserViews;
   /** Only on Windows and macOS. */
   apps?: Apps;
   /** Makes our own tools known again after a backup replaced the database. */

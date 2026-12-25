@@ -529,6 +529,12 @@ export const router = {
   calls: callRoutes,
   meetings: meetingRoutes,
   browser: browserRoutes,
+  work: {
+    /** What the bots of a chat are doing right now and did last. */
+    list: base
+      .input(z.object({ threadId: id }))
+      .handler(({ context, input }) => context.toolbox.work.list(input.threadId)),
+  },
   apps: appRoutes,
   diagnostics: diagnosticsRoutes,
   audit: auditRoutes,

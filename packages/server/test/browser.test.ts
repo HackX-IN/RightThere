@@ -13,6 +13,7 @@ const page = new Proxy(
     get: (_, name) => {
       if (name === "then") return undefined;
       if (name === "isClosed") return () => true;
+      if (name === "on" || name === "once") return () => {};
       return () => {
         throw closed;
       };
@@ -23,12 +24,13 @@ vi.mock("../src/chrome.ts", async (original) => ({
   ...(await original<typeof import("../src/chrome.ts")>()),
   withInstalledBrowser: async () => ({
     pages: () => [page],
+    on: () => {},
     once: () => {},
     close: async () => {},
   }),
 }));
 
-it("says that the window was closed when a search or a read breaks off", async () => {
+it("says that the browser was closed when a search or a read breaks off", async () => {
   const tools = new BrowserTools(tmpdir());
   for (const [tool, input] of [
     ["search", { query: "trains" }],
@@ -36,12 +38,25 @@ it("says that the window was closed when a search or a read breaks off", async (
   ] as const) {
     const failure = await tools.call(tool, input, undefined, "bot").catch((error) => error);
     expect(failure).toBeInstanceOf(NotStartedError);
-    expect(failure.message).toContain("window was closed");
+    expect(failure.message).toContain("browser was closed");
   }
   // A click may have happened before the window went away.
   const click = { page: "https://example.com", ref: "e1", text: "Buy" };
   const failure = await tools.call("click", click, undefined, "bot").catch((error) => error);
   expect(failure).not.toBeInstanceOf(NotStartedError);
+  await tools.close();
+});
+
+it("keeps the bot out while the owner uses its browser", async () => {
+  const tools = new BrowserTools(tmpdir());
+  const release = tools.hold("bot");
+  const failure = await tools.call("read", {}, undefined, "bot").catch((error) => error);
+  expect(failure).toBeInstanceOf(NotStartedError);
+  expect(failure.message).toContain("owner is using");
+  release();
+  release();
+  const after = await tools.call("read", {}, undefined, "bot").catch((error) => error);
+  expect(after.message).not.toContain("owner is using");
   await tools.close();
 });
 

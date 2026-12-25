@@ -20,7 +20,7 @@ const STATES: Record<Exclude<Action["status"], "waiting">, { text: string; dot: 
 export const readable = (tool: string) => tool.replace(/[_-]+/g, " ");
 
 /** What the owner is about to allow, whole and unshortened. */
-function Input({ input }: { input: Action["input"] }) {
+export function Input({ input }: { input: Action["input"] }) {
   const entries = Object.entries(input);
   if (entries.length === 0) return <p className="text-ink-secondary">No further details.</p>;
   return (

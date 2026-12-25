@@ -88,6 +88,8 @@ export function useLive(): boolean {
               const text = (drafts.get(event.messageId) ?? "") + event.text;
               drafts.set(event.messageId, text);
               draw(text.length);
+            } else if (event.type === "working") {
+              void queryClient.invalidateQueries({ queryKey: ["work", event.threadId] });
             } else soon(event.threadId);
           }
         } catch (error) {

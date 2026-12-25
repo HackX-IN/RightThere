@@ -7,6 +7,7 @@ import {
   ListChecks,
   Menu,
   MessageSquare,
+  PanelRight,
   PenLine,
   Phone,
   Search,
@@ -56,6 +57,10 @@ interface Props {
   drawerOpen: boolean;
   onOpenDrawer: () => void;
   onTogglePanel: () => void;
+  workOpen: boolean;
+  /** A tool runs right now. */
+  working: boolean;
+  onToggleWork: () => void;
   onOpenModels: () => void;
   onOpenMemory: () => void;
   onOpenSkills: () => void;
@@ -127,6 +132,26 @@ export function ChatColumn(props: Props) {
             <div />
           )}
           <div className="flex items-center justify-end gap-1.5">
+            {thread ? (
+              <IconTooltip label="Live work" side="bottom">
+                <Button
+                  variant="ghost"
+                  size="icon-lg"
+                  className="relative"
+                  aria-label={props.working ? "Live work, a tool is running" : "Live work"}
+                  aria-expanded={props.workOpen}
+                  onClick={props.onToggleWork}
+                >
+                  <PanelRight />
+                  {props.working ? (
+                    <span
+                      aria-hidden="true"
+                      className="absolute end-1.5 top-1.5 size-2 animate-pulse rounded-full bg-blue"
+                    />
+                  ) : null}
+                </Button>
+              </IconTooltip>
+            ) : null}
             {direct && bot ? (
               <>
                 <IconTooltip label="Call" side="bottom">

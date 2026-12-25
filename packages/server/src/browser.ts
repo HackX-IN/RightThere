@@ -1,3 +1,4 @@
+import { EventEmitter } from "node:events";
 import { readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import type { BrowserContext, Locator, Page } from "playwright-core";
@@ -10,10 +11,9 @@ const LOAD_MS = 30_000;
 const ACT_MS = 10_000;
 const MAX_PAGE_CHARS = 40_000;
 const CLOSED =
-  "Your browser window was closed before the page was ready. Tell the owner, and try again if they want.";
-const SEARCH = "https://html.duckduckgo.com/html/?q=";
+  "Your browser was closed before the page was ready. Tell the owner, and try again if they want.";
 /** DuckDuckGo asks a browser without a window whether it is a person. */
-const HIDDEN_SEARCH = "https://www.bing.com/search?q=";
+const SEARCH = "https://www.bing.com/search?q=";
 
 const ref = z.string().regex(/^(f\d+)?e\d+$/, "Use the ref from the page, such as e12.");
 const page = z.string().max(4000);
@@ -57,17 +57,21 @@ const TOOLS: Record<keyof typeof inputs, { description: string; safe?: true; cha
   },
 };
 
-/** One browser window per bot, with its own sign-ins. The owner sees it and can take over. */
+/**
+ * One browser per bot, with its own sign-ins. It has no window of its own: the owner watches it and
+ * takes over inside the app. See `BrowserViews`.
+ */
 export class BrowserTools implements ToolSource {
   readonly #dir: string;
-  readonly #headless: boolean;
+  /** Says "page" with the bot's id when its browser shows something else, opens or closes. */
+  readonly changes = new EventEmitter().setMaxListeners(100);
+  readonly #held = new Map<string, number>();
   readonly #open = new Map<string, Promise<BrowserContext>>();
   readonly #idle = new Map<string, NodeJS.Timeout>();
   #proxy: Promise<{ proxy: PublicProxy; server: string }> | undefined;
 
-  constructor(dir: string, headless = false) {
+  constructor(dir: string) {
     this.#dir = dir;
-    this.#headless = headless;
   }
 
   async list() {
@@ -87,6 +91,11 @@ export class BrowserTools implements ToolSource {
     botId?: string,
   ): Promise<CallResult> {
     if (!botId) throw new NotStartedError("No bot.");
+    if (this.#held.has(botId)) {
+      throw new NotStartedError(
+        "The owner is using your browser right now. Ask them to hand it back when they are done.",
+      );
+    }
     try {
       return await this.#act(tool, input, botId);
     } catch (error) {
@@ -102,7 +111,7 @@ export class BrowserTools implements ToolSource {
     const current = await this.#page(botId);
     if (tool === "search") {
       const { query } = inputs.search.parse(input);
-      await visit(current, (this.#headless ? HIDDEN_SEARCH : SEARCH) + encodeURIComponent(query));
+      await visit(current, SEARCH + encodeURIComponent(query));
     } else if (tool === "open") {
       await visit(current, webAddress(inputs.open.parse(input).address));
     } else if (tool === "follow") {
@@ -130,7 +139,7 @@ export class BrowserTools implements ToolSource {
       const target = await find(current, wanted.ref, wanted.page);
       if (await target.evaluate(isPrivateField)) {
         throw new NotStartedError(
-          "Only the owner types passwords, codes and card details. Ask them to do it in your browser window.",
+          "Only the owner types passwords, codes and card details. Ask them to take over your browser in Live work, beside this chat.",
         );
       }
       await checkField(target, wanted.field);
@@ -143,11 +152,33 @@ export class BrowserTools implements ToolSource {
     return { text: await describe(await this.#page(botId)) };
   }
 
-  /** Shows a bot's window, so that the owner can sign in to a site there. */
-  async show(botId: string): Promise<void> {
-    if (this.#headless)
-      throw new NotStartedError("This server has no screen to show a browser on.");
-    await (await this.#page(botId)).bringToFront();
+  /** Opens a bot's browser, so that the owner can sign in to a site there. */
+  async start(botId: string): Promise<void> {
+    await this.#page(botId);
+  }
+
+  /** The page that a bot is on. Nothing is opened for it. */
+  async showing(botId: string): Promise<Page | undefined> {
+    const context = await this.#open.get(botId)?.catch(() => undefined);
+    return context?.pages().at(-1);
+  }
+
+  /** While the owner holds it, the bot keeps its hands off. Returns what gives it back. */
+  hold(botId: string): () => void {
+    this.#held.set(botId, (this.#held.get(botId) ?? 0) + 1);
+    let isHeld = true;
+    return () => {
+      if (!isHeld) return;
+      isHeld = false;
+      const left = (this.#held.get(botId) ?? 1) - 1;
+      if (left > 0) this.#held.set(botId, left);
+      else this.#held.delete(botId);
+    };
+  }
+
+  /** Someone is busy with it, so it does not close yet. */
+  used(botId: string): void {
+    this.#idle.get(botId)?.refresh();
   }
 
   /** Deletes what the browsers of deleted bots saved, above all their sign-ins to sites. */
@@ -178,8 +209,24 @@ export class BrowserTools implements ToolSource {
     if (!context) {
       context = this.#launch(botId);
       this.#open.set(botId, context);
-      const forget = () => this.#open.delete(botId);
-      context.then((ready) => ready.once("close", forget), forget);
+      const changed = () => this.changes.emit("page", botId);
+      const forget = () => {
+        this.#open.delete(botId);
+        changed();
+      };
+      const watch = (page: Page) => {
+        page.on("framenavigated", (frame) => {
+          if (frame === page.mainFrame()) changed();
+        });
+        page.on("load", changed);
+        page.once("close", changed);
+        changed();
+      };
+      context.then((ready) => {
+        ready.once("close", forget);
+        ready.on("page", watch);
+        ready.pages().forEach(watch);
+      }, forget);
     }
     clearTimeout(this.#idle.get(botId));
     const idle = setTimeout(() => {
@@ -203,9 +250,9 @@ export class BrowserTools implements ToolSource {
     return withInstalledBrowser((found) =>
       chromium.launchPersistentContext(join(this.#dir, botId), {
         ...found,
-        headless: this.#headless,
+        headless: true,
         acceptDownloads: false,
-        viewport: this.#headless ? { width: 1280, height: 860 } : null,
+        viewport: { width: 1280, height: 860 },
         proxy: {
           server,
           // Chrome would otherwise go around the proxy for this computer itself.
@@ -219,7 +266,7 @@ export class BrowserTools implements ToolSource {
   }
 }
 
-async function visit(current: Page, address: string): Promise<void> {
+export async function visit(current: Page, address: string): Promise<void> {
   try {
     await current.goto(address, { timeout: LOAD_MS, waitUntil: "domcontentloaded" });
   } catch (error) {
@@ -233,7 +280,7 @@ async function visit(current: Page, address: string): Promise<void> {
   await current.waitForLoadState("load", { timeout: 5000 }).catch(() => {});
 }
 
-function webAddress(text: string): string {
+export function webAddress(text: string): string {
   const url = URL.parse(text);
   if (!url || !/^https?:$/.test(url.protocol) || url.username || url.password) {
     throw new NotStartedError("Only http and https addresses can be opened.");

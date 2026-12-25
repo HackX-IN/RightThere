@@ -3,6 +3,7 @@ import type { ToolResult, Tools } from "@rightthere/llm";
 import { and, asc, eq, inArray, lt } from "drizzle-orm";
 import type { Db } from "./db.ts";
 import type { Events } from "./events.ts";
+import { LiveWork } from "./live-work.ts";
 import { outside } from "./outside.ts";
 import {
   approvals,
@@ -56,11 +57,13 @@ export class Toolbox {
   readonly #open: (row: SourceRow) => Promise<ToolSource>;
   readonly #sources = new Map<string, Promise<ToolSource>>();
   readonly #running = new Set<Promise<unknown>>();
+  readonly work: LiveWork;
 
   constructor(db: Db, events: Events, open: (row: SourceRow) => Promise<ToolSource>) {
     this.#db = db;
     this.#events = events;
     this.#open = open;
+    this.work = new LiveWork(events);
   }
 
   /** After a restart: what was running may have happened, so it is never started again. */
@@ -177,7 +180,16 @@ export class Toolbox {
 
     if (tool.rule === "allow") {
       const id = this.#log({ ...audit, decision: "allowed", by: "rule", result: "started" });
+      const finish = this.work.start(caller.threadId, {
+        messageId: caller.messageId,
+        botId: caller.bot.id,
+        bot: caller.bot.name,
+        source: source.name,
+        tool: name,
+        input: checked,
+      });
       const { status, result } = await this.#run(source.id, tool, checked, caller.bot.id, signal);
+      finish(status, result);
       this.#db.update(auditLog).set({ result: status }).where(eq(auditLog.id, id)).run();
       return { text: outside(source.name, result), isError: status !== "done" };
     }
@@ -262,7 +274,16 @@ export class Toolbox {
       this.#log({ ...audit, decision: "blocked", by: "rule", result: "none" });
     } else {
       const logId = this.#log({ ...audit, decision: "approved", by, result: "started" });
+      const finish = this.work.start(claimed.threadId, {
+        messageId: claimed.messageId,
+        botId: claimed.botId ?? "",
+        bot: audit.bot,
+        source: claimed.source,
+        tool: claimed.tool,
+        input: claimed.input,
+      });
       ({ status, result } = await this.#runInTime(claimed.sourceId, tool, claimed));
+      finish(status, result);
       this.#db.update(auditLog).set({ result: status }).where(eq(auditLog.id, logId)).run();
     }
     this.#db.update(approvals).set({ status, result }).where(eq(approvals.id, claimed.id)).run();

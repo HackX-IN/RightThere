@@ -20,6 +20,9 @@ Linux computer of Phase 6.
    codex, API keys      connectors           code sandbox
 ```
 
+The page gets the live picture of a bot's browser over a WebSocket (`browser-view.ts`), and the steps of
+the tools from `live-work.ts`, which keeps them in memory only.
+
 ## Stack
 
 Electron, React, Vite, Tailwind and Base UI. Hono, oRPC and Zod. SQLite through `better-sqlite3`,

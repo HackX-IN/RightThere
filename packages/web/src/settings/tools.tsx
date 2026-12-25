@@ -25,6 +25,7 @@ import { Field, FieldDescription, FieldLabel } from "../ui/field.tsx";
 import { Input } from "../ui/input.tsx";
 import { OptionSelect } from "../ui/option-select.tsx";
 import { Textarea } from "../ui/textarea.tsx";
+import { showBrowser } from "../work/work.ts";
 import { SettingsGroup, SettingsListRow, SettingsRow, SettingsSwitchRow } from "./rows.tsx";
 import { FormActions, FormCard, Subpage } from "./subpage.tsx";
 
@@ -94,7 +95,8 @@ const KIND_ICON = { mcp: Globe, openapi: Code2, program: SquareTerminal, builtin
 const BUILTIN: Record<string, { label: string; about: string; icon: LucideIcon }> = {
   browser: {
     label: "Browser",
-    about: "Each bot has a browser window of its own. You can watch, take over and sign in there.",
+    about:
+      "Each bot has a browser of its own. Watch it beside the chat, take over and sign in there.",
     icon: AppWindow,
   },
   apps: {
@@ -548,7 +550,6 @@ function SourcePage({ source, onBack }: { source: ToolSource; onBack: () => void
   const [key, setKey] = useState<string | null>(null);
   const [removing, setRemoving] = useState(false);
   const [page, setPage] = useState<string | null>(null);
-  const show = useSave((id: string) => api.browser.show({ id }));
   const refresh = useSave(() => api.tools.refresh({ id: source.id }));
   const signIn = useSave(
     () => api.tools.signIn({ id: source.id, origin: location.origin }),
@@ -569,13 +570,7 @@ function SourcePage({ source, onBack }: { source: ToolSource; onBack: () => void
   );
   const remove = useSave(() => api.tools.remove({ id: source.id }), onBack);
   const problem =
-    show.error ??
-    signIn.error ??
-    refresh.error ??
-    saveKey.error ??
-    setRule.error ??
-    setBot.error ??
-    null;
+    signIn.error ?? refresh.error ?? saveKey.error ?? setRule.error ?? setBot.error ?? null;
   return (
     <Subpage
       title={sourceLabel(source)}
@@ -595,15 +590,10 @@ function SourcePage({ source, onBack }: { source: ToolSource; onBack: () => void
           ? bots.data?.map((bot) => (
               <SettingsRow
                 key={bot.id}
-                label={`${bot.name}'s window`}
+                label={`${bot.name}'s browser`}
                 description="Sign in to sites there, so that the bot can use them."
                 control={
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    disabled={show.isPending}
-                    onClick={() => show.mutate(bot.id)}
-                  >
+                  <Button variant="secondary" size="sm" onClick={() => showBrowser(bot.id)}>
                     Open
                   </Button>
                 }

@@ -14,7 +14,7 @@ The code is in a **private** repository: https://github.com/HackX-IN/RightThere.
 
 ## Proven, and how
 
-- **Checks:** `pnpm check` (379 tests) and `pnpm e2e` (23 journeys in a real browser) pass on Windows.
+- **Checks:** `pnpm check` (392 tests) and `pnpm e2e` (24 journeys in a real browser) pass on Windows.
   CI ran on Windows, macOS and Ubuntu.
 - **Installer on the owner's PC:** installs, makes its Start menu entry, starts, shows the first run.
   Installing over an older copy keeps the bots. Uninstalling was not tried.
@@ -22,8 +22,13 @@ The code is in a **private** repository: https://github.com/HackX-IN/RightThere.
   tray, and a real Windows notification while hidden. Start at login writes and removes its Windows
   entry; no restart was tried. The click on a notification was simulated, not made on the real one.
   Windows itself reports the sidebar button as clickable and the empty header as the drag area.
-- **Claude Code:** real replies, handover, memory, artifact, hard kill (`packages/server/test/live.ts`),
+- **Claude Code in the installed app:** signed in; a real chat with a right answer, memory, and a web search with
+  its source (one try failed first, see the note on closed browsers in `browser.ts`).
+- **Claude Code from source:** real replies, handover, memory, artifact, hard kill (`packages/server/test/live.ts`),
   before the last change of the prompts. The list of models comes from the real program.
+- **Live work panel:** real Chrome shown in the panel; address, clicks, typing and scrolling on the real
+  Wikipedia, in light and dark. Known limit: the list of a native drop-down is not in the picture, the
+  arrow keys work. No sign-in to a real site was tried.
 - **Bots' browser and code sandbox:** real Chrome and the real internet, on Windows (`browser-live.ts`).
 - **Meetings:** real Chrome on stand-in Meet and Teams pages (`meeting-live.ts`). Never a real meeting.
 - **Listening along (Zoom and others):** speech played on the computer was written down. The microphone
@@ -44,9 +49,10 @@ The code is in a **private** repository: https://github.com/HackX-IN/RightThere.
 
 ## Waiting on the owner
 
-- **Claude Code** was signed out on 2026-12-25: `claude auth login`, then a chat and a call.
-- **Telegram:** connect a bot in Settings, Telegram. Then test a chat, an approval and a call from a
-  phone. A call needs an https address, see `docs/hosting.md`.
+- **A call** with a bot, now that Claude Code is signed in.
+- **Telegram:** a bot is connected, but nobody is allowed to use it yet. Write to it from the phone, then
+  Settings, Telegram, Allow. Then test a chat and an approval. A call needs an https address, see
+  `docs/hosting.md`.
 - **Meeting:** add a Google Meet and a Teams link in Settings, Meetings, and let the bot in.
 - **Mac:** `pnpm check`, `pnpm desktop`, then `pnpm package`.
 - **Codex:** `codex login`, then a chat with a Codex model.
@@ -57,6 +63,8 @@ The code is in a **private** repository: https://github.com/HackX-IN/RightThere.
 - The packaged app must keep `asar: false`: the speech engine cannot load from an archive.
 - pnpm refuses packages younger than a day. Do not let it add `minimumReleaseAgeExclude`; pin an older
   version instead.
+- `strictExecutionOrder` in `packages/web/vite.config.ts` must stay: the shared files load each other in
+  a circle, and without it the page stays blank.
 - React removes a closed dialog at once. `packages/web/src/lib/leave.ts` lets it fade out.
 - Claude Code's list of models comes from its undocumented `initialize` answer. If that changes, the
   app falls back to Sonnet, Haiku and Opus.

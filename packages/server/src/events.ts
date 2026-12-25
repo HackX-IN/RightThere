@@ -3,7 +3,9 @@ import { EventEmitter, on } from "node:events";
 export type AppEvent =
   /** Something changed: fetch it again. Without a thread, anything may have changed. */
   | { type: "changed"; threadId?: string }
-  | { type: "typing"; threadId: string; messageId: number; text: string };
+  | { type: "typing"; threadId: string; messageId: number; text: string }
+  /** A bot started or finished something: see `LiveWork`. */
+  | { type: "working"; threadId: string };
 
 export class Events {
   readonly #emitter = new EventEmitter().setMaxListeners(100);
@@ -14,6 +16,10 @@ export class Events {
 
   typing(threadId: string, messageId: number, text: string): void {
     this.#emit({ type: "typing", threadId, messageId, text });
+  }
+
+  working(threadId: string): void {
+    this.#emit({ type: "working", threadId });
   }
 
   async *listen(signal?: AbortSignal): AsyncGenerator<AppEvent> {

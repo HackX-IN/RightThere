@@ -33,7 +33,7 @@ show("endless", await run("javascript", "while(true){}"));
 await code.close();
 
 const dir = mkdtempSync(join(tmpdir(), "rightthere-browser-"));
-const browser = new BrowserTools(dir, true);
+const browser = new BrowserTools(dir);
 const use = async (tool: string, input: Record<string, unknown>) => {
   try {
     return (await browser.call(tool, input, undefined, "bot")).text;
