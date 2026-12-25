@@ -50,6 +50,33 @@ it("a call without the speech model leads to the page that sets it up", async ()
   await page.getByRole("dialog", { name: "Voice" }).getByText("Speech model").waitFor();
 });
 
+it("a voice message is written down, stays playable, and can be thrown away", async () => {
+  const { page, api, ids, ears } = await withEars();
+  Object.assign(ears, { transcribe: async () => "Which train should I take?" });
+  await page.getByRole("button", { name: "Record a voice message" }).click();
+  await page.getByRole("button", { name: "Discard recording" }).click();
+  await page.getByRole("button", { name: "Record a voice message" }).click();
+  const send = page.getByRole("button", { name: "Send voice message" });
+  await expect.poll(() => send.isEnabled(), { timeout: 8000 }).toBe(true);
+  await send.click();
+  await log(page).getByText("Which train should I take?").waitFor();
+  await log(page).getByText("Hello from the bot.").waitFor();
+  await log(page).getByRole("button", { name: "Play voice message" }).click();
+  await log(page).getByRole("button", { name: "Pause" }).waitFor();
+  const { messages } = await api.messages.list({ threadId: ids.Kit?.threadId ?? "" });
+  expect(messages).toHaveLength(2);
+  expect(messages[0]?.files).toMatchObject([{ type: "audio/wav" }]);
+});
+
+it("a voice message without the speech model offers to get it", async () => {
+  const { page } = await openApp();
+  await page.getByRole("button", { name: "Record a voice message" }).click();
+  const bar = page.getByRole("region", { name: "Voice message" });
+  await bar.getByRole("button", { name: "Download" }).waitFor();
+  await bar.getByRole("button", { name: "Close" }).click();
+  await page.getByRole("combobox", { name: "Message Kit" }).waitFor();
+});
+
 it("a meeting is planned for tomorrow and can be cancelled", async () => {
   const { page, api } = await withEars();
   const settings = await openSettings(page, "Meetings");

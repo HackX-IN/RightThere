@@ -179,3 +179,15 @@ it("the list behind the plus button finds bots by their name only", async () => 
   await page.keyboard.press("Enter");
   await isOpen(page, "Zoe");
 });
+
+it("a bot wears a drawn avatar, and it is still there after a restart of the page", async () => {
+  const { page, api } = await openApp();
+  await page.getByRole("button", { name: "Bot details" }).click();
+  const change = page.getByRole("button", { name: "Change how it looks" });
+  await change.click();
+  await page.getByRole("button", { name: "Thumbs" }).click();
+  await page.getByRole("button", { name: "Avatar 2" }).click();
+  await expect.poll(async () => (await api.bots.list())[0]?.avatar).toMatch(/:thumbs:[a-z0-9]+$/);
+  await page.reload();
+  await page.locator('.drawn-avatar img[src^="data:image/svg+xml"]').first().waitFor();
+});

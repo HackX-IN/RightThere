@@ -3,6 +3,7 @@ import {
   ChevronLeft,
   ChevronRight,
   LogOut,
+  MessageCircle,
   MoreHorizontal,
   Pencil,
   Pin,
@@ -425,13 +426,17 @@ function BotChats({
         </button>
       </div>
       {unfolded ? (
-        <div id={id} className="mt-0.5 mb-1 animate-rise space-y-px ps-[46px]">
-          {shown.map((chat) => row(chat, "sub"))}
+        <div id={id} className="chat-tree mt-0.5 mb-1 animate-rise">
+          {shown.map((chat) => (
+            <div key={chat.id} className="chat-branch">
+              {row(chat, "sub")}
+            </div>
+          ))}
           {chats.length > SHOWN_CHATS ? (
             <button
               type="button"
               onClick={() => setAll(!all)}
-              className="h-7 rounded-lg px-2.5 text-label text-ink-secondary outline-none hover:text-ink focus-visible:outline-2 focus-visible:outline-focus"
+              className="ms-11 h-7 rounded-lg px-2.5 text-label text-ink-secondary outline-none hover:text-ink focus-visible:outline-2 focus-visible:outline-focus"
             >
               {all ? "Show fewer" : `Show ${chats.length - SHOWN_CHATS} more`}
             </button>
@@ -510,12 +515,19 @@ function Row({
     >
       {shape === "sub" ? (
         <>
-          {unread || mood === "thinking" ? (
-            <span
+          <span className="relative shrink-0">
+            <MessageCircle
               aria-hidden="true"
-              className={`size-1.5 shrink-0 rounded-full bg-blue ${unread ? "" : "animate-pulse"}`}
+              className={`size-3.5 ${selected || unread ? "text-ink" : "text-ink-tertiary"}`}
+              strokeWidth={1.75}
             />
-          ) : null}
+            {unread || mood === "thinking" ? (
+              <span
+                aria-hidden="true"
+                className={`absolute -end-0.5 -top-0.5 size-2 rounded-full bg-blue ring-2 ring-(--tile) ${unread ? "" : "animate-pulse"}`}
+              />
+            ) : null}
+          </span>
           <span
             dir="auto"
             className={`min-w-0 flex-1 truncate text-body-sm ${selected || unread ? "font-medium text-ink" : "text-ink-secondary"}`}

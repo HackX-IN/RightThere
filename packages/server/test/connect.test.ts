@@ -74,7 +74,7 @@ it("connects an app of the Claude account once, for every bot, with only the too
   expect(names).not.toContain("surprise");
   expect(source?.tools.every(({ rule }) => rule === "ask")).toBe(true);
 
-  settings.allowReading(source?.id ?? "");
+  await settings.allowReading(source?.id ?? "");
   const rules = Object.fromEntries(
     db
       .select()
@@ -109,7 +109,7 @@ it("refuses an unknown app, a foreign address to come back to, and a shortcut fo
     api.tools.connect({ app: "notion", origin: "https://evil.example" }),
   ).rejects.toThrow();
   const { id } = await api.tools.add({ name: "x", kind: "mcp", target: "https://x.example" });
-  expect(() => settings.allowReading(id)).toThrow("each tool");
+  await expect(settings.allowReading(id)).rejects.toThrow("each tool");
 });
 
 it("reads the calendar for the owner, notes it down, and never runs a tool that changes things", async () => {

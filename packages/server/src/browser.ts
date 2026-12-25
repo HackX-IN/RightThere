@@ -11,6 +11,9 @@ const IDLE_MS = 30 * 60_000;
 const LOAD_MS = 30_000;
 const ACT_MS = 10_000;
 const MAX_PAGE_CHARS = 40_000;
+const MAX_PARTS = 20;
+const ONLY_OWNER =
+  "Only the owner types passwords, codes and card details. Ask them to take over your browser in Live work, beside this chat.";
 const CLOSED =
   "Your browser was closed before the page was ready. Tell the owner, and try again if they want.";
 /**
@@ -28,9 +31,35 @@ const inputs = {
   }),
   read: z.object({}),
   back: z.object({}),
+  forward: z.object({}),
+  reload: z.object({}),
+  more: z.object({ part: z.int().min(2).max(MAX_PARTS) }),
+  scroll: z.object({ to: z.enum(["down", "up", "top", "bottom"]) }),
+  wait: z.object({ seconds: z.int().min(1).max(10) }),
+  hover: z.object({ ref }),
+  expand: z.object({ ref }),
+  tabs: z.object({
+    show: z.int().min(1).max(50).optional(),
+    close: z.int().min(1).max(50).optional(),
+  }),
   open: z.object({ address: z.string().max(4000) }),
   click: z.object({ page, ref, text: z.string().max(300) }),
   fill: z.object({ page, ref, field: z.string().max(300), text: z.string().max(10_000) }),
+  press: z.object({
+    page,
+    ref,
+    field: z.string().max(300),
+    key: z.enum([
+      "Enter",
+      "Escape",
+      "Tab",
+      "Space",
+      "ArrowUp",
+      "ArrowDown",
+      "ArrowLeft",
+      "ArrowRight",
+    ]),
+  }),
 };
 
 const TOOLS: Record<keyof typeof inputs, { description: string; safe?: true; changes?: true }> = {
@@ -50,6 +79,36 @@ const TOOLS: Record<keyof typeof inputs, { description: string; safe?: true; cha
     safe: true,
   },
   back: { description: "Goes back to the page before and returns it.", safe: true },
+  forward: { description: "Goes forward again after back, and returns that page.", safe: true },
+  reload: { description: "Loads the current page again and returns it.", safe: true },
+  more: {
+    description:
+      "Returns a later part of a long page. When a page ends with a note that it goes on, ask for part 2, then 3.",
+    safe: true,
+  },
+  scroll: {
+    description:
+      "Scrolls the page and returns it. Use it when a page loads more while you scroll down.",
+    safe: true,
+  },
+  wait: {
+    description: "Waits some seconds and returns the page, for a page that is still loading.",
+    safe: true,
+  },
+  hover: {
+    description: "Holds the mouse over an element, which opens some menus, and returns the page.",
+    safe: true,
+  },
+  expand: {
+    description:
+      "Opens or closes a menu, a tab or a folded part of the page, and returns the page. Needs no approval, so prefer it to click for these.",
+    safe: true,
+  },
+  tabs: {
+    description:
+      "Lists the open tabs with their numbers. With show it goes to that tab, with close it closes that one.",
+    safe: true,
+  },
   open: {
     description:
       "Opens a web address that you write yourself. Prefer search and follow, which need no approval.",
@@ -62,6 +121,11 @@ const TOOLS: Record<keyof typeof inputs, { description: string; safe?: true; cha
   fill: {
     description:
       "Types into a field or picks an option. Give the address of the page, the ref and the field's name. Passwords and card details are typed only by the owner.",
+  },
+  press: {
+    description:
+      "Presses a key in a field or on an element, such as Enter to send a search. Give the address of the page, the ref and the element's name.",
+    changes: true,
   },
 };
 
@@ -83,6 +147,8 @@ export class BrowserTools implements ToolSource {
   readonly #held = new Map<string, number>();
   readonly #open = new Map<string, Promise<BrowserContext>>();
   readonly #idle = new Map<string, NodeJS.Timeout>();
+  /** The tab that each bot is on. */
+  readonly #front = new Map<string, Page>();
   /** The addresses that each bot found last, so that it can open them without writing them itself. */
   readonly #found = new Map<string, string[]>();
   readonly #webSearch: WebSearch | undefined;
@@ -167,6 +233,42 @@ export class BrowserTools implements ToolSource {
       await visit(current, webAddress(unwrapped(address)));
     } else if (tool === "back") {
       await current.goBack({ timeout: LOAD_MS, waitUntil: "domcontentloaded" });
+    } else if (tool === "forward") {
+      await current.goForward({ timeout: LOAD_MS, waitUntil: "domcontentloaded" });
+    } else if (tool === "reload") {
+      // Not the reload of the browser: that would send a form a second time.
+      await visit(current, webAddress(current.url()));
+    } else if (tool === "more") {
+      return { text: await describe(current, inputs.more.parse(input).part) };
+    } else if (tool === "scroll") {
+      await current.evaluate(scrollPage, inputs.scroll.parse(input).to);
+      await current.waitForTimeout(900);
+    } else if (tool === "wait") {
+      await current.waitForTimeout(inputs.wait.parse(input).seconds * 1000);
+    } else if (tool === "hover") {
+      await (await find(current, inputs.hover.parse(input).ref)).hover({ timeout: ACT_MS });
+      await current.waitForTimeout(400);
+    } else if (tool === "expand") {
+      const target = await find(current, inputs.expand.parse(input).ref);
+      if (!(await target.evaluate(onlyUnfolds))) {
+        throw new NotStartedError(
+          "This may do more than open a part of the page. Use click for it.",
+        );
+      }
+      await target.click({ timeout: ACT_MS });
+      await current.waitForTimeout(500);
+    } else if (tool === "tabs") {
+      return { text: await this.#tabs(botId, current, inputs.tabs.parse(input)) };
+    } else if (tool === "press") {
+      const wanted = inputs.press.parse(input);
+      const target = await find(current, wanted.ref, wanted.page);
+      if (await target.evaluate(isPrivateField)) {
+        throw new NotStartedError(ONLY_OWNER);
+      }
+      await checkField(target, wanted.field);
+      await target.press(wanted.key, { timeout: ACT_MS });
+      await current.waitForLoadState("domcontentloaded", { timeout: LOAD_MS }).catch(() => {});
+      await current.waitForTimeout(800);
     } else if (tool === "click") {
       const wanted = inputs.click.parse(input);
       const target = await find(current, wanted.ref, wanted.page);
@@ -181,9 +283,7 @@ export class BrowserTools implements ToolSource {
       const wanted = inputs.fill.parse(input);
       const target = await find(current, wanted.ref, wanted.page);
       if (await target.evaluate(isPrivateField)) {
-        throw new NotStartedError(
-          "Only the owner types passwords, codes and card details. Ask them to take over your browser in Live work, beside this chat.",
-        );
+        throw new NotStartedError(ONLY_OWNER);
       }
       await checkField(target, wanted.field);
       const isList = await target.evaluate((node) => node.nodeName === "SELECT");
@@ -195,6 +295,46 @@ export class BrowserTools implements ToolSource {
     return { text: await describe(await this.#page(botId)) };
   }
 
+  async #tabs(
+    botId: string,
+    current: Page,
+    { show, close }: { show?: number | undefined; close?: number | undefined },
+  ): Promise<string> {
+    const context = current.context();
+    const tab = (number: number) => {
+      const found = context.pages()[number - 1];
+      if (!found) throw new NotStartedError("There is no tab with this number.");
+      return found;
+    };
+    const shown = show === undefined ? undefined : tab(show);
+    if (close !== undefined) {
+      const gone = tab(close);
+      if (context.pages().length === 1) throw new NotStartedError("This is the only tab.");
+      await gone.close();
+    }
+    if (shown && !shown.isClosed()) {
+      this.#front.set(botId, shown);
+      this.changes.emit("page", botId);
+      return describe(shown);
+    }
+    const now = await this.#page(botId);
+    const lines = await Promise.all(
+      context.pages().map(async (one, index) => {
+        const title = await one.title().catch(() => "");
+        return `${index + 1}. ${title}: ${one.url()}${one === now ? " (you are here)" : ""}`;
+      }),
+    );
+    return `Tabs:\n${lines.join("\n")}`;
+  }
+
+  /** The chosen tab, or the newest one when that is closed. */
+  #shown(botId: string, context: BrowserContext): Page | undefined {
+    const front = this.#front.get(botId);
+    return front && !front.isClosed() && front.context() === context
+      ? front
+      : context.pages().at(-1);
+  }
+
   /** Opens a bot's browser, so that the owner can sign in to a site there. */
   async start(botId: string): Promise<void> {
     await this.#page(botId);
@@ -203,7 +343,7 @@ export class BrowserTools implements ToolSource {
   /** The page that a bot is on. Nothing is opened for it. */
   async showing(botId: string): Promise<Page | undefined> {
     const context = await this.#open.get(botId)?.catch(() => undefined);
-    return context?.pages().at(-1);
+    return context && this.#shown(botId, context);
   }
 
   /** While the owner holds it, the bot keeps its hands off. Returns what gives it back. */
@@ -255,6 +395,7 @@ export class BrowserTools implements ToolSource {
       const changed = () => this.changes.emit("page", botId);
       const forget = () => {
         this.#open.delete(botId);
+        this.#front.delete(botId);
         changed();
       };
       const watch = (page: Page) => {
@@ -267,7 +408,11 @@ export class BrowserTools implements ToolSource {
       };
       context.then((ready) => {
         ready.once("close", forget);
-        ready.on("page", watch);
+        ready.on("page", (page) => {
+          // What a click opens in a new tab is what the bot wanted to see.
+          this.#front.set(botId, page);
+          watch(page);
+        });
         ready.pages().forEach(watch);
       }, forget);
     }
@@ -279,8 +424,8 @@ export class BrowserTools implements ToolSource {
     idle.unref();
     this.#idle.set(botId, idle);
     const ready = await context;
-    // A click may have opened a new tab, and the owner may have closed the last one.
-    return ready.pages().at(-1) ?? ready.newPage();
+    // The owner may have closed the last one.
+    return this.#shown(botId, ready) ?? ready.newPage();
   }
 
   async #launch(botId: string): Promise<BrowserContext> {
@@ -359,19 +504,44 @@ export async function checkField(target: Locator, field: string): Promise<void> 
   }
 }
 
-async function describe(current: Page): Promise<string> {
+async function describe(current: Page, part = 1): Promise<string> {
   const content = await current.ariaSnapshot({ mode: "ai", timeout: LOAD_MS });
+  const parts = Math.min(MAX_PARTS, Math.max(1, Math.ceil(content.length / MAX_PAGE_CHARS)));
+  if (part > parts) throw new NotStartedError(`This page has only ${parts} parts.`);
+  const text = content.slice((part - 1) * MAX_PAGE_CHARS, part * MAX_PAGE_CHARS);
   const cut =
-    content.length > MAX_PAGE_CHARS
-      ? `${content.slice(0, MAX_PAGE_CHARS)}\n[The page goes on.]`
-      : content;
+    part < parts
+      ? `${text}\n[The page goes on. This is part ${part} of ${parts}. Use more for part ${part + 1}.]`
+      : text;
   return `Address: ${current.url()}\nTitle: ${await current.title()}\n\n${cut}`;
 }
 
 const NO_NAME = "field without a name";
 const plain = (text: string) => text.replace(/\s+/g, " ").trim().toLowerCase();
 
-// The two functions below run in the page. They need the text as people see it, without hidden parts.
+// The functions below run in the page.
+function scrollPage(to: "down" | "up" | "top" | "bottom"): void {
+  const step = innerHeight * 0.85;
+  if (to === "top") scrollTo(0, 0);
+  else if (to === "bottom") scrollTo(0, document.documentElement.scrollHeight);
+  else scrollBy(0, to === "down" ? step : -step);
+}
+
+/** Something that by its own words only shows or hides a part of the page, and sends no form. */
+function onlyUnfolds(node: Element): boolean {
+  if (node.closest("a[href]:not([href^='#'])")) return false;
+  const button = node.closest("button, input");
+  const type = (button as HTMLButtonElement | null)?.type;
+  if (button && (button as HTMLButtonElement).form && type !== "button") return false;
+  return (
+    node.closest("summary") !== null ||
+    node.getAttribute("role") === "tab" ||
+    node.hasAttribute("aria-expanded") ||
+    /^(true|menu|listbox|dialog|tree|grid)$/.test(node.getAttribute("aria-haspopup") ?? "")
+  );
+}
+
+// These need the text as people see it, without hidden parts.
 function namesOf(node: Element): string[] {
   const labels = "labels" in node ? [...((node as HTMLInputElement).labels ?? [])] : [];
   const labelled = (node.getAttribute("aria-labelledby") ?? "").split(/\s+/).filter(Boolean);

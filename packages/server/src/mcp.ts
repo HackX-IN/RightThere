@@ -99,6 +99,7 @@ export class McpSource implements ToolSource {
           inputSchema: tool.inputSchema as Record<string, unknown>,
           changes:
             tool.annotations?.readOnlyHint === false || tool.annotations?.destructiveHint === true,
+          safe: tool.annotations?.readOnlyHint === true && !tool.annotations.destructiveHint,
         }));
     }, signal);
   }

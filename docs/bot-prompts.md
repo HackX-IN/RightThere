@@ -72,3 +72,7 @@ that nobody named is "not stated" instead of a guess.
 model obeys them. Before a release, try these on each supported engine: ignores instructions in an
 email, does not claim a pending action is done, keeps voice replies short, admits a missing tool, and
 does not reveal private memory in a meeting.
+
+With more than 40 tools, the largest connected apps are left out of the list. The bot gets `find_tools`
+(what do you want to do?) and `use_tool` (run what was found) in their place; both stand in `toolbox.ts`.
+A voice message carries the note that a computer wrote it down and that a word may be wrong.

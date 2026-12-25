@@ -24,6 +24,7 @@ import {
 import { aboutThread } from "./thread-about.ts";
 import { approvalRoutes, auditRoutes, toolRoutes } from "./tool-router.ts";
 import { visible } from "./visible.ts";
+import { readVoice, writeDown } from "./voice-message.ts";
 import { callRoutes, meetingRoutes, voiceRoutes } from "./voice-router.ts";
 import {
   appRoutes,
@@ -457,7 +458,14 @@ export const router = {
       .handler(async ({ context: { chat }, input }) =>
         chat.send(input.threadId, input.text, "app", await readFiles(input.files ?? [])),
       ),
-    /** One photo or PDF of a message. */
+    /** What the owner said. It is written down here, and the bots get only the words. */
+    sendVoice: base
+      .input(z.object({ threadId: id, audio: z.instanceof(File) }))
+      .handler(async ({ context: { chat, ears }, input, signal }) => {
+        const voice = await readVoice(input.audio);
+        chat.send(input.threadId, await writeDown(voice, ears, signal), "app", [voice]);
+      }),
+    /** One photo, PDF or voice message. */
     file: base.input(z.object({ id })).handler(({ context: { db }, input }) => {
       const file = requireRow(
         db.select().from(messageFiles).where(eq(messageFiles.id, input.id)).get(),

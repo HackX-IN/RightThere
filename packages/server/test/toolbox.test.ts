@@ -1,5 +1,6 @@
+import type { Tools } from "@rightthere/llm";
 import { eq } from "drizzle-orm";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { outside } from "../src/outside.ts";
 import { approvals } from "../src/schema.ts";
 import { NotStartedError, type ToolInfo, type ToolSource } from "../src/tool-source.ts";
@@ -316,4 +317,84 @@ it("follows a change of the permission in the middle of a reply", async () => {
   expect(answers[0]).toContain("It worked.");
   expect(answers[1]).toContain("NOT been done");
   expect(source.call).toHaveBeenCalledTimes(1);
+});
+
+describe("an app with very many tools", () => {
+  const many = Array.from({ length: 60 }, (_, index) => ({
+    ...LOOK,
+    name: `thing_${index}`,
+    description: index === 7 ? "Lists the invoices of a customer." : `Does thing ${index}.`,
+  }));
+
+  /** `use` stands in for the model of one reply. */
+  async function shelf(use: (tools: Tools) => Promise<void>) {
+    let problem: unknown;
+    const script: Script = async function* (request) {
+      if (request.tools) await use(request.tools).catch((error) => (problem ??= error));
+      yield "Reply.";
+    };
+    const call = vi.fn(async () => ({ text: "Three invoices." }));
+    const source = { list: vi.fn(async () => many), call, close: vi.fn(async () => {}) };
+    const server = start(script, ":memory:", undefined, async () => source);
+    const { api } = server;
+    const botId = await server.addBot("Kit");
+    const added = { name: "mail", kind: "mcp", target: "https://mail.example" } as const;
+    const { id } = await api.tools.add(added);
+    await api.tools.refresh({ id });
+    await api.tools.setBot({ id, botId, on: true });
+    const { id: threadId } = await api.threads.create({ title: "Kit", botIds: [botId] });
+    await api.messages.send({ threadId, text: "Do it" });
+    const shown = await server.settled(threadId);
+    if (problem) throw problem;
+    return { call, actions: shown.flatMap((one) => one.actions) };
+  }
+
+  it("shows the model two tools in place of sixty, and finds the right one", async () => {
+    await shelf(async (tools) => {
+      expect(tools.specs.map(({ name }) => name)).toEqual(["find_tools", "use_tool"]);
+      const found = await tools.call("find_tools", { query: "customer invoices" });
+      expect(found.text).toContain("mail_thing_7");
+      expect((await tools.call("find_tools", { query: "zebra" })).isError).toBe(true);
+    });
+  });
+
+  it("asks the owner for a found tool like for any other", async () => {
+    const { call, actions } = await shelf(async (tools) => {
+      await tools.call("use_tool", { name: "mail_thing_7", input: { to: "Sam" } });
+      expect((await tools.call("use_tool", { name: "mail_gone", input: {} })).isError).toBe(true);
+    });
+    expect(call).not.toHaveBeenCalled();
+    expect(actions).toMatchObject([{ tool: "thing_7", status: "waiting" }]);
+  });
+});
+
+describe("reading without asking", () => {
+  const says = (safe: boolean) => ({
+    list: vi.fn(async () => [{ ...MAIL }, { ...LOOK, safe }]),
+  });
+
+  it("is refused for a server of the owner's own", async () => {
+    const { api, id } = await setup("look", {}, says(true));
+    await expect(api.tools.allowReading({ id })).rejects.toThrow("Choose for each tool.");
+  });
+
+  it("covers only what an app of the catalog says only reads", async () => {
+    const rules = async (safe: boolean) => {
+      const { api } = await setup("look", {}, says(safe));
+      const { id } = await api.tools.add({
+        name: "linear",
+        kind: "mcp",
+        target: "https://mcp.linear.app/mcp",
+      });
+      await api.tools.refresh({ id });
+      const failed = await api.tools.allowReading({ id }).then(
+        () => "",
+        (error: Error) => error.message,
+      );
+      const source = (await api.tools.list()).find((one) => one.id === id);
+      return { failed, rules: source?.tools.map(({ name, rule }) => `${name} ${rule}`) };
+    };
+    expect(await rules(true)).toEqual({ failed: "", rules: ["look allow", "send ask"] });
+    expect(await rules(false)).toMatchObject({ rules: ["look ask", "send ask"] });
+  });
 });

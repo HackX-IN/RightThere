@@ -188,6 +188,8 @@ const isNew = process.argv.includes("--new");
 if (!isNew) {
   Object.assign(world.services.ears, {
     state: () => ({ ready: true, loading: false, problem: "", done: 1, total: 1 }),
+    transcribe: async () =>
+      "Can you look up the first train on Friday, and tell Ana when I arrive?",
   });
 }
 const builtins = {
@@ -351,6 +353,41 @@ if (isNew) {
       .run();
   }
   await api.tools.setBot({ id: mail.id, botId: mira, on: true });
+  const tasks = db
+    .insert(toolSources)
+    .values({ name: "clickup", kind: "mcp", target: "https://mcp.clickup.com/mcp" })
+    .returning()
+    .get();
+  const long =
+    " Use the exact name of the list, or its id.\n\nThe result holds the name, the state, the people and the due date of each task. At most 100 tasks come back at once; ask for the next page to see more.";
+  for (const [name, description, changes] of [
+    ["clickup_search", "Search the whole workspace for tasks, docs and chats.", false],
+    ["clickup_get_task", "Get one task with everything in it.", false],
+    ["clickup_filter_tasks", "Call this tool to list tasks by state, person or date.", false],
+    ["clickup_get_time_entries", "Get the time that was written down.", false],
+    ["clickup_get_workspace_members", "Get the people of the workspace.", false],
+    ["clickup_list_document_pages", "List the pages of a document.", false],
+    ["clickup_get_chat_channels", "List the chat channels.", false],
+    ["clickup_create_task", "Create a task in a list.", true],
+    ["clickup_update_task", "Change a task.", true],
+    ["clickup_delete_task", "Delete a task. This cannot be undone.", true],
+    ["clickup_create_task_comment", "Write a comment on a task.", true],
+    ["clickup_add_tag_to_task", "Add a tag to a task.", true],
+    ["clickup_send_chat_message", "Send a message to a chat channel.", true],
+  ] as const) {
+    db.insert(tools)
+      .values({
+        sourceId: tasks.id,
+        name,
+        description: description + long,
+        changes,
+        rule: "ask",
+        inputSchema: { type: "object" },
+        fingerprint: name,
+      })
+      .run();
+  }
+  await api.tools.setBot({ id: tasks.id, botId: mira, on: true });
   await say(direct.id, [
     [null, "Send Ana my arrival time."],
     [mira, "The email to Ana is ready. It goes out when you allow it."],

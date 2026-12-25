@@ -75,17 +75,12 @@ export function ToolSettings() {
   return (
     <>
       <div className="space-y-3">
-        <label className="flex h-9 items-center gap-2.5 rounded-full bg-ink/[0.06] px-3.5 focus-within:outline-2 focus-within:outline-focus">
-          <Search aria-hidden="true" className="size-4 shrink-0 text-ink-secondary" />
-          <input
-            type="search"
-            aria-label="Search connectors"
-            placeholder="Search apps"
-            value={words}
-            onChange={(event) => setWords(event.target.value)}
-            className="min-w-0 flex-1 bg-transparent text-body outline-none placeholder:text-ink-secondary"
-          />
-        </label>
+        <SearchField
+          label="Search connectors"
+          hint="Search apps"
+          value={words}
+          onChange={setWords}
+        />
         <fieldset className="flex flex-wrap gap-1.5">
           <legend className="sr-only">Kind of app</legend>
           {GROUPS.map((name) => (
@@ -642,7 +637,10 @@ function SourcePage({ source, onBack }: { source: ToolSource; onBack: () => void
   const allowReading = useSave(() => api.tools.allowReading({ id: source.id }));
   const app = appOf(source);
   const viaClaude = source.kind === "claude";
-  const asksToRead = source.tools.some(({ changes, rule }) => !changes && rule === "ask");
+  // A service may leave open what some of its tools do. Those keep asking, so one allowed is enough.
+  const asksToRead = viaClaude
+    ? source.tools.some(({ changes, rule }) => !changes && rule === "ask")
+    : !source.tools.some(({ rule }) => rule === "allow");
   const problem =
     allowReading.error ??
     signIn.error ??
@@ -720,7 +718,7 @@ function SourcePage({ source, onBack }: { source: ToolSource; onBack: () => void
             control={<FormLink href="https://claude.ai/customize/connectors">Open Claude</FormLink>}
           />
         ) : null}
-        {viaClaude ? (
+        {app && source.tools.length > 0 && source.kind !== "builtin" ? (
           <SettingsRow
             label="Read without asking"
             description="Sending, changing and deleting still ask you every time."
@@ -736,7 +734,10 @@ function SourcePage({ source, onBack }: { source: ToolSource; onBack: () => void
             }
           />
         ) : null}
-        {source.kind === "program" || source.kind === "builtin" || viaClaude ? null : (
+        {source.kind === "program" ||
+        source.kind === "builtin" ||
+        viaClaude ||
+        app?.access === "sign-in" ? null : (
           <SettingsRow
             label="Key"
             description={
@@ -822,30 +823,11 @@ function SourcePage({ source, onBack }: { source: ToolSource; onBack: () => void
         ))}
       </SettingsGroup>
       {source.tools.length > 0 ? (
-        <SettingsGroup title="What each tool may do">
-          {source.tools.map((tool) => (
-            <SettingsRow
-              key={tool.name}
-              label={readable(tool.name).replace(/^./, (letter) => letter.toUpperCase())}
-              description={
-                <span className="line-clamp-2">
-                  {tool.changes ? "Changes things, so it always asks. " : ""}
-                  {forPeople(tool.description)}
-                </span>
-              }
-              control={
-                <OptionSelect
-                  aria-label={`Rule for ${readable(tool.name)}`}
-                  className="w-28"
-                  size="sm"
-                  value={tool.rule}
-                  options={RULES.filter(({ value }) => value !== "allow" || !tool.changes)}
-                  onValueChange={(rule) => setRule.mutate({ tool: tool.name, rule })}
-                />
-              }
-            />
-          ))}
-        </SettingsGroup>
+        <ToolRules
+          app={source.name}
+          tools={source.tools}
+          onRule={(tool, rule) => setRule.mutate({ tool, rule })}
+        />
       ) : null}
       {source.kind === "builtin" ? null : (
         <ConfirmInline
@@ -853,17 +835,12 @@ function SourcePage({ source, onBack }: { source: ToolSource; onBack: () => void
           question={`Remove ${sourceLabel(source)}?`}
           description="Your bots lose it. A key or sign-in kept here is deleted."
           confirmLabel="Remove"
-          className="px-4"
           busy={remove.isPending}
           failed={remove.isError}
           onCancel={() => setRemoving(false)}
           onConfirm={() => remove.mutate(undefined)}
         >
-          <Button
-            variant="destructive-secondary"
-            className="mx-4"
-            onClick={() => setRemoving(true)}
-          >
+          <Button variant="destructive-secondary" onClick={() => setRemoving(true)}>
             Remove {sourceLabel(source)}
           </Button>
         </ConfirmInline>
@@ -902,11 +879,146 @@ export function BotTools({ botId, onManage }: { botId: string; onManage: () => v
   );
 }
 
-/** Services describe their tools to a model. The first sentence says enough to a person. */
-function forPeople(description: string): string {
-  const [first = ""] = description.trim().split(/(?<=[.!?])\s|\n/);
-  return first
+type ToolItem = NonNullable<ReturnType<typeof useTools>["data"]>[number]["tools"][number];
+
+/** Reading and changing apart, because that is the difference that matters. A long list has a search. */
+function ToolRules({
+  app,
+  tools,
+  onRule,
+}: {
+  app: string;
+  tools: ToolItem[];
+  onRule: (tool: string, rule: ToolItem["rule"]) => void;
+}) {
+  const [search, setSearch] = useState("");
+  const wanted = search.trim().toLowerCase();
+  const found = tools.filter(({ name, description }) =>
+    `${readable(name)} ${description}`.toLowerCase().includes(wanted),
+  );
+  return (
+    <>
+      {tools.length > LONG_LIST ? (
+        <SearchField
+          label="Search its tools"
+          hint={`Search ${tools.length} tools`}
+          value={search}
+          onChange={setSearch}
+        />
+      ) : null}
+      {[
+        { title: "What it can look at", list: found.filter(({ changes }) => !changes) },
+        { title: "What it can change", list: found.filter(({ changes }) => changes) },
+      ].map(({ title, list }) =>
+        list.length > 0 ? (
+          <SettingsGroup key={title} title={title}>
+            {title === "What it can change" ? (
+              <p className="px-4 py-2.5 text-body-sm text-ink-secondary">
+                These always ask you first.
+              </p>
+            ) : null}
+            {list.map((tool) => (
+              <SettingsRow
+                key={tool.name}
+                label={toolTitle(tool.name, app)}
+                description={<About text={tool.description} />}
+                control={
+                  <OptionSelect
+                    aria-label={`Rule for ${readable(tool.name)}`}
+                    className="w-28"
+                    size="sm"
+                    value={tool.rule}
+                    options={RULES.filter(({ value }) => value !== "allow" || !tool.changes)}
+                    onValueChange={(rule) => onRule(tool.name, rule)}
+                  />
+                }
+              />
+            ))}
+          </SettingsGroup>
+        ) : null,
+      )}
+      {found.length === 0 ? (
+        <p className="px-4 text-body-sm text-ink-secondary">No tool matches.</p>
+      ) : null}
+    </>
+  );
+}
+
+const LONG_LIST = 12;
+/** Characters of an explanation that are always shown. */
+const SHORT = 200;
+
+/** `clickup_create_task` reads "Create task": the page already says whose tool it is. */
+function toolTitle(name: string, app: string): string {
+  const [first = "", ...rest] = readable(name).split(" ");
+  const said = rest.length > 0 && readable(app).startsWith(first) ? rest.join(" ") : readable(name);
+  return said.replace(/^./, (letter) => letter.toUpperCase());
+}
+
+function SearchField({
+  label,
+  hint,
+  value,
+  onChange,
+}: {
+  label: string;
+  hint: string;
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <label className="flex h-9 items-center gap-2.5 rounded-full bg-ink/[0.06] px-3.5 focus-within:outline-2 focus-within:outline-focus">
+      <Search aria-hidden="true" className="size-4 shrink-0 text-ink-secondary" />
+      <input
+        type="search"
+        aria-label={label}
+        placeholder={hint}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        className="min-w-0 flex-1 bg-transparent text-body outline-none placeholder:text-ink-secondary"
+      />
+    </label>
+  );
+}
+
+/** Services describe their tools to a model, often at length. The rest is one press away. */
+function About({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
+  const { first, rest } = forPeople(text);
+  if (!first) return null;
+  return (
+    <>
+      {first}
+      {rest ? (
+        <>
+          {open ? <span className="mt-1.5 block whitespace-pre-line">{rest}</span> : " "}
+          <button
+            type="button"
+            aria-expanded={open}
+            onClick={() => setOpen(!open)}
+            className="rounded text-ink underline decoration-ink/30 underline-offset-2 outline-none hover:decoration-ink focus-visible:outline-2 focus-visible:outline-focus"
+          >
+            {open ? "Less" : "More"}
+          </button>
+        </>
+      ) : null}
+    </>
+  );
+}
+
+function forPeople(description: string): { first: string; rest: string } {
+  const text = description
+    .replace(/<\/?[a-z_]+>|[`*#]/gi, "")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+  // As many whole sentences of the first paragraph as two or three lines hold, and at least one.
+  const [paragraph = ""] = text.split(/\n\s*\n/);
+  const ends = [...paragraph.matchAll(/[.!?](?=\s|$)/g)].map(({ index }) => index + 1);
+  const cut = ends.findLast((end) => end <= SHORT) ?? ends[0] ?? paragraph.length;
+  const first = text
+    .slice(0, cut)
+    .trim()
     .replace(/^(call|use) this (tool )?to /i, "")
-    .replaceAll("`", "")
     .replace(/^./, (letter) => letter.toUpperCase());
+  return { first, rest: text.slice(cut).trim() };
 }

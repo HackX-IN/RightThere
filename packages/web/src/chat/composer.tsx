@@ -1,5 +1,5 @@
 // Adapted from Rakazo (https://github.com/elie222/rakazo), commit a167bc0, and OpenMausBot (https://github.com/milind-soni/openmausbot), commit 5998f3b, both Apache-2.0. Changed for RightThere; see NOTICE.
-import { ArrowUp, Square } from "lucide-react";
+import { ArrowUp, Mic, Square } from "lucide-react";
 import {
   type RefObject,
   useEffect,
@@ -28,6 +28,7 @@ import {
 import { CameraDialog } from "./camera.tsx";
 import { insertMention, mentionQuery } from "./mentions.ts";
 import { linksIn, withAddresses } from "./paste-links.ts";
+import { VoiceBar } from "./voice-bar.tsx";
 
 const TEXT = "whitespace-pre-wrap break-words px-0.5 py-0.5 text-body-lg";
 const MAX_CHARS = 32_000;
@@ -140,6 +141,7 @@ export function Composer({
   const filePicker = useRef<HTMLInputElement>(null);
   const cameraPicker = useRef<HTMLInputElement>(null);
   const [camera, setCamera] = useState(false);
+  const [speaking, setSpeaking] = useState(false);
   const [fileProblem, setFileProblem] = useState("");
   const sees = useAccepts(members);
   const who = members.length === 1 ? (members[0]?.name ?? "This bot") : "These bots";
@@ -287,9 +289,19 @@ export function Composer({
           ))}
         </div>
       ) : null}
+      {speaking ? (
+        <VoiceBar
+          threadId={thread.id}
+          onClose={() => {
+            setSpeaking(false);
+            requestAnimationFrame(() => input.current?.focus());
+          }}
+        />
+      ) : null}
       <div
         data-expanded={expanded}
-        className={`elevated grid content-end items-center p-2 shadow-composer transition-[border-radius,box-shadow] duration-[300ms,150ms] ${dropping ? "ring-2 ring-focus" : "ring-[0.5px] ring-ink/10 focus-within:ring-ink/[0.22] hover:ring-ink/[0.22]"} ${expanded ? "grid-cols-[max-content_1fr] gap-2 rounded-[18px]" : "grid-cols-[max-content_minmax(0,1fr)_max-content] gap-x-2 rounded-[22px]"}`}
+        hidden={speaking}
+        className={`elevated grid [&[hidden]]:hidden content-end items-center p-2 shadow-composer transition-[border-radius,box-shadow] duration-[300ms,150ms] ${dropping ? "ring-2 ring-focus" : "ring-[0.5px] ring-ink/10 focus-within:ring-ink/[0.22] hover:ring-ink/[0.22]"} ${expanded ? "grid-cols-[max-content_1fr] gap-2 rounded-[18px]" : "grid-cols-[max-content_minmax(0,1fr)_max-content] gap-x-2 rounded-[22px]"}`}
       >
         {files.length > 0 ? (
           <div className="col-span-full">
@@ -416,6 +428,17 @@ export function Composer({
           className={`${TEXT} ${expanded ? "order-1 col-span-2 px-1.5" : ""} block max-h-50 min-h-[24px] w-full resize-none overflow-y-auto bg-transparent outline-none placeholder-shown:text-ellipsis placeholder-shown:whitespace-nowrap placeholder-shown:overflow-hidden placeholder:text-placeholder`}
         />
         <div className={`flex items-center gap-2 justify-self-end ${expanded ? "order-3" : ""}`}>
+          {empty ? (
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label="Record a voice message"
+              disabled={!connected}
+              onClick={() => setSpeaking(true)}
+            >
+              <Mic />
+            </Button>
+          ) : null}
           {running && empty ? (
             <Button
               variant={direct ? "bot" : "default"}

@@ -4,20 +4,35 @@ import {
   siAirtable,
   siAnthropic,
   siAtlassian,
+  siCalendly,
   siClaude,
   siClickup,
+  siCloudflare,
+  siDropbox,
   siElevenlabs,
   siGithub,
   siGooglegemini,
   siGooglemeet,
+  siHuggingface,
   siIntercom,
   siLinear,
   siMiro,
+  siMixpanel,
+  siNeon,
+  siNetlify,
   siNotion,
   siOpenrouter,
+  siPosthog,
   siSentry,
+  siStripe,
+  siSupabase,
   siTelegram,
+  siTicktick,
+  siTodoist,
   siVercel,
+  siWebflow,
+  siWix,
+  siZapier,
 } from "simple-icons";
 import { cn } from "../lib/utils.ts";
 
@@ -123,6 +138,28 @@ const LOGOS: Record<string, ReactNode> = {
   miro: plain(siMiro),
   vercel: plain(siVercel),
   sentry: plain(siSentry),
+  todoist: plain(siTodoist, "#e44332"),
+  ticktick: plain(siTicktick, "#4772fa"),
+  calendly: plain(siCalendly, "#006bff"),
+  dropbox: plain(siDropbox, "#0061ff"),
+  zapier: plain(siZapier, "#ff4f00"),
+  webflow: plain(siWebflow, "#146ef5"),
+  wix: plain(siWix),
+  supabase: plain(siSupabase, "#3fcf8e"),
+  neon: plain(siNeon, "#34d59a"),
+  netlify: plain(siNetlify, "#05bdba"),
+  cloudflare: plain(siCloudflare, "#f38020"),
+  stripe: plain(siStripe, "#635bff"),
+  posthog: plain(siPosthog),
+  mixpanel: plain(siMixpanel, "#7856ff"),
+  huggingface: plain(siHuggingface, "#ffd21e"),
+  monday: (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M3 17 7 8M10 17l4-9" stroke="#ff3d57" strokeWidth="4" strokeLinecap="round" />
+      <path d="m10 17 4-9" stroke="#ffcb00" strokeWidth="4" strokeLinecap="round" />
+      <circle cx="19.5" cy="17" r="2.2" fill="#00ca72" />
+    </svg>
+  ),
   // A word that nobody could read this small.
   calcom: <CalendarClock className="text-ink-secondary" strokeWidth={1.75} />,
   // Their marks are not free to use.

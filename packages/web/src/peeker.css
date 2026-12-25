@@ -205,3 +205,33 @@
     transform: translateY(4px) scaleY(1.03);
   }
 }
+
+/* A drawn avatar in place of a Peeker. It moves a little, because it has no eyes or paws of ours. */
+.drawn-avatar {
+  display: block;
+  flex: none;
+  overflow: hidden;
+  border-radius: 50%;
+}
+
+.drawn-avatar img {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.drawn-avatar[data-mood="asleep"] {
+  opacity: 0.6;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .drawn-avatar:is([data-mood="thinking"], [data-mood="writing"]) img {
+    animation: drawn-nod 1.2s ease-in-out infinite;
+  }
+}
+
+@keyframes drawn-nod {
+  50% {
+    transform: translateY(-5%) scale(1.03);
+  }
+}

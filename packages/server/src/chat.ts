@@ -28,6 +28,7 @@ import {
   threads,
 } from "./schema.ts";
 import type { Approval, Toolbox } from "./toolbox.ts";
+import { VOICE_TYPE, type VoiceMessage } from "./voice-message.ts";
 
 const MAX_HOPS = 6;
 /** Bots can hand over to several others at once, so the whole chain has a limit too. */
@@ -185,7 +186,7 @@ export class Chat {
     threadId: string,
     text: string,
     via: Message["via"] = "app",
-    files: Attachment[] = [],
+    files: (Attachment | VoiceMessage)[] = [],
   ): void {
     this.#db.transaction((tx) => {
       const members = this.#members(threadId);
@@ -635,7 +636,7 @@ export class Chat {
     if (ids.length === 0) return prompt;
     const files = ids.map((id): Attachment => {
       const file = this.#db.select().from(messageFiles).where(eq(messageFiles.id, id)).get();
-      if (!file) throw new ChatError("A file of this chat is gone.");
+      if (!file || file.type === VOICE_TYPE) throw new ChatError("A file of this chat is gone.");
       return { name: file.name, type: file.type, data: file.data };
     });
     return { ...prompt, files };
@@ -709,7 +710,13 @@ export class Chat {
         if (row.status === "failed" && done.length === 0) {
           return { id: row.id, from: "", text: "", files: [] };
         }
+        const spoken = added.some(
+          ({ messageId, type }) => messageId === row.id && type === VOICE_TYPE,
+        );
         const parts = [
+          ...(spoken
+            ? ["[A voice message, written down by the computer. A word may be wrong.]"]
+            : []),
           ...(row.text ? [row.text] : []),
           ...made
             .filter((artifact) => artifact.messageId === row.id)
@@ -723,7 +730,9 @@ export class Chat {
         ];
         const end = ENDINGS[row.status];
         if (end && parts.length > 0) parts.push(end);
-        const files = added.filter(({ messageId }) => messageId === row.id);
+        const files = added.filter(
+          ({ messageId, type }) => messageId === row.id && type !== VOICE_TYPE,
+        );
         return { id: row.id, from: row.authorName, text: parts.join("\n\n"), files };
       })
       .filter(({ text, files }) => text || files.length > 0);

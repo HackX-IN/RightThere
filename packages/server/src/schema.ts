@@ -100,7 +100,7 @@ export const messages = sqliteTable(
   ],
 );
 
-/** Photos and PDFs that the owner added to a message. */
+/** Photos and PDFs that the owner added to a message, and what they said in a voice message. */
 export const messageFiles = sqliteTable(
   "message_files",
   {
@@ -110,7 +110,7 @@ export const messageFiles = sqliteTable(
       .references(() => messages.id, { onDelete: "cascade" }),
     position: integer().notNull(),
     name: text().notNull(),
-    type: text({ enum: [...IMAGE_TYPES, PDF_TYPE] }).notNull(),
+    type: text({ enum: [...IMAGE_TYPES, PDF_TYPE, "audio/wav"] }).notNull(),
     size: integer().notNull(),
     data: blob({ mode: "buffer" }).notNull(),
   },

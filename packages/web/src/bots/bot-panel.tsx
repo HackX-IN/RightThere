@@ -100,7 +100,7 @@ export function BotPanel({
           >
             <BotAvatar key={look.kind} look={look} size={88} />
           </PopoverTrigger>
-          <PopoverContent className="w-80 p-4">
+          <PopoverContent className="w-96 p-4">
             <LookPicker
               value={look}
               onChange={(next) => save.mutate({ avatar: writeLook(next) })}

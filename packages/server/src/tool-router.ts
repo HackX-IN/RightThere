@@ -51,8 +51,8 @@ export const toolRoutes = {
     }),
   allowReading: base
     .input(z.object({ id }))
-    .handler(({ context: { toolSettings, events }, input }) => {
-      toolSettings.allowReading(input.id);
+    .handler(async ({ context: { toolSettings, events }, input, signal }) => {
+      await toolSettings.allowReading(input.id, signal);
       events.changed();
     }),
   remove: base.input(z.object({ id })).handler(async ({ context, input }) => {

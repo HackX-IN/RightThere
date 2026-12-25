@@ -8,11 +8,12 @@ import { Dialog, DialogContent, DialogTitle } from "../ui/dialog.tsx";
 import { Spinner } from "../ui/spinner.tsx";
 import { size } from "./attachment-tray.tsx";
 import { FileCard } from "./file-card.tsx";
+import { VoiceNote } from "./voice-note.tsx";
 
 type Sent = Message["files"][number];
 
 /** An address that shows the file. It needs the access key, so a plain address would not do. */
-function useFile(id: string, wanted = true): { url: string | undefined; failed: boolean } {
+function useFile(id: string, wanted = true) {
   const { data, isError } = useQuery({
     queryKey: ["file", id],
     queryFn: () => api.messages.file({ id }),
@@ -26,7 +27,7 @@ function useFile(id: string, wanted = true): { url: string | undefined; failed: 
     setUrl(made);
     return () => URL.revokeObjectURL(made);
   }, [data]);
-  return { url, failed: isError };
+  return { file: data, url, failed: isError };
 }
 
 export function SentFiles({ files, spaced }: { files: Sent[]; spaced: boolean }) {
@@ -37,12 +38,18 @@ export function SentFiles({ files, spaced }: { files: Sent[]; spaced: boolean })
       {files.map((file) =>
         file.type.startsWith("image/") ? (
           <Photo key={file.id} file={file} alone={files.length === 1} />
+        ) : file.type === "audio/wav" ? (
+          <Spoken key={file.id} file={file} />
         ) : (
           <Paper key={file.id} file={file} />
         ),
       )}
     </div>
   );
+}
+
+function Spoken({ file: { id, size } }: { file: Sent }) {
+  return <VoiceNote size={size} {...useFile(id)} />;
 }
 
 function Photo({ file, alone }: { file: Sent; alone: boolean }) {

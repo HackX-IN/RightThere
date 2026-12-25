@@ -1,5 +1,5 @@
 import type { ClaudeConnectors } from "@rightthere/llm";
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, inArray } from "drizzle-orm";
 import { APPS, appOf, type CatalogApp } from "./app-catalog.ts";
 import { ClaudeAppSource, lacksPermission } from "./claude-app.ts";
 import type { Db } from "./db.ts";
@@ -224,11 +224,25 @@ export class ToolSettings {
 
   /**
    * Lets the reading tools of one app run without asking. The owner presses this. Only for apps whose
-   * tools we sorted ourselves: other services do not always say that a tool changes something.
+   * tools we sorted ourselves, and for the official server of an app in the catalog, there only the
+   * tools that it says only read. A tool that says nothing about itself keeps asking.
    */
-  allowReading(id: string): void {
-    if (this.#require(id).kind !== "claude") throw new ToolboxError("Choose for each tool.");
-    const reads = and(eq(tools.sourceId, id), eq(tools.changes, false), eq(tools.rule, "ask"));
+  async allowReading(id: string, signal?: AbortSignal): Promise<void> {
+    const source = this.#require(id);
+    if (!appOf(source)) throw new ToolboxError("Choose for each tool.");
+    let names: string[] | undefined;
+    if (source.kind !== "claude") {
+      names = await this.#toolbox.readOnly(id, signal);
+      if (names.length === 0) {
+        throw new ToolboxError("This service does not say which tools only read. Choose for each.");
+      }
+    }
+    const reads = and(
+      eq(tools.sourceId, id),
+      eq(tools.changes, false),
+      eq(tools.rule, "ask"),
+      names && inArray(tools.name, names),
+    );
     this.#db.update(tools).set({ rule: "allow" }).where(reads).run();
   }
 

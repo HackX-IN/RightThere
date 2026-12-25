@@ -1,6 +1,6 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { ShieldCheck } from "lucide-react";
-import { readable } from "../chat/actions.tsx";
+import { deed, readable } from "../chat/actions.tsx";
 import { api } from "../lib/api.ts";
 import { separatorTime } from "../lib/time.ts";
 import { Button } from "../ui/button.tsx";
@@ -56,8 +56,8 @@ export function ActivityLog() {
           return (
             <li key={entry.id}>
               <SettingsRow
-                label={`${entry.bot}: ${readable(entry.tool)}`}
-                description={`${entry.source} · ${DECISIONS[entry.decision]} · ${separatorTime(entry.at)}`}
+                label={`${entry.bot}: ${deed(entry.source, entry.tool)}`}
+                description={`${readable(entry.source).replace(/^./, (letter) => letter.toUpperCase())} · ${DECISIONS[entry.decision]} · ${separatorTime(entry.at)}`}
                 control={
                   result ? (
                     <span className="flex items-center gap-2 text-body-sm text-ink-secondary">

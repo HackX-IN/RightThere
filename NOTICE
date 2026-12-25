@@ -42,5 +42,10 @@ that address.
 Simple Icons (https://github.com/simple-icons/simple-icons), CC0 1.0. The marks themselves belong to
 their owners and only show which service is meant.
 
+DiceBear (https://github.com/dicebear/dicebear), MIT, draws avatars on your computer. The drawings:
+"Thumbs" and "Pixel Art" by DiceBear, "Lorelei" by Lisa Wischofsky, "Notionists" by Zoish and
+"Open Peeps" by Pablo Stanley, CC0 1.0; "Fun Emoji Set" by Davis Uche, "Custom Avatar" by Ashley Seo
+and "Adventurer" by Lisa Wischofsky, CC BY 4.0, remixed by DiceBear.
+
 When you install the speech model, RightThere downloads Parakeet TDT 0.6B v3 by NVIDIA
 (https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3), CC BY 4.0, converted for sherpa-onnx.

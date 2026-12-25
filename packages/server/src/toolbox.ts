@@ -33,8 +33,11 @@ const SCHEDULED_APPROVAL_MS = 24 * 60 * 60_000;
 /** Tools have their own limits. This one is for a tool whose limit fails. */
 const ACTION_MS = 15 * 60_000;
 const MAX_WAITING = 10;
-/** Engines refuse longer lists. */
-const MAX_TOOLS_PER_BOT = 120;
+/** Every tool is read by the model with every message, so more than this many are looked up instead. */
+const MAX_TOOLS_AT_ONCE = 40;
+/** An app with no more tools than this is always shown in full. */
+const SMALL_APP = 10;
+const MAX_FOUND = 8;
 const MAX_NAME = 46;
 
 const MAX_STEPS = 20;
@@ -132,24 +135,53 @@ export class Toolbox {
     await Promise.all([...this.#sources.keys()].map((id) => this.forget(id)));
   }
 
+  /** The tools that a service itself says only read, as it offers them now and as they were saved. */
+  async readOnly(sourceId: string, signal?: AbortSignal): Promise<string[]> {
+    const offered = await (await this.#source(sourceId)).list(signal);
+    const saved = this.#db.select().from(tools).where(eq(tools.sourceId, sourceId)).all();
+    return offered
+      .filter(({ safe, ...info }) => {
+        const same = saved.find(({ name }) => name === info.name)?.fingerprint;
+        return safe && !info.changes && same === fingerprintOf(info);
+      })
+      .map(({ name }) => name);
+  }
+
   /** What one bot may ask for during one reply. */
   forReply(caller: Caller, signal: AbortSignal): Tools {
     const asksAlways = this.#asksAlways(caller.bot.id);
-    const offered = new Map(
-      this.#toolsOf(caller.bot.id)
-        .slice(0, MAX_TOOLS_PER_BOT)
-        .map((entry) => [nameFor(entry), entry]),
-    );
+    const all = this.#toolsOf(caller.bot.id);
+    const offered = new Map(all.map((entry) => [nameFor(entry), entry]));
+    const shelved = shelve(all);
+    const specOf = ([name, { tool }]: [string, Entry]) => ({
+      name,
+      description:
+        tool.rule === "allow" && !asksAlways
+          ? tool.description
+          : `${tool.description}\n\nNeeds the owner's approval each time.`,
+      inputSchema: tool.inputSchema,
+    });
     return {
-      specs: [...offered].map(([name, { tool }]) => ({
-        name,
-        description:
-          tool.rule === "allow" && !asksAlways
-            ? tool.description
-            : `${tool.description}\n\nNeeds the owner's approval each time.`,
-        inputSchema: tool.inputSchema,
-      })),
-      call: async (name, input) => {
+      specs: [
+        ...[...offered].filter(([, { source }]) => !shelved.has(source.id)).map(specOf),
+        ...(shelved.size > 0 ? lookupSpecs([...shelved.values()]) : []),
+      ],
+      call: async (asked, given) => {
+        let name = asked;
+        let input = given;
+        if (shelved.size > 0 && asked === FIND) {
+          const query = (given as { query?: unknown } | null)?.query;
+          if (typeof query !== "string") return refuse("Say in `query` what you want to do.");
+          const known = [...offered].filter(([, { source }]) => shelved.has(source.id));
+          const found = search(known, query).map(specOf);
+          if (found.length === 0) return refuse("No tool matches. Try other words.");
+          return { text: outside("tools", JSON.stringify(found, null, 1)) };
+        }
+        if (shelved.size > 0 && asked === USE) {
+          const wanted = given as { name?: unknown; input?: unknown } | null;
+          name = String(wanted?.name);
+          input = wanted?.input ?? {};
+        }
         const entry = offered.get(name);
         if (!entry) return refuse("There is no such tool.");
         try {
@@ -512,4 +544,78 @@ function stepAbout(isBrowser: boolean, input: Record<string, unknown>, result: s
   if (!address || !URL.canParse(address)) return asked;
   const { origin, pathname } = new URL(address);
   return `${asked} at ${(origin + pathname).slice(0, MAX_ABOUT).replace(/[[\]]/g, encodeURIComponent)}`;
+}
+
+type Entry = { source: SourceRow; tool: ToolRow };
+
+const FIND = "find_tools";
+const USE = "use_tool";
+
+/** The apps whose tools are looked up when needed, with their names. The largest go first. */
+function shelve(all: Entry[]): Map<string, string> {
+  const counts = new Map<string, { source: SourceRow; count: number }>();
+  for (const { source } of all) {
+    const count = (counts.get(source.id)?.count ?? 0) + 1;
+    counts.set(source.id, { source, count });
+  }
+  const shelved = new Map<string, string>();
+  let left = all.length;
+  for (const { source, count } of [...counts.values()].sort((a, b) => b.count - a.count)) {
+    if (left <= MAX_TOOLS_AT_ONCE || (count <= SMALL_APP && left <= 2 * MAX_TOOLS_AT_ONCE)) break;
+    if (source.kind === "builtin") continue;
+    shelved.set(source.id, source.name);
+    left -= count;
+  }
+  return shelved;
+}
+
+function lookupSpecs(apps: string[]) {
+  return [
+    {
+      name: FIND,
+      description: `Finds the tools of these connected apps: ${apps.join(", ")}. They have too many to list here. Say in a few words what you want to do, with the name of the app. You get the names, descriptions and inputs of the tools that fit. Then run one with ${USE}.`,
+      inputSchema: {
+        type: "object",
+        properties: { query: { type: "string", description: "For example: clickup create task" } },
+        required: ["query"],
+      },
+    },
+    {
+      name: USE,
+      description: `Runs a tool that ${FIND} found.`,
+      inputSchema: {
+        type: "object",
+        properties: {
+          name: { type: "string", description: `The name as ${FIND} gave it.` },
+          input: { type: "object", description: "What the tool's own inputSchema asks for." },
+        },
+        required: ["name", "input"],
+      },
+    },
+  ];
+}
+
+const wordsOf = (text: string) => text.toLowerCase().match(/[a-z0-9]{2,}/g) ?? [];
+
+/** The tools that share most words with the question. A word in the name counts for more. */
+function search(entries: [string, Entry][], query: string): [string, Entry][] {
+  const asked = [...new Set(wordsOf(query))].map((word) => word.replace(/s$/, ""));
+  return entries
+    .map((entry) => {
+      const [name, { tool }] = entry;
+      const inName = wordsOf(name.replace(/_/g, " "));
+      const about = tool.description.toLowerCase();
+      const score = asked.reduce(
+        (sum, word) =>
+          sum +
+          (inName.some((one) => one.startsWith(word)) ? 3 : 0) +
+          (about.includes(word) ? 1 : 0),
+        0,
+      );
+      return { entry, score };
+    })
+    .filter(({ score }) => score > 0)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, MAX_FOUND)
+    .map(({ entry }) => entry);
 }

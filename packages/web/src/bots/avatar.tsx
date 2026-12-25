@@ -1,6 +1,7 @@
 import type { CSSProperties, ReactNode } from "react";
 import { useEffect, useId, useRef, useState } from "react";
 import { cn } from "../lib/utils.ts";
+import { type Art, drawArt, drawnArt, readArt } from "./art.ts";
 import "./blink.ts";
 
 /** A bot's own colour, and a deeper shade of it that carries white text at 4.5 to 1 or better. */
@@ -111,6 +112,8 @@ export const KINDS = Object.keys(TOPS) as Kind[];
 export interface Look {
   color: Color;
   kind: Kind;
+  /** A drawn avatar in place of the Peeker. */
+  art?: Art;
 }
 
 const seedOf = (text: string) =>
@@ -118,17 +121,20 @@ const seedOf = (text: string) =>
 
 const pick = <T,>(list: readonly T[], seed: number) => list[seed % list.length] as T;
 
-/** Saved as `kind:color`. Anything else, such as an old backup, gets a look from the bot's id. */
+/** Saved as `kind:color`, and `:style:seed` for a drawn one. Anything else, such as an old backup, gets a look from the bot's id. */
 export function readLook(avatar: string, id: string): Look {
-  const [kind = "", color = ""] = avatar.split(":");
+  const [kind = "", color = "", style, drawing] = avatar.split(":");
   const seed = seedOf(id);
+  const art = readArt(style, drawing);
   return {
     kind: KINDS.find((known) => known === kind) ?? pick(KINDS, seed),
     color: COLORS.find((known) => known === color) ?? pick(COLORS, seed >>> 4),
+    ...(art && { art }),
   };
 }
 
-export const writeLook = ({ kind, color }: Look) => `${kind}:${color}`;
+export const writeLook = ({ kind, color, art }: Look) =>
+  [kind, color, ...(art ? [art.style, art.seed] : [])].join(":");
 
 export function randomLook(): Look {
   return {
@@ -207,18 +213,51 @@ function useGaze(on: boolean) {
   return ref;
 }
 
-/** A Peeker: RightThere's own bot characters, who look up over an edge with their paws on it. */
-export function BotAvatar({
-  look,
-  size,
-  mood = "idle",
-  className,
-}: {
+interface AvatarProps {
   look: Look;
   size: number;
   mood?: Mood;
   className?: string;
-}) {
+}
+
+export function BotAvatar(props: AvatarProps) {
+  return props.look.art ? <Drawn {...props} art={props.look.art} /> : <Peeker {...props} />;
+}
+
+function Drawn({ art, look, size, mood = "idle", className }: AvatarProps & { art: Art }) {
+  const { style, seed } = art;
+  const [, setReady] = useState("");
+  const src = drawnArt(art);
+  useEffect(() => {
+    let isGone = false;
+    if (!drawnArt({ style, seed })) {
+      drawArt({ style, seed }).then(
+        (uri) => isGone || setReady(uri),
+        () => {},
+      );
+    }
+    return () => {
+      isGone = true;
+    };
+  }, [style, seed]);
+  return (
+    <span
+      aria-hidden="true"
+      data-mood={mood}
+      className={cn("drawn-avatar", className)}
+      style={{
+        width: size,
+        height: size,
+        backgroundColor: `color-mix(in srgb, ${look.color} 32%, white)`,
+      }}
+    >
+      {src ? <img src={src} alt="" draggable={false} /> : null}
+    </span>
+  );
+}
+
+/** A Peeker: RightThere's own bot characters, who look up over an edge with their paws on it. */
+function Peeker({ look, size, mood = "idle", className }: AvatarProps) {
   const ref = useGaze(size >= 64);
   const shade = useId();
   const [shown, setShown] = useState(mood);
