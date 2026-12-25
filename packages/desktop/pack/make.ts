@@ -159,6 +159,7 @@ const [folder = ""] = await packager({
   extendInfo: {
     NSAppleEventsUsageDescription:
       "RightThere uses the apps that you allow for your bots, after you approve each action.",
+    NSCameraUsageDescription: "You take a photo to send to your bots.",
     NSMicrophoneUsageDescription: "Your bots hear you during a call.",
     NSAudioCaptureUsageDescription: "A bot writes notes of a meeting when you ask it to listen.",
   },

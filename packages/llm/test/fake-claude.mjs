@@ -9,7 +9,7 @@ if (args[0] === "--version") {
 } else if (args[0] === "auth") {
   if (process.env.CLAUDE_CONFIG_DIR === "broken") console.log("not json");
   else print({ loggedIn: true, email: "owner@example.com", subscriptionType: "pro" });
-} else if (args.includes("--input-format")) {
+} else if (args.includes("--input-format") && !args.includes("--model")) {
   const { type, request_id, request } = JSON.parse(readFileSync(0, "utf8"));
   const model = (value, displayName, description, supportedEffortLevels) => ({
     value,
@@ -35,7 +35,10 @@ if (args[0] === "--version") {
     print({ type: "control_response", response: { subtype: "success", request_id, response } });
   }
 } else {
-  const prompt = readFileSync(0, "utf8");
+  const input = readFileSync(0, "utf8");
+  // With files the prompt is the last block of one JSON message.
+  const message = args.includes("--input-format") ? JSON.parse(input) : undefined;
+  const prompt = message ? message.message.content.at(-1).text : input;
   const text = (value) =>
     print({
       type: "stream_event",
@@ -48,6 +51,7 @@ if (args[0] === "--version") {
     text(
       JSON.stringify({
         args,
+        message,
         cwd: process.cwd(),
         env: Object.keys(process.env),
         system: readFileSync(systemFile, "utf8"),

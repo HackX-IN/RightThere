@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { AnthropicApiEngine } from "../src/anthropic-api.ts";
-import type { EngineEvent } from "../src/engine.ts";
+import type { Attachment, EngineEvent } from "../src/engine.ts";
 import { OpenAiApiEngine, type OpenAiApiOptions } from "../src/openai-api.ts";
 
 const KEY = "sk-secret-123";
@@ -227,4 +227,111 @@ test("a provider that says it is still working is not quiet", async () => {
   });
   const engine = openAi(() => new Response(body), { idleTimeoutMs: 250 });
   expect((await all(engine.run(request)))[0]).toEqual({ type: "text", text: "Hi" });
+});
+
+const files: Attachment[] = [
+  { name: "a.png", type: "image/png", data: Buffer.from("png") },
+  { name: "b.pdf", type: "application/pdf", data: Buffer.from("pdf") },
+];
+const refuses = (status: number) =>
+  fake(() => Response.json({ error: { message: KEY } }, { status }));
+
+test("sends files to an OpenAI-style provider before the text, and plain text without them", async () => {
+  const bodies: Record<string, unknown>[] = [];
+  const pdfOptions = { plugins: ["p"] };
+  const engine = openAi(
+    (_, init) => {
+      bodies.push(JSON.parse(String(init.body)));
+      return stream({ choices: [{ delta: { content: "ok" }, finish_reason: "stop" }] });
+    },
+    { pdfOptions },
+  );
+  await all(engine.run({ ...request, files }));
+  await all(engine.run({ ...request, files: files.slice(0, 1) }));
+  await all(engine.run(request));
+  const system = { role: "system", content: "Be kind." };
+  const image = { type: "image_url", image_url: { url: "data:image/png;base64,cG5n" } };
+  const file = { filename: "b.pdf", file_data: "data:application/pdf;base64,cGRm" };
+  const text = { type: "text", text: "Hi" };
+  expect(bodies[0]?.messages).toEqual([
+    system,
+    { role: "user", content: [image, { type: "file", file }, text] },
+  ]);
+  expect(bodies[0]).toMatchObject(pdfOptions);
+  expect(bodies[1]?.messages).toEqual([system, { role: "user", content: [image, text] }]);
+  expect(bodies[1]).not.toHaveProperty("plugins");
+  expect(bodies[2]).toEqual({
+    model: "m1",
+    stream: true,
+    stream_options: { include_usage: true },
+    messages: [system, { role: "user", content: "Hi" }],
+  });
+});
+
+test.each([400, 404, 415, 422])(
+  "status %i with files says that they may be why",
+  async (status) => {
+    for (const engine of [
+      openAi(() => new Response(KEY, { status })),
+      new AnthropicApiEngine({ key: () => KEY, fetch: refuses(status) }),
+    ]) {
+      const failure = await all(engine.run({ ...request, files })).catch((error) => error);
+      expect(failure).toMatchObject({ code: "failed", forOwner: true });
+      expect(failure.message).toContain("may not take photos or files");
+      const plain = await all(engine.run(request)).catch((error) => error);
+      expect(plain.message).not.toContain("photos");
+    }
+  },
+);
+
+test("asks the provider's own rule what a model accepts", async () => {
+  const data = [{ id: "models/a", sees: true }, { id: "b" }];
+  const engine = openAi(() => Response.json({ data }), {
+    accepts: (id, { sees }) => (id === "a" && sees ? ["image"] : undefined),
+  });
+  expect(await engine.models()).toEqual([
+    { id: "a", label: "a", accepts: ["image"] },
+    { id: "b", label: "b" },
+  ]);
+});
+
+test("sends files to Anthropic before the text, and plain text without them", async () => {
+  const sent: { messages: unknown }[] = [];
+  const engine = new AnthropicApiEngine({
+    key: () => KEY,
+    fetch: fake((_, init) => {
+      sent.push(JSON.parse(String(init.body)));
+      return new Response("", { status: 400 });
+    }),
+  });
+  await all(engine.run({ ...request, files })).catch(() => {});
+  await all(engine.run(request)).catch(() => {});
+  expect(sent[0]?.messages).toEqual([
+    {
+      role: "user",
+      content: [
+        { type: "image", source: { type: "base64", media_type: "image/png", data: "cG5n" } },
+        {
+          type: "document",
+          source: { type: "base64", media_type: "application/pdf", data: "cGRm" },
+          title: "b.pdf",
+        },
+        { type: "text", text: "Hi" },
+      ],
+    },
+  ]);
+  expect(sent[1]?.messages).toEqual([{ role: "user", content: "Hi" }]);
+});
+
+test("reads from Anthropic's list what a model accepts", async () => {
+  const no = { supported: false };
+  const data = [
+    { id: "new", display_name: "New", capabilities: null },
+    { id: "blind", display_name: "Blind", capabilities: { image_input: no, pdf_input: no } },
+  ];
+  const engine = new AnthropicApiEngine({
+    key: () => KEY,
+    fetch: fake(() => Response.json({ data, has_more: false })),
+  });
+  expect((await engine.models()).map(({ accepts }) => accepts)).toEqual([["image", "pdf"], []]);
 });

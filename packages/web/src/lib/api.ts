@@ -71,7 +71,7 @@ export const useThreads = () =>
 export const useSkills = () => useQuery({ queryKey: ["skills"], queryFn: () => api.skills.list() });
 export const useEngines = () =>
   useQuery({ queryKey: ["engines"], queryFn: () => api.engines.status(), staleTime: 60_000 });
-const modelsOf = (engine: string) =>
+export const modelsOf = (engine: string) =>
   queryOptions({
     queryKey: ["models", engine],
     queryFn: () => api.engines.models({ engine }),

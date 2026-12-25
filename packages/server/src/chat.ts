@@ -1,11 +1,18 @@
-import { type Engine, EngineError, type Tools } from "@rightthere/llm";
+import {
+  type Accepts,
+  type Attachment,
+  type Engine,
+  EngineError,
+  type Tools,
+} from "@rightthere/llm";
 import { and, asc, desc, eq, gt, inArray, lt } from "drizzle-orm";
 import type { Db } from "./db.ts";
 import type { Events } from "./events.ts";
+import { filesOf, isImage } from "./files.ts";
 import { findMentions } from "./mentions.ts";
 import { outside } from "./outside.ts";
 import { ownerZone, readOwner } from "./owner.ts";
-import { buildPrompt, READ_SKILL, SUMMARISER, transcript } from "./prompt.ts";
+import { buildPrompt, fileNote, READ_SKILL, SUMMARISER, transcript } from "./prompt.ts";
 import { ReplyParser, type ReplyPart } from "./reply.ts";
 import {
   approvals,
@@ -14,6 +21,7 @@ import {
   bots,
   extraUsage,
   memories,
+  messageFiles,
   messages,
   skills,
   threadBots,
@@ -40,9 +48,16 @@ const MAX_TOOL_CALLS = 60;
 /** Up to here all skills go into the prompt. Beyond it the bot opens the one it needs. */
 const INLINE_SKILL_CHARS = 8_000;
 const RESTART_MS = 5_000;
+/** Photos and PDFs that go to the model with one reply. */
+const MAX_FILES = 6;
+const MAX_FILE_BYTES = 20 * 1024 * 1024;
+const MODELS_FOR_MS = 5 * 60_000;
+const MODELS_MS = 15_000;
 
 type Message = typeof messages.$inferSelect;
 type Bot = typeof bots.$inferSelect;
+type FileInfo = ReturnType<typeof filesOf>[number];
+type Past = { id: number; from: string; text: string; files: FileInfo[] };
 type Skill = { name: string; description: string; body: string };
 
 export class ChatError extends Error {
@@ -60,6 +75,8 @@ export class Chat {
   readonly #summaries = new Map<string, { controller: AbortController; finished: Promise<void> }>();
   /** For replies with some actions settled and others still waiting for the owner. */
   readonly #timers = new Map<number, NodeJS.Timeout>();
+  /** What the models of each engine can look at. */
+  readonly #accepts = new Map<string, { until: number; models: Map<string, Accepts[]> }>();
   #closed = false;
   #paused = false;
 
@@ -164,7 +181,12 @@ export class Chat {
   }
 
   /** Saves the owner's message and queues the bots that should answer. */
-  send(threadId: string, text: string, via: Message["via"] = "app"): void {
+  send(
+    threadId: string,
+    text: string,
+    via: Message["via"] = "app",
+    files: Attachment[] = [],
+  ): void {
     this.#db.transaction((tx) => {
       const members = this.#members(threadId);
       if (members.length === 0) throw new ChatError("This chat has no bots left.");
@@ -175,9 +197,23 @@ export class Chat {
         .orderBy(desc(messages.id))
         .limit(1)
         .get();
-      tx.insert(messages)
+      const sent = tx
+        .insert(messages)
         .values({ threadId, author: "owner", authorName: "Owner", text, status: "done", via })
-        .run();
+        .returning({ id: messages.id })
+        .get();
+      for (const [position, { name, type, data }] of files.entries()) {
+        tx.insert(messageFiles)
+          .values({
+            messageId: sent.id,
+            position,
+            name,
+            type,
+            size: data.length,
+            data: Buffer.from(data),
+          })
+          .run();
+      }
       tx.update(threads).set({ updatedAt: Date.now() }).where(eq(threads.id, threadId)).run();
 
       const mentioned = findMentions(text, members);
@@ -388,7 +424,12 @@ export class Chat {
       const request = {
         model: bot.model,
         ...(bot.effort && { effort: bot.effort }),
-        ...this.#buildPrompt(message, bot, given.specs.length > 0, skillsOf, onDemand),
+        ...(await this.#buildPrompt(message, bot, signal, {
+          hasTools: given.specs.length > 0,
+          skills: onDemand
+            ? skillsOf.map(({ name, description }) => ({ name, description }))
+            : skillsOf,
+        })),
         ...(tools.specs.length > 0 && { tools }),
       };
       for await (const event of engine.run(request, signal)) {
@@ -556,29 +597,67 @@ export class Chat {
       .map((row) => row.text);
   }
 
-  #buildPrompt(message: Message, bot: Bot, hasTools: boolean, skills: Skill[], onDemand: boolean) {
+  async #buildPrompt(
+    message: Message,
+    bot: Bot,
+    signal: AbortSignal,
+    given: { hasTools: boolean; skills: { name: string; description: string; body?: string }[] },
+  ) {
     const { summary, history } = this.#history(message.threadId, message.id);
+    const shown = newest(history);
+    const hasFiles = shown.some(({ files }) => files.length > 0);
+    const accepts = hasFiles ? await this.#acceptedBy(bot, signal) : undefined;
+    const { messages: named, ids } = nameFiles(shown, accepts);
     const known = this.#memories(bot.id);
-    return buildPrompt({
+    const prompt = buildPrompt({
       bot,
       group: this.#members(message.threadId)
         .filter((member) => member.id !== bot.id)
         .map(({ name, role }) => ({ name, role })),
-      skills: onDemand ? skills.map(({ name, description }) => ({ name, description })) : skills,
+      ...given,
       memories: known,
       memoryFull: known.length >= MAX_MEMORIES,
       summary,
-      messages: newest(history),
+      messages: named,
+      hasFiles,
       owner: readOwner(this.#db),
-      hasTools,
       via: message.via,
       now: new Date(),
       zone: ownerZone(this.#db),
     });
+    if (ids.length === 0) return prompt;
+    const files = ids.map((id): Attachment => {
+      const file = this.#db.select().from(messageFiles).where(eq(messageFiles.id, id)).get();
+      if (!file) throw new ChatError("A file of this chat is gone.");
+      return { name: file.name, type: file.type, data: file.data };
+    });
+    return { ...prompt, files };
+  }
+
+  /** What the bot's model can look at, or nothing when its provider does not say. */
+  async #acceptedBy(bot: Bot, signal: AbortSignal): Promise<Accepts[] | undefined> {
+    const known = this.#accepts.get(bot.engine);
+    if (known && known.until > Date.now()) return known.models.get(bot.model);
+    try {
+      const late = AbortSignal.timeout(MODELS_MS);
+      const offered = await this.#engines[bot.engine]?.models(AbortSignal.any([signal, late]));
+      const models = new Map(
+        (offered ?? []).flatMap(({ id, accepts }) => (accepts ? [[id, accepts] as const] : [])),
+      );
+      this.#accepts.set(bot.engine, { until: Date.now() + MODELS_FOR_MS, models });
+      return models.get(bot.model);
+    } catch {
+      return undefined;
+    } finally {
+      signal.throwIfAborted();
+    }
   }
 
   /** Finished messages that the summary does not cover. */
-  #history(threadId: string, before = Number.MAX_SAFE_INTEGER) {
+  #history(
+    threadId: string,
+    before = Number.MAX_SAFE_INTEGER,
+  ): { summary: string; history: Past[] } {
     const thread = this.#db.select().from(threads).where(eq(threads.id, threadId)).get();
     const rows = this.#db
       .select()
@@ -599,6 +678,10 @@ export class Chat {
     for (const { title, messageId } of made) {
       if (messageId < before) versions.set(title, Math.max(messageId, versions.get(title) ?? 0));
     }
+    const added = filesOf(
+      this.#db,
+      rows.filter(({ author }) => author === "owner").map(({ id }) => id),
+    );
     // A reply that starts over must know what was already done for it.
     const actions = this.#toolbox.forMessages([
       ...rows.map((row) => row.id),
@@ -606,12 +689,19 @@ export class Chat {
     ]);
     const past = actions
       .filter(({ messageId }) => messageId === before)
-      .map((action) => ({ id: before, from: "RightThere", text: describeAction(action) }));
+      .map((action) => ({
+        id: before,
+        from: "RightThere",
+        text: describeAction(action),
+        files: [],
+      }));
     const history = rows
       .map((row) => {
         const done = actions.filter((action) => action.messageId === row.id).map(describeAction);
         // A failed reply counts only for what was done in it, so that it is not done again.
-        if (row.status === "failed" && done.length === 0) return { id: row.id, from: "", text: "" };
+        if (row.status === "failed" && done.length === 0) {
+          return { id: row.id, from: "", text: "", files: [] };
+        }
         const parts = [
           ...(row.text ? [row.text] : []),
           ...made
@@ -625,9 +715,10 @@ export class Chat {
         ];
         const end = ENDINGS[row.status];
         if (end && parts.length > 0) parts.push(end);
-        return { id: row.id, from: row.authorName, text: parts.join("\n\n") };
+        const files = added.filter(({ messageId }) => messageId === row.id);
+        return { id: row.id, from: row.authorName, text: parts.join("\n\n"), files };
       })
-      .filter(({ text }) => text);
+      .filter(({ text, files }) => text || files.length > 0);
     return { summary: thread?.summary ?? "", history: [...history, ...past] };
   }
 
@@ -644,7 +735,16 @@ export class Chat {
   }
 
   async #summarize(threadId: string, bot: Bot, signal: AbortSignal): Promise<void> {
-    const { summary, history } = this.#history(threadId);
+    const { summary, history: past } = this.#history(threadId);
+    // The files themselves stay out: a summary is words about words.
+    const history = past.map(({ id, from, text, files }) => ({
+      id,
+      from,
+      text: withNotes(
+        text,
+        files.map((file) => fileNote(file, "summary")),
+      ),
+    }));
     let size = history.reduce((sum, message) => sum + message.text.length, 0);
     if (size <= HISTORY_CHARS) return;
     const old = [];
@@ -679,18 +779,53 @@ const ENDINGS: Partial<Record<Message["status"], string>> = {
 };
 
 /** Keeps the end of a chat, and says so when the start is left out. */
-function newest<T extends { from: string; text: string }>(history: T[]) {
+function newest(history: Past[]): Omit<Past, "id">[] {
   let left = MAX_PROMPT_CHARS;
-  const kept: { from: string; text: string }[] = [];
+  const kept: Omit<Past, "id">[] = [];
   for (const message of history.toReversed()) {
     if (kept.length > 0 && message.text.length > left) {
-      kept.push({ from: "RightThere", text: "[Older messages are left out here.]" });
+      kept.push({ from: "RightThere", text: "[Older messages are left out here.]", files: [] });
       break;
     }
     kept.push({ ...message, text: message.text.slice(0, left) });
     left -= message.text.length;
   }
   return kept.reverse();
+}
+
+const withNotes = (text: string, notes: string[]) =>
+  [...(text ? [text] : []), ...notes].join("\n\n");
+
+/**
+ * Picks the files for the model, the newest first, and names every file in its message. The numbers
+ * follow the chat, and so does the order of the ids.
+ */
+function nameFiles(shown: Omit<Past, "id">[], accepts: Accepts[] | undefined) {
+  const canSee = ({ type }: FileInfo) =>
+    !accepts || accepts.includes(isImage(type) ? "image" : "pdf");
+  const picked = new Set<string>();
+  let bytes = 0;
+  for (const file of shown
+    .flatMap(({ files }) => files)
+    .filter(canSee)
+    .reverse()) {
+    bytes += file.size;
+    if (picked.size >= MAX_FILES || bytes > MAX_FILE_BYTES) break;
+    picked.add(file.id);
+  }
+  const ids: string[] = [];
+  const messages = shown.map(({ from, text, files }) => ({
+    from,
+    text: withNotes(
+      text,
+      files.map((file) => {
+        if (!canSee(file)) return fileNote(file, "unseen");
+        if (!picked.has(file.id)) return fileNote(file, "left out");
+        return fileNote(file, { number: ids.push(file.id) });
+      }),
+    ),
+  }));
+  return { messages, ids };
 }
 
 /**

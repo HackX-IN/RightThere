@@ -20,6 +20,7 @@ import {
   artifacts,
   auditLog,
   meetings,
+  messageFiles,
   messages,
   scheduleRuns,
   telegramBots,
@@ -28,6 +29,7 @@ import {
 } from "../src/schema.ts";
 import { addBuiltins, sourceOpener } from "../src/tool-settings.ts";
 import { start } from "./helpers.ts";
+import { madeUpPdf, madeUpPhoto } from "./made-up-files.ts";
 
 const port = Number(process.argv[2] ?? 8799);
 const token = "preview-key-that-opens-only-this-made-up-data";
@@ -88,7 +90,7 @@ const { services, api, db, vault, engine, engines } = world;
 // The helper names its engine "fake"; the app expects a real name.
 delete engines.fake;
 const local = Object.assign(Object.create(engine), {
-  models: async () => ["llama3.3:70b", "qwen3:14b"].map((id) => ({ id, label: id })),
+  models: async () => ["llama3.3:70b", "qwen3:14b"].map((id) => ({ id, label: id, accepts: [] })),
 });
 Object.assign(engines, createEngines(vault), { claude: engine, local });
 const bot = async (name: string, avatar: string, role = "") =>
@@ -124,6 +126,13 @@ if (isNew) {
           ...(status === "failed" && { error: "usage_limit" }),
         } as typeof messages.$inferInsert)
         .returning();
+      const added = { "Is this the right platform?": madeUpPhoto, "": madeUpPdf }[text];
+      if (added && !botId && row) {
+        const { name, type, data } = added();
+        db.insert(messageFiles)
+          .values({ messageId: row.id, position: 0, name, type, size: data.length, data })
+          .run();
+      }
       if (text.startsWith("I made") && row) {
         for (const [kind, title, content] of [
           [
@@ -196,6 +205,10 @@ if (isNew) {
     ],
     [null, "Good. Show me what I spent this year too."],
     [mira, "I made a chart, a table of the trains and a packing list."],
+    [null, "Is this the right platform?"],
+    [mira, "Yes, that is platform 4. Your train leaves from the far end."],
+    [null, ""],
+    [mira, "That is your ticket for Friday, 9:12, coach 3, seat 42."],
   ]);
   const mail = db
     .insert(toolSources)

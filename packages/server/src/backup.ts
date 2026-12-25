@@ -2,6 +2,7 @@ import { randomBytes, scrypt } from "node:crypto";
 import { promisify } from "node:util";
 import { gunzip, gzip } from "node:zlib";
 import { eq, getTableColumns, inArray } from "drizzle-orm";
+import type { SQLiteTable } from "drizzle-orm/sqlite-core";
 import { z } from "zod";
 import type { Db } from "./db.ts";
 import {
@@ -14,6 +15,7 @@ import {
   extraUsage,
   meetings,
   memories,
+  messageFiles,
   messages,
   scheduleRuns,
   schedules,
@@ -42,6 +44,7 @@ const TABLES = {
   threads,
   threadBots,
   messages,
+  messageFiles,
   extraUsage,
   memories,
   skills,
@@ -78,7 +81,10 @@ export async function createBackup(
   // One transaction, so every table shows the same moment.
   const contents = db.transaction(() => ({
     tables: Object.fromEntries(
-      Object.entries(TABLES).map(([name, table]) => [name, db.select().from(table).all()]),
+      Object.entries(TABLES).map(([name, table]) => [
+        name,
+        db.select().from(table).all().map(packRow),
+      ]),
     ),
     ...(options.includeSecrets
       ? { secrets: vault.names().map((name) => ({ name, value: vault.get(name) ?? "" })) }
@@ -94,6 +100,27 @@ export async function createBackup(
     throw new BackupError(TOO_LARGE);
   }
   return file;
+}
+
+/** JSON has no bytes, so they are written as base64. */
+function packRow(row: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(row).map(([column, value]) => [
+      column,
+      Buffer.isBuffer(value) ? value.toString("base64") : value,
+    ]),
+  );
+}
+
+function unpackRow(table: SQLiteTable, row: Record<string, unknown>): Record<string, unknown> {
+  const columns = getTableColumns(table);
+  return Object.fromEntries(
+    Object.entries(row).map(([column, value]) => {
+      if (columns[column]?.dataType !== "buffer") return [column, value];
+      if (typeof value !== "string") throw new TypeError("Not base64.");
+      return [column, Buffer.from(value, "base64")];
+    }),
+  );
 }
 
 const TOO_LARGE = "There is too much data for one backup. Delete old chats first.";
@@ -157,7 +184,7 @@ function replaceAll(db: Db, vault: Vault, contents: z.infer<typeof contentsSchem
     for (const [name, table] of Object.entries(TABLES)) {
       for (const row of contents.tables[name] ?? [])
         tx.insert(table)
-          .values(row as never)
+          .values(unpackRow(table, row) as never)
           .run();
     }
     // Replies that were waiting when the backup was made must not start now.

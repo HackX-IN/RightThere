@@ -261,3 +261,48 @@ it("names invisible signs and counts empty space, and leaves normal writing alon
     n: 1,
   });
 });
+
+it("asks for every call of a bot that is set to ask, also for an allowed tool", async () => {
+  const { api, ask, id, botId, source, answers, engine, settled, threadId } = await setup("look", {
+    to: "a",
+  });
+  await api.tools.setRule({ id, tool: "look", rule: "allow" });
+  await api.bots.setPermission({ id: botId, permission: "ask" });
+  expect((await api.bots.list())[0]?.permission).toBe("ask");
+  const [action] = await ask();
+  expect(action).toMatchObject({ status: "waiting", tool: "look" });
+  expect(answers[0]).toContain("NOT been done");
+  expect(source.call).not.toHaveBeenCalled();
+  const look = engine.requests[0]?.tools?.specs.find(({ name }) => name === "mail_look");
+  expect(look?.description).toContain("Needs the owner's approval each time.");
+
+  await api.approvals.approve({ id: action?.id ?? "" });
+  await settled(threadId);
+  expect(source.call).toHaveBeenCalledTimes(1);
+});
+
+it("never lets a bot's permission loosen the rule of a tool", async () => {
+  const { api, ask, botId, source } = await setup("send", { to: "a" });
+  await api.bots.setPermission({ id: botId, permission: "auto" });
+  expect((await ask())[0]).toMatchObject({ status: "waiting" });
+  expect(source.call).not.toHaveBeenCalled();
+  const nobody = { id: crypto.randomUUID(), permission: "auto" as const };
+  await expect(api.bots.setPermission(nobody)).rejects.toThrow("Not Found");
+});
+
+it("follows a change of the permission in the middle of a reply", async () => {
+  const { api, engine, id, botId, source, settled, threadId } = await setup("look", { to: "a" });
+  await api.tools.setRule({ id, tool: "look", rule: "allow" });
+  const answers: (string | undefined)[] = [];
+  engine.script = async function* ({ tools }) {
+    answers.push((await tools?.call("mail_look", { to: "a" }))?.text);
+    await api.bots.setPermission({ id: botId, permission: "ask" });
+    answers.push((await tools?.call("mail_look", { to: "b" }))?.text);
+    yield "Done.";
+  };
+  await api.messages.send({ threadId, text: "go" });
+  await settled(threadId);
+  expect(answers[0]).toContain("It worked.");
+  expect(answers[1]).toContain("NOT been done");
+  expect(source.call).toHaveBeenCalledTimes(1);
+});

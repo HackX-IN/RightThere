@@ -1,3 +1,4 @@
+import { IMAGE_TYPES, PDF_TYPE } from "@rightthere/llm";
 import { sql } from "drizzle-orm";
 import { blob, index, integer, primaryKey, sqliteTable, text } from "drizzle-orm/sqlite-core";
 
@@ -22,6 +23,10 @@ export const bots = sqliteTable("bots", {
   model: text().notNull(),
   /** How hard the model thinks. null leaves it to the provider. */
   effort: text(),
+  /** "ask": every tool call waits for the owner, whatever the rule of the tool says. */
+  permission: text({ enum: ["auto", "ask"] })
+    .notNull()
+    .default("auto"),
   voice: text({ mode: "json" }).$type<Voice>().notNull().default({ kind: "system", name: "" }),
   createdAt: createdAt(),
 });
@@ -88,6 +93,23 @@ export const messages = sqliteTable(
     index("messages_status").on(table.status, table.id),
     index("messages_created").on(table.createdAt),
   ],
+);
+
+/** Photos and PDFs that the owner added to a message. */
+export const messageFiles = sqliteTable(
+  "message_files",
+  {
+    id: id(),
+    messageId: integer()
+      .notNull()
+      .references(() => messages.id, { onDelete: "cascade" }),
+    position: integer().notNull(),
+    name: text().notNull(),
+    type: text({ enum: [...IMAGE_TYPES, PDF_TYPE] }).notNull(),
+    size: integer().notNull(),
+    data: blob({ mode: "buffer" }).notNull(),
+  },
+  (table) => [index("message_files_message").on(table.messageId, table.position)],
 );
 
 /** Tokens of work that is no message, such as a summary or an answer in a meeting. */

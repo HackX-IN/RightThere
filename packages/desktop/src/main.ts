@@ -28,7 +28,7 @@ import { LocalServer, ServerError } from "./local-server.ts";
 import { Restarts } from "./restarts.ts";
 
 const windowAction = z.enum(["close", "minimize", "maximize", "show"]);
-const PERMISSIONS = ["clipboard-sanitized-write", "notifications"];
+const PERMISSIONS = ["clipboard-sanitized-write", "notifications", "media"];
 const CHECK_TIMEOUT_MS = 10_000;
 
 let window: BrowserWindow | undefined;
@@ -82,21 +82,17 @@ if (!installing && app.requestSingleInstanceLock()) {
 
 async function start(): Promise<void> {
   if (process.platform !== "darwin") Menu.setApplicationMenu(null);
-  // Only our own page gets these, never a frame with something a bot made. The camera stays off.
+  // Only our own page gets these, never a frame with something a bot made. The camera is for
+  // the photo that the owner takes for a message.
   const own = (address: string) => current && URL.parse(address)?.origin === current.origin;
   session.defaultSession.setPermissionRequestHandler((contents, permission, answer, details) => {
-    const sound =
-      permission === "media" &&
-      "mediaTypes" in details &&
-      details.mediaTypes?.every((type) => type === "audio");
     // The handler below decides what "display-capture" gives: sound, never the screen.
-    const allowed = PERMISSIONS.includes(permission) || permission === "display-capture" || sound;
+    const allowed = PERMISSIONS.includes(permission) || permission === "display-capture";
     const main = contents === window?.webContents && details.isMainFrame;
     answer(Boolean(allowed && main && own(details.requestingUrl)));
   });
-  session.defaultSession.setPermissionCheckHandler((_contents, permission, origin, details) => {
-    const sound = permission === "media" && details.mediaType === "audio";
-    return Boolean((PERMISSIONS.includes(permission) || sound) && own(origin));
+  session.defaultSession.setPermissionCheckHandler((_contents, permission, origin) => {
+    return Boolean(PERMISSIONS.includes(permission) && own(origin));
   });
 
   // For listening along to a meeting. The picture is our own page, never the screen: only the sound

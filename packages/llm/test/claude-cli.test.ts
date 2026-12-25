@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { cliEnv, findCli } from "../src/cli-process.ts";
-import { ClaudeCliEngine, type EngineEvent } from "../src/index.ts";
+import { type Attachment, ClaudeCliEngine, type EngineEvent } from "../src/index.ts";
 
 const cli = {
   command: process.execPath,
@@ -41,16 +41,18 @@ function isAlive(pid: number): boolean {
 describe("ClaudeCliEngine", () => {
   it("lists the models Claude Code reports, without the account or prices", async () => {
     const engine = new ClaudeCliEngine({ cli });
+    const accepts = ["image", "pdf"];
     expect(await engine.models()).toEqual([
       {
         id: "sonnet",
         label: "Sonnet 5.5",
         hint: "Efficient for routine tasks",
+        accepts,
         efforts: ["low", "high"],
       },
-      { id: "opus", label: "Opus 5.5", hint: "Best for complex tasks" },
-      { id: "claude-opus-5", label: "Opus 5", older: true },
-      { id: "plain", label: "Plain" },
+      { id: "opus", label: "Opus 5.5", hint: "Best for complex tasks", accepts },
+      { id: "claude-opus-5", label: "Opus 5", accepts, older: true },
+      { id: "plain", label: "Plain", accepts },
     ]);
   });
 
@@ -58,6 +60,40 @@ describe("ClaudeCliEngine", () => {
     const env = { ...process.env, CLAUDE_CONFIG_DIR: "broken" };
     const models = await new ClaudeCliEngine({ cli, env }).models();
     expect(models.map(({ id }) => id)).toEqual(["sonnet", "haiku", "opus"]);
+    for (const { accepts } of models) expect(accepts).toEqual(["image", "pdf"]);
+  });
+
+  it("sends files before the prompt as one message, and changes nothing without files", async () => {
+    const inspect = async (files?: Attachment[]) => {
+      const request = { model: "haiku", system: "s", prompt: "inspect", ...(files && { files }) };
+      return JSON.parse((await collect(new ClaudeCliEngine({ cli }).run(request))).text);
+    };
+    const sent = await inspect([
+      { name: "a.png", type: "image/png", data: Buffer.from("png") },
+      { name: "b.pdf", type: "application/pdf", data: Buffer.from("pdf") },
+    ]);
+    expect(sent.args.slice(0, 3)).toEqual(["-p", "--input-format", "stream-json"]);
+    expect(sent.env).toContain("CLAUDE_CODE_DISABLE_ATTACHMENTS");
+    expect(sent.message).toEqual({
+      type: "user",
+      message: {
+        role: "user",
+        content: [
+          { type: "image", source: { type: "base64", media_type: "image/png", data: "cG5n" } },
+          {
+            type: "document",
+            source: { type: "base64", media_type: "application/pdf", data: "cGRm" },
+            title: "b.pdf",
+          },
+          { type: "text", text: "inspect" },
+        ],
+      },
+    });
+    for (const files of [undefined, []]) {
+      const plain = await inspect(files);
+      expect(plain.message).toBeUndefined();
+      expect(plain.args).not.toContain("--input-format");
+    }
   });
 
   it("passes on the effort, and nothing that is not one", async () => {

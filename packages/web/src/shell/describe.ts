@@ -24,6 +24,6 @@ export function previewOf({ last, kind, waiting }: Thread): string {
     .replace(/[*_`#>|]+/g, "")
     .replace(/\s+/g, " ")
     .trim();
-  if (last.author === "owner") return `You: ${text}`;
+  if (last.author === "owner") return text || !last.files ? `You: ${text}` : "You sent a file";
   return kind === "group" ? `${last.authorName}: ${text}` : text || "Sent an artifact";
 }

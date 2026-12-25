@@ -3,6 +3,7 @@ import { EngineError } from "@rightthere/llm";
 import { and, asc, desc, eq, gt, inArray, lt, max, sql } from "drizzle-orm";
 import { z } from "zod";
 import { createBackup, MAX_BACKUP_BYTES, restoreBackup } from "./backup.ts";
+import { filesOf, readFiles } from "./files.ts";
 import { ownerRoutes, usageRoutes } from "./owner.ts";
 import { KEYS, LOCAL_ADDRESS, localAddress } from "./providers.ts";
 import { base, id, requireRow, type Services } from "./rpc.ts";
@@ -13,6 +14,7 @@ import {
   bots,
   botToolSources,
   memories,
+  messageFiles,
   messages,
   skills,
   threadBots,
@@ -198,6 +200,14 @@ export const router = {
         });
         context.events.changed();
       }),
+    /** "ask" makes every tool call of this bot wait for the owner. It never loosens a tool's rule. */
+    setPermission: base
+      .input(z.object({ id, permission: z.enum(["auto", "ask"]) }))
+      .handler(({ context: { db, events }, input: { id: botId, permission } }) => {
+        const changed = db.update(bots).set({ permission }).where(eq(bots.id, botId)).run();
+        if (!changed.changes) throw new ORPCError("NOT_FOUND");
+        events.changed();
+      }),
     /** Copies the settings, skills, tools and memory, but no chats. */
     duplicate: base
       .input(z.object({ id, name: botName }))
@@ -277,6 +287,7 @@ export const router = {
             authorName: messages.authorName,
             status: messages.status,
             preview: sql<string>`substr(${messages.text}, 1, 200)`,
+            files: db.$count(messageFiles, eq(messageFiles.messageId, messages.id)),
           })
           .from(messages)
           .where(inArray(messages.id, newest))
@@ -388,7 +399,9 @@ export const router = {
           .limit(PAGE + 1)
           .all();
         const page = rows.slice(0, PAGE).reverse();
-        const actions = toolbox.forMessages(page.map((row) => row.id));
+        const shown = page.map((row) => row.id);
+        const actions = toolbox.forMessages(shown);
+        const files = filesOf(db, shown);
         const noted = page.flatMap((row) => row.memories.flatMap((one) => one.id ?? []));
         const kept = new Set(
           db
@@ -409,6 +422,9 @@ export const router = {
                   ? ("saved" as const)
                   : ("removed" as const),
             })),
+            files: files
+              .filter((file) => file.messageId === row.id)
+              .map(({ id, name, type, size }) => ({ id, name, type: type as string, size })),
             actions: actions
               .filter((action) => action.messageId === row.id)
               .map(({ id, source, tool, input, status, expiresAt }) => ({
@@ -425,8 +441,25 @@ export const router = {
         };
       }),
     send: base
-      .input(z.object({ threadId: id, text: z.string().trim().min(1).max(32_000) }))
-      .handler(({ context: { chat }, input }) => chat.send(input.threadId, input.text)),
+      .input(
+        z
+          .object({
+            threadId: id,
+            text: z.string().trim().max(32_000),
+            files: z.array(z.instanceof(File)).optional(),
+          })
+          .refine(({ text, files }) => text || files?.length, "Write something or add a file."),
+      )
+      .handler(async ({ context: { chat }, input }) =>
+        chat.send(input.threadId, input.text, "app", await readFiles(input.files ?? [])),
+      ),
+    /** One photo or PDF of a message. */
+    file: base.input(z.object({ id })).handler(({ context: { db }, input }) => {
+      const file = requireRow(
+        db.select().from(messageFiles).where(eq(messageFiles.id, input.id)).get(),
+      );
+      return new File([new Uint8Array(file.data)], file.name, { type: file.type });
+    }),
     retry: base
       .input(z.object({ id: z.int().positive() }))
       .handler(({ context: { chat }, input }) => chat.retry(input.id)),

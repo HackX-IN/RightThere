@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { type CliCommand, captureCli, cliEnv, findCli, startCli, stopCli } from "./cli-process.ts";
 import {
+  type Accepts,
   type Engine,
   EngineError,
   type EngineEvent,
@@ -13,15 +14,18 @@ import {
   isEffort,
   type ModelInfo,
 } from "./engine.ts";
+import { claudeContent } from "./files.ts";
 import { asObject, count, isMissingFile, PARAGRAPH, parseObject, withoutEmails } from "./parse.ts";
 import { EmailRedactor, withoutAccount } from "./redact.ts";
 import { startToolServer, type ToolServer } from "./tool-server.ts";
 
+/** Claude Code does not say it, but every model it offers takes both. */
+const ACCEPTS: Accepts[] = ["image", "pdf"];
 /** Claude Code's own short names, for a version that does not list its models. */
 const FAMILIES: ModelInfo[] = [
-  { id: "sonnet", label: "Sonnet", hint: "Balanced" },
-  { id: "haiku", label: "Haiku", hint: "Fastest" },
-  { id: "opus", label: "Opus", hint: "Most capable" },
+  { id: "sonnet", label: "Sonnet", hint: "Balanced", accepts: ACCEPTS },
+  { id: "haiku", label: "Haiku", hint: "Fastest", accepts: ACCEPTS },
+  { id: "opus", label: "Opus", hint: "Most capable", accepts: ACCEPTS },
 ];
 const MODEL_ARGS = [
   ...["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"],
@@ -191,7 +195,7 @@ export class ClaudeCliEngine implements Engine {
         running.once("close", (code) => resolve({ code }));
       });
       // A CLI that exits early closes its input; the exit is reported below.
-      running.stdin.on("error", () => {}).end(request.prompt);
+      running.stdin.on("error", () => {}).end(claudeInput(request));
 
       let finished = false;
       let wrote = false;
@@ -305,6 +309,7 @@ function readModels(output: string): ModelInfo[] {
       {
         id,
         label,
+        accepts: ACCEPTS,
         ...(hint && !hint.includes("$") && { hint: hint.slice(0, 120) }),
         ...(efforts.length > 0 && { efforts }),
         // The newest of each family goes by its short name, such as "opus".
@@ -316,13 +321,21 @@ function readModels(output: string): ModelInfo[] {
   return found.sort((a, b) => Number(b.id === "sonnet") - Number(a.id === "sonnet"));
 }
 
+/** Files only fit in a JSON message. Without them the prompt goes in as it is. */
+function claudeInput({ files, prompt }: EngineRequest): string {
+  if (!files?.length) return prompt;
+  const message = { role: "user", content: claudeContent(files, prompt) };
+  return `${JSON.stringify({ type: "user", message })}\n`;
+}
+
 function claudeArgs(
-  { model, effort }: EngineRequest,
+  { model, effort, files }: EngineRequest,
   systemFile: string,
   mcpFile?: string,
 ): string[] {
   return [
     "-p",
+    ...(files?.length ? ["--input-format", "stream-json"] : []),
     "--output-format",
     "stream-json",
     "--verbose",

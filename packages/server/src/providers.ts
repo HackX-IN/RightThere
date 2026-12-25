@@ -1,10 +1,12 @@
 import { isIP } from "node:net";
 import {
+  type Accepts,
   AnthropicApiEngine,
   ClaudeCliEngine,
   CodexCliEngine,
   type Engine,
   OpenAiApiEngine,
+  type OpenAiApiOptions,
 } from "@rightthere/llm";
 import type { Vault } from "./vault.ts";
 
@@ -21,22 +23,30 @@ export const LOCAL_ADDRESS = "local.address";
 /** A bot uses only the provider its owner picked. Nothing here falls back to another one. */
 export function createEngines(vault: Vault): Record<string, Engine> {
   const key = (provider: string) => () => vault.get(KEYS[provider] ?? "");
-  const openAiLike = (id: string, address: string, checkPath?: string) =>
+  const openAiLike = (id: string, address: string, more: Partial<OpenAiApiOptions>) =>
     new OpenAiApiEngine({
       id,
       baseUrl: () => address,
       key: key(id),
       needsKey: true,
-      ...(checkPath && { checkPath }),
+      ...more,
     });
   return {
     claude: new ClaudeCliEngine(),
     codex: new CodexCliEngine(),
     anthropic: new AnthropicApiEngine({ key: key("anthropic") }),
-    openai: openAiLike("openai", "https://api.openai.com/v1"),
-    gemini: openAiLike("gemini", "https://generativelanguage.googleapis.com/v1beta/openai"),
+    openai: openAiLike("openai", "https://api.openai.com/v1", { accepts: openAiAccepts }),
+    gemini: openAiLike("gemini", "https://generativelanguage.googleapis.com/v1beta/openai", {
+      // Google documents photos for this address, and nothing about PDFs.
+      accepts: (model) => (model.startsWith("gemini-") ? ["image"] : undefined),
+    }),
     // OpenRouter lists its models to anyone, so only this address tells whether the key works.
-    openrouter: openAiLike("openrouter", "https://openrouter.ai/api/v1", "/key"),
+    openrouter: openAiLike("openrouter", "https://openrouter.ai/api/v1", {
+      checkPath: "/key",
+      accepts: openRouterAccepts,
+      // Otherwise OpenRouter may fall back to reading the PDF itself, for a fee on each page.
+      pdfOptions: { plugins: [{ id: "file-parser", pdf: { engine: "native" } }] },
+    }),
     local: new OpenAiApiEngine({
       id: "local",
       // Checked again here, because the vault screen can also write this entry.
@@ -47,6 +57,33 @@ export function createEngines(vault: Vault): Record<string, Engine> {
       idleTimeoutMs: 10 * 60_000,
     }),
   };
+}
+
+/**
+ * OpenAI's list does not say it, so this follows the model pages. PDFs need a model that sees
+ * images. Undefined for a name that is not known here.
+ */
+export function openAiAccepts(model: string): Accepts[] | undefined {
+  if (/^(gpt-3\.5|gpt-4($|-0|-1106)|o1-mini|o1-preview|o3-mini|gpt-6\.2-cyber)/.test(model))
+    return [];
+  if (/cyber|search|spark/.test(model)) return undefined;
+  return /^(gpt-(4o|4\.1|4-turbo|[56])|o1|o3|o4-mini)(?![0-9a-z])/.test(model)
+    ? ["image", "pdf"]
+    : undefined;
+}
+
+function openRouterAccepts(
+  _model: string,
+  { architecture }: Record<string, unknown>,
+): Accepts[] | undefined {
+  const inputs = (architecture as { input_modalities?: unknown } | null | undefined)
+    ?.input_modalities;
+  if (!Array.isArray(inputs)) return undefined;
+  const accepts: Accepts[] = [];
+  if (inputs.includes("image")) accepts.push("image");
+  // "file" means that the model reads it itself, which costs only its tokens.
+  if (inputs.includes("file")) accepts.push("pdf");
+  return accepts;
 }
 
 /**

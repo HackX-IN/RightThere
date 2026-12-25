@@ -1,10 +1,11 @@
 import { readdirSync } from "node:fs";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { type CliCommand, captureCli, cliEnv, findCli, startCli, stopCli } from "./cli-process.ts";
 import {
+  type Attachment,
   type Engine,
   EngineError,
   type EngineEvent,
@@ -12,6 +13,7 @@ import {
   type EngineStatus,
   isEffort,
   type ModelInfo,
+  PDF_TYPE,
   type Tools,
 } from "./engine.ts";
 import {
@@ -106,7 +108,7 @@ export class CodexCliEngine implements Engine {
       return model && typeof model.model === "string" && model.hidden !== true ? [model] : [];
     });
     known.sort((a, b) => Number(b.isDefault === true) - Number(a.isDefault === true));
-    return known.map(({ model, displayName, supportedReasoningEfforts }) => {
+    return known.map(({ model, displayName, supportedReasoningEfforts, inputModalities }) => {
       const efforts = Array.isArray(supportedReasoningEfforts)
         ? supportedReasoningEfforts.map((one) => asObject(one)?.reasoningEffort).filter(isEffort)
         : [];
@@ -114,6 +116,10 @@ export class CodexCliEngine implements Engine {
         id: String(model),
         label: typeof displayName === "string" ? displayName : String(model),
         ...(efforts.length > 0 && { efforts }),
+        // An older Codex does not list them. None of them is a PDF.
+        ...(Array.isArray(inputModalities) && {
+          accepts: inputModalities.includes("image") ? ["image" as const] : [],
+        }),
       };
     });
   }
@@ -122,6 +128,9 @@ export class CodexCliEngine implements Engine {
     signal?.throwIfAborted();
     const cli = this.#findCli();
     if (!cli) throw new EngineError("not_installed", "Codex is not installed.");
+    if (request.files?.some(({ type }) => type === PDF_TYPE)) {
+      throw new EngineError("failed", "Codex cannot read PDFs. Pick another model for this.", true);
+    }
     const codex = await AppServer.open(cli, this.#env(), signal);
     try {
       const account = await codex.account();
@@ -150,9 +159,10 @@ export class CodexCliEngine implements Engine {
         }),
       });
       const threadId = asObject(started.thread)?.id;
+      const images = await saveImages(request.files ?? [], codex.cwd);
       await codex.call("turn/start", {
         threadId,
-        input: [{ type: "text", text: request.prompt, text_elements: [] }],
+        input: [...images, { type: "text", text: request.prompt, text_elements: [] }],
         ...(isEffort(request.effort) && { effort: request.effort }),
       });
 
@@ -216,6 +226,20 @@ export class CodexCliEngine implements Engine {
   #env(): Record<string, string> {
     return cliEnv(this.#options.env ?? process.env, ["CODEX_HOME"]);
   }
+}
+
+/**
+ * Codex takes a photo as a path. The folder goes away with the run, and the owner's own file name is
+ * not used, because it could point somewhere else.
+ */
+async function saveImages(files: Attachment[], folder: string) {
+  return Promise.all(
+    files.map(async ({ type, data }, index) => {
+      const path = join(folder, `image-${index + 1}.${type.replace("image/", "")}`);
+      await writeFile(path, data, { mode: 0o600, flag: "wx" });
+      return { type: "localImage", path };
+    }),
+  );
 }
 
 /** One `codex app-server` process, spoken to with JSON-RPC, one message on each line. */

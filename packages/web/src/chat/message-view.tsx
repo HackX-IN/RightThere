@@ -13,6 +13,7 @@ import { ArtifactCard } from "./artifact.tsx";
 import { ownParts } from "./file-blocks.ts";
 import { Markdown } from "./markdown.tsx";
 import { Remembered } from "./remembered.tsx";
+import { SentFiles } from "./sent-files.tsx";
 import { useCopy } from "./use-copy.ts";
 
 /** How the owner's message came in. */
@@ -79,6 +80,7 @@ export function MessageView({
           {message.authorName}
         </div>
       ) : null}
+      {message.files.length > 0 ? <SentFiles files={message.files} spaced={text !== ""} /> : null}
       {text ? (
         <div className="relative w-fit max-w-[min(35rem,80%,calc(100%-82px))] max-[40rem]:max-w-[calc(100%-12px)]">
           <div

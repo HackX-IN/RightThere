@@ -147,3 +147,64 @@ it("offers the models of every connected provider and of no other", async () => 
     effort: null,
   });
 });
+
+it("a photo and a PDF reach the bot, and stay in the chat", async () => {
+  const { page, engine } = await openApp();
+  const add = page.getByRole("button", { name: "Add to message" });
+  await add.click();
+  await page.getByRole("menuitem", { name: "Camera" }).click();
+  await page.getByRole("button", { name: "Take the photo" }).click();
+  await page.getByRole("button", { name: "Use photo" }).click();
+  await page.locator('input[aria-label="Files"]').setInputFiles([
+    { name: "Plan.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4\n%%EOF") },
+    { name: "notes.md", mimeType: "text/markdown", buffer: Buffer.from("Bring milk") },
+  ]);
+  const added = page.getByRole("list", { name: "Added to this message" });
+  await expect.poll(() => added.getByRole("listitem").count()).toBe(2);
+  await expect.poll(() => composer(page).inputValue()).toContain("Bring milk");
+  await composer(page).fill("");
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await log(page).getByText("Hello from the bot.").waitFor();
+  expect(await added.count()).toBe(0);
+  const sent = engine.requests[0]?.files ?? [];
+  expect(sent.map(({ name, type }) => [name, type])).toEqual([
+    ["Photo.jpg", "image/jpeg"],
+    ["Plan.pdf", "application/pdf"],
+  ]);
+
+  await page.reload();
+  await log(page).getByRole("button", { name: "Open Photo.jpg" }).click();
+  await page.getByRole("dialog").getByRole("img", { name: "Photo.jpg" }).waitFor();
+  await page.keyboard.press("Escape");
+  await log(page).getByRole("button", { name: "Save Plan.pdf" }).waitFor();
+});
+
+it("a file that nobody can read is refused, and one can be taken out again", async () => {
+  const { page, engine } = await openApp();
+  const files = page.locator('input[aria-label="Files"]');
+  await files.setInputFiles({
+    name: "app.bin",
+    mimeType: "application/octet-stream",
+    buffer: Buffer.from([1, 0, 2]),
+  });
+  await page.getByText("app.bin cannot be read. Photos, PDFs and text files work.").waitFor();
+  await files.setInputFiles({
+    name: "Plan.pdf",
+    mimeType: "application/pdf",
+    buffer: Buffer.from("%PDF-1.4\n%%EOF"),
+  });
+  await page.getByRole("button", { name: "Remove Plan.pdf" }).click();
+  expect(await page.getByRole("button", { name: "Send", exact: true }).isDisabled()).toBe(true);
+  expect(engine.requests).toHaveLength(0);
+});
+
+it("a bot can be told from the chat to ask before every tool", async () => {
+  const { page } = await openApp();
+  const add = page.getByRole("button", { name: "Add to message" });
+  await add.click();
+  await page.getByRole("menuitem", { name: /Permission Auto/ }).click();
+  await page.getByRole("menuitemradio", { name: /Always ask/ }).click();
+  await page.reload();
+  await add.click();
+  await page.getByRole("menuitem", { name: /Permission Always ask/ }).waitFor();
+});

@@ -11,7 +11,7 @@ import {
   openDatabase,
   openOwnData,
 } from "../src/db.ts";
-import { messages, threads } from "../src/schema.ts";
+import { bots, messageFiles, messages, threads } from "../src/schema.ts";
 
 let dir: string;
 let path: string;
@@ -65,6 +65,21 @@ it("copies the data before a new version changes it, and only then", async () =>
   db.$client.close();
   (await openOwnData(path, updating)).$client.close();
   expect(listCopies(path)).toHaveLength(1);
+});
+
+it("gives older data a place for files, and leaves its bots as they were", async () => {
+  older(`insert into threads (id, title, kind) values ('t', 'Old', 'direct');
+    insert into messages (id, thread_id, author, author_name, text, status)
+      values (1, 't', 'owner', 'Owner', 'Hi', 'done')`);
+  const db = await openOwnData(path);
+  expect(db.select().from(bots).get()?.permission).toBe("auto");
+  const file = { messageId: 1, position: 0, name: "a.png", type: "image/png" as const, size: 2 };
+  db.insert(messageFiles)
+    .values({ ...file, data: Buffer.from([1, 2]) })
+    .run();
+  db.delete(messages).run();
+  expect(db.select().from(messageFiles).all()).toEqual([]);
+  db.$client.close();
 });
 
 it("leaves the data as it was when the update fails", async () => {

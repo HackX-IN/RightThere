@@ -48,7 +48,9 @@ installer is Squirrel, made by `packages/desktop/pack/make.ts`.
 
 ## Engine contract
 
-`packages/llm/src/engine.ts` defines `status()`, `models()` and `run()`. `run()` streams text and ends with one
+`packages/llm/src/engine.ts` defines `status()`, `models()` and `run()`. `models()` says what each model
+`accepts` besides text, and `chat.ts` passes `run()` only such photos and PDFs. They are kept in the table
+`message_files`. `run()` streams text and ends with one
 `done` event or a typed `EngineError`. `plan_refused` means the provider will not count the use
 against the plan: tell the owner and stop. Never switch to paid billing by itself.
 

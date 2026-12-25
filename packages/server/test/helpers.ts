@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { createORPCClient } from "@orpc/client";
 import { RPCLink } from "@orpc/client/fetch";
 import type { RouterClient } from "@orpc/server";
-import type { Engine, EngineEvent, EngineRequest } from "@rightthere/llm";
+import type { Engine, EngineEvent, EngineRequest, ModelInfo } from "@rightthere/llm";
 import { createApp } from "../src/app.ts";
 import { Apps, type AskApps } from "../src/apps.ts";
 import { Calls } from "../src/calls.ts";
@@ -43,24 +43,26 @@ export class FakeEngine implements Engine {
     return { state: "ready" as const, version: "1" };
   }
 
-  async models() {
-    return [
-      {
-        id: "sonnet",
-        label: "Sonnet 5.5",
-        hint: "Efficient for routine tasks",
-        efforts: ["low", "medium", "high", "xhigh", "max"],
-      },
-      { id: "haiku", label: "Haiku 5.5", hint: "Fastest for quick answers" },
-      {
-        id: "opus",
-        label: "Opus 5.5",
-        hint: "Best for complex tasks",
-        efforts: ["low", "medium", "high", "xhigh", "max"],
-      },
-      { id: "claude-opus-5", label: "Opus 5", older: true },
-      { id: "claude-sonnet-5", label: "Sonnet 5", older: true },
-    ];
+  async models(): Promise<ModelInfo[]> {
+    return (
+      [
+        {
+          id: "sonnet",
+          label: "Sonnet 5.5",
+          hint: "Efficient for routine tasks",
+          efforts: ["low", "medium", "high", "xhigh", "max"],
+        },
+        { id: "haiku", label: "Haiku 5.5", hint: "Fastest for quick answers" },
+        {
+          id: "opus",
+          label: "Opus 5.5",
+          hint: "Best for complex tasks",
+          efforts: ["low", "medium", "high", "xhigh", "max"],
+        },
+        { id: "claude-opus-5", label: "Opus 5", older: true },
+        { id: "claude-sonnet-5", label: "Sonnet 5", older: true },
+      ] satisfies ModelInfo[]
+    ).map((model) => ({ ...model, accepts: ["image", "pdf"] }));
   }
 
   async *run(request: EngineRequest, signal?: AbortSignal): AsyncGenerator<EngineEvent> {

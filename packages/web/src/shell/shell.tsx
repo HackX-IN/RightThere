@@ -203,6 +203,7 @@ export function Shell({ bots, onSignOut }: { bots: Bot[]; onSignOut: () => void 
         onOpenModels={() => setSettings("models")}
         onOpenMemory={() => setSettings("memory")}
         onOpenSkills={() => setSkillsOpen(true)}
+        onOpenTools={() => setSettings("tools")}
         onNewChat={startChat}
         onCall={startCall}
         live={

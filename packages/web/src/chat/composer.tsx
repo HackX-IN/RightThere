@@ -1,5 +1,5 @@
 // Adapted from Rakazo (https://github.com/elie222/rakazo), commit a167bc0, and OpenMausBot (https://github.com/milind-soni/openmausbot), commit 5998f3b, both Apache-2.0. Changed for RightThere; see NOTICE.
-import { ArrowUp, AtSign, FileText, Plus, Sparkles, Square } from "lucide-react";
+import { ArrowUp, Square } from "lucide-react";
 import {
   type RefObject,
   useEffect,
@@ -13,14 +13,19 @@ import { BotAvatar, readLook } from "../bots/avatar.tsx";
 import { api, type Bot, errorText, type Thread, useSave } from "../lib/api.ts";
 import { usePreference } from "../lib/preferences.ts";
 import { Button } from "../ui/button.tsx";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "../ui/dropdown-menu.tsx";
 import { ApprovalBar, useWaiting } from "./actions.tsx";
-import { fileBlock } from "./file-blocks.ts";
+import { AddMenu } from "./add-menu.tsx";
+import { AttachmentTray } from "./attachment-tray.tsx";
+import {
+  type Attached,
+  filesOf,
+  keepFiles,
+  letGo,
+  MAX_FILES,
+  prepare,
+  useAccepts,
+} from "./attachments.ts";
+import { CameraDialog } from "./camera.tsx";
 import { insertMention, mentionQuery } from "./mentions.ts";
 import { linksIn, withAddresses } from "./paste-links.ts";
 
@@ -34,6 +39,7 @@ export function Composer({
   connected,
   fill,
   onOpenSkills,
+  onOpenTools,
 }: {
   thread: Thread;
   members: Bot[];
@@ -41,6 +47,7 @@ export function Composer({
   /** Puts a text in the box from outside. */
   fill: RefObject<((text: string) => void) | null>;
   onOpenSkills: () => void;
+  onOpenTools: () => void;
 }) {
   const [draft, setDraft] = useState(() => sessionStorage.getItem(draftKey(thread.id)) ?? "");
   const [caret, setCaret] = useState(draft.length);
@@ -68,13 +75,25 @@ export function Composer({
     });
   });
   const sendWith = usePreference("send");
-  const send = useSave(async (text: string) => {
+  const [files, setFiles] = useState(() => filesOf(thread.id));
+  const changeFiles = (change: (files: Attached[]) => Attached[]) => {
+    const next = change(filesOf(thread.id));
+    keepFiles(thread.id, next);
+    setFiles(next);
+  };
+  const send = useSave(async ({ text, files }: { text: string; files: Attached[] }) => {
     try {
-      return await api.messages.send({ threadId: thread.id, text: text.trim() });
+      await api.messages.send({
+        threadId: thread.id,
+        text: text.trim(),
+        ...(files.length > 0 && { files: files.map(({ file }) => file) }),
+      });
+      files.forEach(letGo);
     } catch (error) {
       // Kept here too, because the owner may have opened another chat by now.
       const key = draftKey(thread.id);
       if (!sessionStorage.getItem(key)) sessionStorage.setItem(key, text);
+      if (filesOf(thread.id).length === 0) keepFiles(thread.id, files);
       throw error;
     }
   });
@@ -82,17 +101,25 @@ export function Composer({
   const running = thread.last?.status === "queued" || thread.last?.status === "running";
   const direct = thread.kind === "direct";
   const waiting = useWaiting(thread.id);
-  const canSend = draft.trim() !== "" && !send.isPending && connected;
+  const empty = draft.trim() === "" && files.length === 0;
+  const canSend = !empty && !send.isPending && connected;
 
   const submit = () => {
     if (!canSend) return;
     const text = draft;
     setFileProblem("");
     update("");
-    send.mutate(text, {
-      // Nothing the owner wrote gets lost, unless they already began the next message.
-      onError: () => setDraft((current) => current || text),
-    });
+    changeFiles(() => []);
+    send.mutate(
+      { text, files },
+      {
+        // Nothing the owner wrote gets lost, unless they already began the next message.
+        onError: () => {
+          setDraft((current) => current || text);
+          setFiles(filesOf(thread.id));
+        },
+      },
+    );
   };
 
   /** Read from the text box, because the owner can type while a file is being read. */
@@ -109,19 +136,75 @@ export function Composer({
       input.current?.setSelectionRange(at + text.length, at + text.length);
     });
   };
-  const picker = useRef<HTMLInputElement>(null);
+  const photoPicker = useRef<HTMLInputElement>(null);
+  const filePicker = useRef<HTMLInputElement>(null);
+  const cameraPicker = useRef<HTMLInputElement>(null);
+  const [camera, setCamera] = useState(false);
   const [fileProblem, setFileProblem] = useState("");
-  const addFile = async (file: File) => {
-    const text = file.size > 4 * MAX_CHARS ? null : await file.text().catch(() => null);
-    if (text === null || text.length + latest().length + 300 > MAX_CHARS) {
-      return setFileProblem(`${file.name} is too long for one message.`);
-    }
-    if (text.includes("\0")) return setFileProblem(`${file.name} is not a text file.`);
+  const sees = useAccepts(members);
+  const who = members.length === 1 ? (members[0]?.name ?? "This bot") : "These bots";
+  const addFiles = async (added: File[]) => {
     setFileProblem("");
-    const before = latest().slice(0, input.current?.selectionStart ?? undefined);
-    const lead = before === "" || before.endsWith("\n") ? "" : "\n";
-    insert(lead + fileBlock(file.name.replace(/[\n`]/g, " ").slice(0, 200), text));
+    for (const file of added) {
+      const ready = await prepare(file, MAX_CHARS);
+      if ("problem" in ready) setFileProblem(ready.problem);
+      else if ("text" in ready) {
+        if (ready.text.length + latest().length + 100 > MAX_CHARS) {
+          setFileProblem(`${file.name} is too long for one message.`);
+          continue;
+        }
+        const before = latest().slice(0, input.current?.selectionStart ?? undefined);
+        insert((before === "" || before.endsWith("\n") ? "" : "\n") + ready.text);
+        // The next one is put after it, so the box has to hold it first.
+        await new Promise(requestAnimationFrame);
+      } else if (!sees[ready.attached.kind]) {
+        letGo(ready.attached);
+        const what = ready.attached.kind === "image" ? "see photos" : "read PDFs";
+        setFileProblem(`${who} cannot ${what}. Choose another model at the top of the chat.`);
+      } else if (filesOf(thread.id).length >= MAX_FILES) {
+        letGo(ready.attached);
+        setFileProblem(`One message can hold ${MAX_FILES} photos and files.`);
+      } else changeFiles((now) => [...now, ready.attached]);
+    }
+    input.current?.focus();
   };
+  const picked = (target: HTMLInputElement) => {
+    const chosen = [...(target.files ?? [])];
+    target.value = "";
+    if (chosen.length > 0) void addFiles(chosen);
+  };
+
+  const [dropping, setDropping] = useState(false);
+  const drop = useRef(addFiles);
+  useEffect(() => {
+    drop.current = addFiles;
+  });
+  // Anywhere in the window, because a file that misses the box would otherwise open as a page.
+  useEffect(() => {
+    const over = (event: DragEvent) => {
+      if (!event.dataTransfer?.types.includes("Files") || document.querySelector("[role=dialog]"))
+        return;
+      event.preventDefault();
+      setDropping(true);
+    };
+    const leave = (event: DragEvent) => {
+      if (!event.relatedTarget) setDropping(false);
+    };
+    const land = (event: DragEvent) => {
+      setDropping(false);
+      if (!event.dataTransfer?.files.length || document.querySelector("[role=dialog]")) return;
+      event.preventDefault();
+      void drop.current([...event.dataTransfer.files]);
+    };
+    addEventListener("dragover", over);
+    addEventListener("dragleave", leave);
+    addEventListener("drop", land);
+    return () => {
+      removeEventListener("dragover", over);
+      removeEventListener("dragleave", leave);
+      removeEventListener("drop", land);
+    };
+  }, []);
 
   const query = thread.kind === "group" ? mentionQuery(draft, caret) : null;
   const options =
@@ -153,7 +236,7 @@ export function Composer({
   }, [draft, expanded]);
 
   const name = thread.kind === "group" ? thread.title : (members[0]?.name ?? "");
-  const second = expanded ? "row-start-2" : "";
+  const second = expanded ? "order-2" : "";
   return (
     <fieldset
       aria-label="Message composer"
@@ -198,51 +281,69 @@ export function Composer({
       ) : null}
       <div
         data-expanded={expanded}
-        className={`elevated grid content-end items-center p-2 shadow-composer ring-[0.5px] ring-ink/10 transition-[border-radius,box-shadow] duration-[300ms,150ms] focus-within:ring-ink/[0.22] hover:ring-ink/[0.22] ${expanded ? "grid-cols-[max-content_1fr] gap-2 rounded-[18px]" : "grid-cols-[max-content_minmax(0,1fr)_max-content] gap-x-2 rounded-[22px]"}`}
+        className={`elevated grid content-end items-center p-2 shadow-composer transition-[border-radius,box-shadow] duration-[300ms,150ms] ${dropping ? "ring-2 ring-focus" : "ring-[0.5px] ring-ink/10 focus-within:ring-ink/[0.22] hover:ring-ink/[0.22]"} ${expanded ? "grid-cols-[max-content_1fr] gap-2 rounded-[18px]" : "grid-cols-[max-content_minmax(0,1fr)_max-content] gap-x-2 rounded-[22px]"}`}
       >
-        <DropdownMenu>
-          <DropdownMenuTrigger
-            render={
-              <Button
-                variant="round"
-                size="icon-sm"
-                aria-label="Add to message"
-                className={expanded ? "row-start-2" : ""}
-              />
-            }
-          >
-            <Plus />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent side="top" align="start" className="w-[220px]">
-            <DropdownMenuItem onClick={() => picker.current?.click()}>
-              <FileText />
-              Text file
-            </DropdownMenuItem>
-            {thread.kind === "group" ? (
-              <DropdownMenuItem
-                onClick={() => insert(draft === "" || /\s$/.test(draft) ? "@" : " @")}
-              >
-                <AtSign />
-                Mention a bot
-              </DropdownMenuItem>
-            ) : null}
-            <DropdownMenuItem onClick={onOpenSkills}>
-              <Sparkles />
-              Skills
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
+        {files.length > 0 ? (
+          <div className="col-span-full">
+            <AttachmentTray
+              files={files}
+              onRemove={(id) =>
+                changeFiles((now) => {
+                  const gone = now.find((one) => one.id === id);
+                  if (gone) letGo(gone);
+                  return now.filter((one) => one !== gone);
+                })
+              }
+            />
+          </div>
+        ) : null}
+        <AddMenu
+          members={members}
+          sees={sees}
+          full={files.length >= MAX_FILES}
+          className={second}
+          onCamera={() =>
+            // A phone has a better camera app than we could draw.
+            matchMedia("(pointer: coarse)").matches
+              ? cameraPicker.current?.click()
+              : setCamera(true)
+          }
+          onPhotos={() => photoPicker.current?.click()}
+          onFiles={() => filePicker.current?.click()}
+          onMention={
+            thread.kind === "group"
+              ? () => insert(draft === "" || /\s$/.test(draft) ? "@" : " @")
+              : undefined
+          }
+          onSkills={onOpenSkills}
+          onConnectApps={onOpenTools}
+        />
         <input
-          ref={picker}
+          ref={cameraPicker}
           type="file"
           hidden
-          accept="text/*,.md,.csv,.json,.log,.yml,.yaml,.toml,.ts,.tsx,.js,.py,.sql"
-          aria-label="Text file"
-          onChange={({ target }) => {
-            const [file] = target.files ?? [];
-            target.value = "";
-            if (file) void addFile(file);
-          }}
+          accept="image/*"
+          capture="environment"
+          aria-label="Take a photo"
+          onChange={({ target }) => picked(target)}
+        />
+        <input
+          ref={photoPicker}
+          type="file"
+          hidden
+          multiple
+          accept="image/*"
+          aria-label="Photos"
+          onChange={({ target }) => picked(target)}
+        />
+        <input
+          ref={filePicker}
+          type="file"
+          hidden
+          multiple
+          accept={`${sees.pdf ? ".pdf," : ""}text/*,.md,.csv,.json,.log,.yml,.yaml,.toml,.ts,.tsx,.js,.py,.sql`}
+          aria-label="Files"
+          onChange={({ target }) => picked(target)}
         />
         <textarea
           ref={input}
@@ -266,6 +367,12 @@ export function Composer({
             setActive(0);
           }}
           onPaste={(event) => {
+            const pasted = [...event.clipboardData.files];
+            // Word and Excel add a picture of the text that they copy. The text is what is meant.
+            if (pasted.length > 0 && !event.clipboardData.types.includes("text/plain")) {
+              event.preventDefault();
+              return void addFiles(pasted);
+            }
             const plain = event.clipboardData.getData("text/plain");
             const html = event.clipboardData.getData("text/html");
             const text = html ? withAddresses(plain, linksIn(html)) : plain;
@@ -298,10 +405,10 @@ export function Composer({
             }
             if (event.key === "Escape" && running) stop.mutate(undefined);
           }}
-          className={`${TEXT} ${expanded ? "col-span-2 row-start-1 px-1.5" : ""} block max-h-50 min-h-[24px] w-full resize-none overflow-y-auto bg-transparent outline-none placeholder-shown:text-ellipsis placeholder-shown:whitespace-nowrap placeholder-shown:overflow-hidden placeholder:text-placeholder`}
+          className={`${TEXT} ${expanded ? "order-1 col-span-2 px-1.5" : ""} block max-h-50 min-h-[24px] w-full resize-none overflow-y-auto bg-transparent outline-none placeholder-shown:text-ellipsis placeholder-shown:whitespace-nowrap placeholder-shown:overflow-hidden placeholder:text-placeholder`}
         />
-        <div className={`flex items-center gap-2 justify-self-end ${second}`}>
-          {running && draft.trim() === "" ? (
+        <div className={`flex items-center gap-2 justify-self-end ${expanded ? "order-3" : ""}`}>
+          {running && empty ? (
             <Button
               variant={direct ? "bot" : "default"}
               size="icon-sm"
@@ -324,6 +431,15 @@ export function Composer({
           )}
         </div>
       </div>
+      {camera ? (
+        <CameraDialog
+          onClose={() => setCamera(false)}
+          onPhoto={(photo) => {
+            setCamera(false);
+            void addFiles([photo]);
+          }}
+        />
+      ) : null}
     </fieldset>
   );
 }

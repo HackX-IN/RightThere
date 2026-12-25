@@ -1,7 +1,8 @@
-import { join } from "node:path";
+import { existsSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { expect, test } from "vitest";
 import { CodexCliEngine } from "../src/codex-cli.ts";
-import type { EngineEvent } from "../src/engine.ts";
+import type { Attachment, EngineEvent } from "../src/engine.ts";
 
 const request = { model: "big", system: "Be kind.", prompt: "Hi" };
 
@@ -80,7 +81,32 @@ test("reports the plan but never the email", async () => {
 
 test("lists models with the default first and hidden ones left out", async () => {
   expect(await engine("ok").models()).toEqual([
-    { id: "big", label: "Big", efforts: ["low"] },
-    { id: "small", label: "Small" },
+    { id: "big", label: "Big", efforts: ["low"], accepts: ["image"] },
+    { id: "small", label: "Small", accepts: [] },
   ]);
+});
+
+test("hands photos over as private files that are gone afterwards", async () => {
+  const files: Attachment[] = [
+    { name: "../../evil.png", type: "image/png", data: Buffer.from("one") },
+    { name: "b.jpg", type: "image/jpeg", data: Buffer.from("two") },
+  ];
+  const sent = JSON.parse(await reply(engine("echo").run({ ...request, files })));
+  const [first, second, last] = sent.turn.input;
+  expect(sent.files).toEqual(["one", "two"]);
+  expect(first).toEqual({ type: "localImage", path: join(sent.started.cwd, "image-1.png") });
+  expect(dirname(second.path)).toBe(sent.started.cwd);
+  expect(last).toEqual({ type: "text", text: "Hi", text_elements: [] });
+  expect(existsSync(first.path)).toBe(false);
+
+  const plain = JSON.parse(await reply(engine("echo").run(request)));
+  expect(plain.turn.input).toEqual([last]);
+});
+
+test("says that Codex cannot read a PDF instead of leaving it out", async () => {
+  const files: Attachment[] = [{ name: "a.pdf", type: "application/pdf", data: Buffer.from("x") }];
+  await expect(reply(engine("echo").run({ ...request, files }))).rejects.toMatchObject({
+    code: "failed",
+    forOwner: true,
+  });
 });

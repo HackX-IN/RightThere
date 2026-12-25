@@ -49,7 +49,7 @@ export interface Caller {
 
 /**
  * The one way from a bot to an action. A tool runs at once only when the owner said so for exactly
- * this tool. Everything else is saved and waits. Any doubt or error means that nothing runs.
+ * this tool, and did not set the bot to always ask. Everything else is saved and waits. Any doubt or error means that nothing runs.
  */
 export class Toolbox {
   readonly #db: Db;
@@ -131,6 +131,7 @@ export class Toolbox {
 
   /** What one bot may ask for during one reply. */
   forReply(caller: Caller, signal: AbortSignal): Tools {
+    const asksAlways = this.#asksAlways(caller.bot.id);
     const offered = new Map(
       this.#toolsOf(caller.bot.id)
         .slice(0, MAX_TOOLS_PER_BOT)
@@ -140,7 +141,7 @@ export class Toolbox {
       specs: [...offered].map(([name, { tool }]) => ({
         name,
         description:
-          tool.rule === "allow"
+          tool.rule === "allow" && !asksAlways
             ? tool.description
             : `${tool.description}\n\nNeeds the owner's approval each time.`,
         inputSchema: tool.inputSchema,
@@ -178,7 +179,7 @@ export class Toolbox {
     if (wrong) return refuse(`Nothing was done. Correct the arguments: ${wrong}`);
     const checked = input as Record<string, unknown>;
 
-    if (tool.rule === "allow") {
+    if (tool.rule === "allow" && !this.#asksAlways(caller.bot.id)) {
       const id = this.#log({ ...audit, decision: "allowed", by: "rule", result: "started" });
       const finish = this.work.start(caller.threadId, {
         messageId: caller.messageId,
@@ -409,6 +410,16 @@ export class Toolbox {
       .orderBy(asc(toolSources.name), asc(tools.name))
       .all()
       .filter(({ tool }) => tool.rule !== "off");
+  }
+
+  /** True unless the bot is known and set to follow the rules of its tools. */
+  #asksAlways(botId: string): boolean {
+    const row = this.#db
+      .select({ permission: bots.permission })
+      .from(bots)
+      .where(eq(bots.id, botId))
+      .get();
+    return row?.permission !== "auto";
   }
 
   #botName(id: string | null): string {

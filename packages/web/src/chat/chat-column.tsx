@@ -64,6 +64,7 @@ interface Props {
   onOpenModels: () => void;
   onOpenMemory: () => void;
   onOpenSkills: () => void;
+  onOpenTools: () => void;
   onNewChat: () => void;
   onCall: () => void;
   /** What goes on elsewhere, such as a call, right above the text box. */
@@ -207,6 +208,7 @@ export function ChatColumn(props: Props) {
           members={members}
           connected={connected}
           onOpenSkills={props.onOpenSkills}
+          onOpenTools={props.onOpenTools}
         />
       ) : null}
       {welcome && bot ? <Starters bot={bot} fill={fill} /> : null}

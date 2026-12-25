@@ -1,12 +1,15 @@
 import { setTimeout as delay } from "node:timers/promises";
 import {
+  type Accepts,
   type Engine,
   EngineError,
   type EngineEvent,
   type EngineRequest,
   type EngineStatus,
   type ModelInfo,
+  PDF_TYPE,
 } from "./engine.ts";
+import { openAiContent } from "./files.ts";
 import { asObject, CUT_OFF, count, MAX_ROUNDS, PARAGRAPH, parseObject } from "./parse.ts";
 
 const CHECK_TIMEOUT_MS = 15_000;
@@ -24,6 +27,10 @@ export interface OpenAiApiOptions {
   needsKey: boolean;
   /** A free address that fails when the key is wrong. Not every provider checks it for `/models`. */
   checkPath?: string;
+  /** What a model takes besides text, from its entry in `/models`. Undefined when nobody knows. */
+  accepts?: (id: string, entry: Record<string, unknown>) => Accepts[] | undefined;
+  /** Added to a request that holds a PDF. */
+  pdfOptions?: Record<string, unknown>;
   idleTimeoutMs?: number;
   /** How long to wait before each new try when the provider is overloaded. */
   retryMs?: number[];
@@ -64,10 +71,13 @@ export class OpenAiApiEngine implements Engine {
     if (!Array.isArray(data)) return [];
     return data
       .flatMap((item) => {
-        const { id, name } = asObject(item) ?? {};
+        const entry = asObject(item) ?? {};
+        const { id, name } = entry;
         if (typeof id !== "string") return [];
         const short = id.replace(/^models\//, "");
-        return [{ id: short, label: typeof name === "string" ? name : short }];
+        const accepts = this.#options.accepts?.(short, entry);
+        const label = typeof name === "string" ? name : short;
+        return [{ id: short, label, ...(accepts && { accepts }) }];
       })
       .filter(({ id }) => !NOT_CHAT.test(id))
       .sort((a, b) => a.label.localeCompare(b.label));
@@ -83,9 +93,11 @@ export class OpenAiApiEngine implements Engine {
       timer = setTimeout(() => idle.abort(), idleMs);
     };
     const tools = request.tools?.specs.length ? request.tools : undefined;
+    const withFiles = Boolean(request.files?.length);
+    const withPdf = request.files?.some(({ type }) => type === PDF_TYPE);
     const messages: object[] = [
       { role: "system", content: request.system },
-      { role: "user", content: request.prompt },
+      { role: "user", content: openAiContent(request) },
     ];
     const total = { inputTokens: 0, outputTokens: 0 };
     let wrote = false;
@@ -106,7 +118,9 @@ export class OpenAiApiEngine implements Engine {
                 function: { name, description, parameters: inputSchema },
               })),
             }),
+            ...(withPdf && this.#options.pdfOptions),
           },
+          withFiles,
         );
         let usage: Record<string, unknown> | undefined;
         let finished = false;
@@ -178,7 +192,12 @@ export class OpenAiApiEngine implements Engine {
     }
   }
 
-  async #request(path: string, signal: AbortSignal, body?: object): Promise<Response> {
+  async #request(
+    path: string,
+    signal: AbortSignal,
+    body?: object,
+    withFiles = false,
+  ): Promise<Response> {
     const { baseUrl, key, needsKey, fetch: send = fetch } = this.#options;
     const base = baseUrl();
     const secret = key();
@@ -207,7 +226,7 @@ export class OpenAiApiEngine implements Engine {
     if (response.ok) return response;
     await response.body?.cancel();
     // Gemini answers 400 to a wrong key, and these plain reads have nothing else to get wrong.
-    throw httpError(!body && response.status === 400 ? 401 : response.status);
+    throw httpError(!body && response.status === 400 ? 401 : response.status, withFiles);
   }
 }
 
@@ -242,7 +261,12 @@ const NOT_CHAT =
   /embed|tts|whisper|dall-e|image|imagen|veo|sora|audio|realtime|moderation|transcribe|davinci|babbage|aqa/i;
 
 /** The provider's own text can repeat part of the key, so it is never passed on. */
-export function httpError(status: number | undefined): EngineError {
+export function httpError(status: number | undefined, withFiles = false): EngineError {
+  if (withFiles && status !== undefined && [400, 404, 415, 422].includes(status)) {
+    const problem =
+      "The provider refused this. The model may not take photos or files: try another model, or send only text.";
+    return new EngineError("failed", problem, true);
+  }
   if (status === 401 || status === 403) {
     return new EngineError("signed_out", "The provider refused the key.");
   }
@@ -253,7 +277,7 @@ export function httpError(status: number | undefined): EngineError {
     return new EngineError("failed", "The provider does not know this model.", true);
   }
   if (status === 413) {
-    return new EngineError("failed", "This chat is too long for the model.", true);
+    return new EngineError("failed", "This chat or its files are too large for the model.", true);
   }
   if (status !== undefined && status >= 500) {
     const problem = `The provider has a problem right now (${status}). Try again in a moment.`;

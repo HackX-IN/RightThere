@@ -10,6 +10,7 @@ import { type Chat, ChatError } from "./chat.ts";
 import type { Db } from "./db.ts";
 import type { Ears } from "./ears.ts";
 import type { Events } from "./events.ts";
+import { FileError } from "./files.ts";
 import type { Meetings } from "./meetings.ts";
 import type { Schedules } from "./schedules.ts";
 import type { Telegram } from "./telegram.ts";
@@ -49,7 +50,7 @@ export interface Services {
 export const id = z.uuid();
 
 /** Their messages are written for the owner. Every other error stays inside. */
-const OWNER_ERRORS = [ChatError, BackupError, ToolboxError, NotStartedError];
+const OWNER_ERRORS = [ChatError, FileError, BackupError, ToolboxError, NotStartedError];
 
 export const base = os.$context<Services>().use(async ({ next }) => {
   try {

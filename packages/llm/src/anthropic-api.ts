@@ -1,5 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import {
+  type Accepts,
   type Engine,
   EngineError,
   type EngineEvent,
@@ -7,6 +8,7 @@ import {
   type EngineStatus,
   type ModelInfo,
 } from "./engine.ts";
+import { claudeContent } from "./files.ts";
 import { httpError } from "./openai-api.ts";
 import { CUT_OFF, MAX_ROUNDS, PARAGRAPH } from "./parse.ts";
 
@@ -45,7 +47,11 @@ export class AnthropicApiEngine implements Engine {
   async models(signal?: AbortSignal): Promise<ModelInfo[]> {
     const options = { timeout: CHECK_TIMEOUT_MS, ...(signal && { signal }) };
     const { data } = await this.#client().models.list({ limit: 100 }, options);
-    return data.map(({ id, display_name }) => ({ id, label: display_name }));
+    return data.map(({ id, display_name, capabilities }) => ({
+      id,
+      label: display_name,
+      accepts: accepted(capabilities),
+    }));
   }
 
   async *run(request: EngineRequest, signal?: AbortSignal): AsyncGenerator<EngineEvent> {
@@ -58,7 +64,10 @@ export class AnthropicApiEngine implements Engine {
       timer = setTimeout(() => idle.abort(), idleMs);
     };
     const tools = request.tools?.specs.length ? request.tools : undefined;
-    const messages: Anthropic.MessageParam[] = [{ role: "user", content: request.prompt }];
+    const files = request.files?.length ? request.files : undefined;
+    const messages: Anthropic.MessageParam[] = [
+      { role: "user", content: files ? claudeContent(files, request.prompt) : request.prompt },
+    ];
     const total = { inputTokens: 0, outputTokens: 0 };
     let wrote = false;
     try {
@@ -129,7 +138,7 @@ export class AnthropicApiEngine implements Engine {
     } catch (error) {
       signal?.throwIfAborted();
       if (idle.signal.aborted) throw new EngineError("timeout", "Anthropic stopped responding.");
-      throw toEngineError(error);
+      throw toEngineError(error, files !== undefined);
     } finally {
       clearTimeout(timer);
     }
@@ -149,11 +158,19 @@ export class AnthropicApiEngine implements Engine {
   }
 }
 
-function toEngineError(error: unknown): EngineError {
+/** Every Claude model that is still served takes both, so a missing answer means yes. */
+function accepted(capabilities: Anthropic.ModelInfo["capabilities"] | undefined): Accepts[] {
+  const accepts: Accepts[] = [];
+  if (capabilities?.image_input?.supported !== false) accepts.push("image");
+  if (capabilities?.pdf_input?.supported !== false) accepts.push("pdf");
+  return accepts;
+}
+
+function toEngineError(error: unknown, withFiles = false): EngineError {
   if (error instanceof EngineError) return error;
   if (error instanceof Anthropic.APIConnectionError) {
     return new EngineError("failed", "Anthropic could not be reached.", true);
   }
-  if (error instanceof Anthropic.APIError) return httpError(error.status);
+  if (error instanceof Anthropic.APIError) return httpError(error.status, withFiles);
   return new EngineError("failed", "Anthropic could not reply.");
 }
