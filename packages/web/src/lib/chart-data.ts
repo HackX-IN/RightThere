@@ -1,4 +1,5 @@
 export interface ChartData {
+  title?: string;
   type: "bar" | "line" | "pie";
   labels: string[];
   series: { name: string; values: number[] }[];
@@ -16,7 +17,7 @@ export function parseChart(text: string): ChartData | null {
     return null;
   }
   if (typeof data !== "object" || data === null) return null;
-  const { type, labels, series } = data as Record<string, unknown>;
+  const { title, type, labels, series } = data as Record<string, unknown>;
   if (type !== "bar" && type !== "line" && type !== "pie") return null;
   if (!Array.isArray(labels) || !Array.isArray(series)) return null;
   if (labels.length === 0 || labels.length > MAX_POINTS) return null;
@@ -33,7 +34,12 @@ export function parseChart(text: string): ChartData | null {
     if (clean.length > 1 || values.some((value) => value < 0)) return null;
     if (values.every((value) => value === 0)) return null;
   }
-  return { type, labels: labels.map(String), series: clean };
+  return {
+    ...(typeof title === "string" && title.trim() && { title: title.trim().slice(0, 120) }),
+    type,
+    labels: labels.map(String),
+    series: clean,
+  };
 }
 
 /** Round axis steps that cover every value and zero. */
@@ -49,3 +55,9 @@ export function axisTicks(values: number[]): number[] {
     Number(((first + i) * step).toPrecision(12)),
   );
 }
+
+/** The same numbers in rows, for those who read or copy them. */
+export const chartRows = ({ labels, series }: ChartData): string[][] => [
+  ["", ...series.map(({ name }) => name)],
+  ...labels.map((label, index) => [label, ...series.map(({ values }) => String(values[index]))]),
+];

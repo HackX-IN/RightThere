@@ -423,8 +423,8 @@ body,
   }
   p,
   blockquote,
-  .code-block,
-  .table-card,
+  .rich-card,
+  .callout,
   ul,
   ol {
     margin: 10px 0;
@@ -435,7 +435,8 @@ body,
   h4,
   h5,
   h6 {
-    margin: 16px 0 6px;
+    margin: 18px 0 6px;
+    text-wrap: balance;
     font-size: 15px;
     font-weight: 600;
     line-height: 22px;
@@ -465,22 +466,39 @@ body,
   li > p {
     margin: 2px 0;
   }
-  .contains-task-list,
-  .task-list-item {
-    list-style: none;
-    margin-inline-start: 0;
+  li > :is(ul, ol) {
+    margin: 4px 0;
   }
-  .task-list-item input {
-    appearance: none;
+  li::marker {
+    color: var(--ink-secondary);
+    font-variant-numeric: tabular-nums;
+  }
+  .task-list-item {
+    position: relative;
+    list-style: none;
+  }
+  .task-box {
+    position: absolute;
+    inset-inline-start: -1.375rem;
+    margin-top: 3px;
+    display: grid;
     width: 16px;
     height: 16px;
-    margin-inline-end: 10px;
-    vertical-align: -3px;
-    border-radius: 9999px;
+    place-items: center;
+    border-radius: 5px;
     box-shadow: inset 0 0 0 1.5px var(--ink-tertiary);
   }
-  .task-list-item input:checked {
-    box-shadow: inset 0 0 0 5px var(--success);
+  .task-box:has(svg) {
+    background: var(--ink);
+    color: var(--app);
+    box-shadow: none;
+  }
+  .task-box svg {
+    width: 11px;
+    height: 11px;
+  }
+  .contains-task-list {
+    margin-inline-start: 0.25rem;
   }
   blockquote {
     border-inline-start: 2px solid var(--hairline);
@@ -493,41 +511,93 @@ body,
   }
   a {
     color: var(--link);
-    text-decoration: underline;
-    text-decoration-color: color-mix(in srgb, var(--link) 45%, transparent);
-    text-underline-offset: 2px;
   }
-  :not(pre) > code {
-    border-radius: 4px;
-    background: color-mix(in srgb, var(--ink) 6%, transparent);
+  del {
     color: var(--ink-secondary);
-    padding: 0 0.27em;
-    font-family: var(--font-mono);
-    font-size: 0.93em;
-    box-decoration-break: clone;
   }
-  .code-block {
-    position: relative;
-    border-radius: 12px;
-    background: color-mix(in srgb, var(--bubble), var(--ink) 3%);
-    outline: 1px solid color-mix(in srgb, var(--ink) 10%, transparent);
-    outline-offset: -1px;
+  sup {
+    font-size: 11px;
+    line-height: 0;
   }
-  pre {
-    overflow-x: auto;
-    padding: 8px 12px;
-    font-family: var(--font-mono);
+  .note-link {
+    padding: 0 2px;
+    font-variant-numeric: tabular-nums;
+    text-decoration: none;
+  }
+  .footnotes {
+    margin-top: 14px;
+    border-top: 0.5px solid var(--hairline);
+    color: var(--ink-secondary);
     font-size: 13px;
-    line-height: 20px;
-    white-space: pre;
+    line-height: 18px;
   }
-  .table-card {
-    max-width: 100%;
-    overflow-x: auto;
+  .callout {
+    --tone: var(--link);
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--tone) 9%, transparent);
+    padding: 10px 14px;
+  }
+  .callout[data-callout="tip"] {
+    --tone: var(--success);
+  }
+  .callout[data-callout="important"] {
+    --tone: var(--tok-title);
+  }
+  .callout[data-callout="warning"] {
+    --tone: var(--warning);
+  }
+  .callout[data-callout="caution"] {
+    --tone: var(--danger);
+  }
+  .callout > :last-child {
+    margin-bottom: 0;
+  }
+  .callout-title {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0 0 2px;
+    font-size: 13px;
+    font-weight: 550;
+    line-height: 20px;
+  }
+  .callout-title svg {
+    width: 15px;
+    height: 15px;
+    color: var(--tone);
+  }
+  .callout-title + * {
+    margin-top: 0;
+  }
+  .picture-card {
+    display: inline-flex;
+    width: fit-content;
+    max-width: min(100%, 20rem);
+    align-items: center;
+    gap: 10px;
+    margin: 2px 0;
+    padding: 10px 16px 10px 10px;
     border-radius: 12px;
     background: var(--app);
-    outline: 0.5px solid var(--edge);
-    outline-offset: -0.5px;
+    box-shadow: inset 0 0 0 0.5px color-mix(in srgb, var(--ink) 15%, transparent);
+    text-align: start;
+    vertical-align: top;
+  }
+  .picture-card:hover {
+    background: color-mix(in srgb, var(--app), var(--ink) 4%);
+  }
+  .picture-card:focus-visible {
+    outline: 2px solid var(--focus);
+  }
+  .picture-icon {
+    display: grid;
+    width: 40px;
+    height: 40px;
+    flex-shrink: 0;
+    place-items: center;
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--ink) 6%, transparent);
+    color: var(--ink-secondary);
   }
   table {
     width: max-content;
@@ -535,12 +605,15 @@ body,
     font-size: 14px;
     line-height: 20px;
   }
+  table[data-folded] tbody tr:nth-child(n + 13) {
+    display: none;
+  }
   thead {
     background: color-mix(in srgb, var(--app), var(--ink) 4%);
   }
   th,
   td {
-    padding: 10px 16px;
+    padding: 8px 16px;
     text-align: start;
     vertical-align: top;
     /* Whole words set the width, and a table that is too wide scrolls. */
@@ -548,15 +621,197 @@ body,
     overflow-wrap: break-word;
   }
   th {
+    font-weight: 500;
     white-space: nowrap;
   }
-  tr + tr td,
-  tbody tr:first-child td {
+  [data-number] {
+    text-align: end;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  tbody td {
     border-top: 0.5px solid var(--edge);
   }
-  th {
-    font-weight: 500;
+}
+.own-text {
+  display: grid;
+  gap: 6px;
+  grid-template-columns: minmax(0, 1fr);
+  a {
+    color: inherit;
   }
+  .own-item {
+    display: flex;
+    gap: 8px;
+  }
+  .own-mark {
+    min-width: 0.75rem;
+    flex-shrink: 0;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Code, tables and charts in a message: one kind of card on the colour of the page. */
+.markdown,
+.own-text {
+  a {
+    text-decoration: underline;
+    text-decoration-color: color-mix(in srgb, currentColor 45%, transparent);
+    text-underline-offset: 2px;
+  }
+  .outside-mark {
+    display: inline;
+    width: 0.8em;
+    height: 0.8em;
+    margin-inline-start: 1px;
+    opacity: 0.75;
+    vertical-align: -0.05em;
+  }
+  :not(pre) > code {
+    border-radius: 5px;
+    background: color-mix(in srgb, var(--ink) 7%, transparent);
+    padding: 0.1em 0.32em;
+    font-family: var(--font-mono);
+    font-size: 0.9em;
+    box-decoration-break: clone;
+  }
+  .rich-card {
+    position: relative;
+    max-width: 100%;
+    overflow: hidden;
+    border-radius: 12px;
+    background: var(--app);
+    color: var(--ink);
+    white-space: normal;
+  }
+  /* Above the content, so that a coloured line or a table head does not cover it. */
+  .rich-card::after {
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    box-shadow: inset 0 0 0 0.5px color-mix(in srgb, var(--ink) 15%, transparent);
+    content: "";
+    pointer-events: none;
+  }
+  .chart-card {
+    width: 40rem;
+  }
+  .chart-card :is(ul, li) {
+    margin: 0;
+    list-style: none;
+  }
+  .rich-bar {
+    display: flex;
+    min-height: 32px;
+    align-items: center;
+    padding-inline: 14px 6px;
+    color: var(--ink-secondary);
+    font-size: 12px;
+    line-height: 16px;
+  }
+  .rich-bar-end {
+    border-top: 0.5px solid var(--edge);
+    padding-inline-start: 16px;
+  }
+  .rich-fold {
+    display: flex;
+    width: 100%;
+    min-height: 32px;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    border-top: 0.5px solid var(--edge);
+    color: var(--ink-secondary);
+    font-size: 12px;
+    line-height: 16px;
+  }
+  .rich-fold:hover {
+    background: color-mix(in srgb, var(--ink) 4%, transparent);
+    color: var(--ink);
+  }
+  .rich-fold:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: -2px;
+    border-radius: 0 0 12px 12px;
+  }
+  .rich-scroll {
+    overflow-x: auto;
+  }
+  .rich-scroll:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: -2px;
+  }
+  pre {
+    width: max-content;
+    min-width: 100%;
+    padding: 2px 14px 12px;
+    font-family: var(--font-mono);
+    font-size: 13px;
+    line-height: 20px;
+    overflow-wrap: normal;
+    tab-size: 4;
+    white-space: pre;
+  }
+  .diff-line {
+    display: block;
+    margin-inline: -14px;
+    padding-inline: 14px;
+  }
+  .diff-line[data-diff="added"] {
+    background: color-mix(in srgb, var(--success) 13%, transparent);
+    color: var(--tok-string);
+  }
+  .diff-line[data-diff="removed"] {
+    background: color-mix(in srgb, var(--danger) 12%, transparent);
+    color: var(--diff-removed);
+  }
+  .diff-line:is([data-diff="file"], [data-diff="place"]) {
+    color: var(--tok-comment);
+  }
+}
+
+/* Code colours, each at least 4.5 to 1 on the card and on the lines of a diff. */
+:root,
+[data-theme="dark"] {
+  --tok-comment: #9b9f98;
+  --tok-string: #8fd6a8;
+  --tok-number: #f0b27a;
+  --tok-keyword: #ee95cf;
+  --tok-title: #b9a6ff;
+  --tok-type: #79cfe3;
+  --tok-attr: #8cc6ff;
+  --diff-removed: #ff9aa5;
+}
+[data-theme="light"] {
+  --tok-comment: #62665f;
+  --tok-string: #0a6238;
+  --tok-number: #8f4300;
+  --tok-keyword: #a01c78;
+  --tok-title: #5b3fc4;
+  --tok-type: #00617a;
+  --tok-attr: #0b5cad;
+  --diff-removed: #a01724;
+}
+.tok-comment {
+  color: var(--tok-comment);
+}
+.tok-string {
+  color: var(--tok-string);
+}
+.tok-number {
+  color: var(--tok-number);
+}
+.tok-keyword {
+  color: var(--tok-keyword);
+}
+.tok-title {
+  color: var(--tok-title);
+}
+.tok-type {
+  color: var(--tok-type);
+}
+.tok-attr {
+  color: var(--tok-attr);
 }
 
 /* Chart series, in a fixed order. Checked for contrast and colour blindness on both surfaces. */

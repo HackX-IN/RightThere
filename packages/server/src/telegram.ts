@@ -706,10 +706,38 @@ function plainText(text: string): string {
     .split(/(```[\s\S]*?```)/)
     .map((part) =>
       part.startsWith("```")
-        ? part
+        ? chartText(part)
         : part.replace(/\*\*(.+?)\*\*/g, "$1").replace(/^#{1,6} +/gm, ""),
     )
     .join("");
+}
+
+const chartBlock = z.object({
+  title: z.string().optional(),
+  labels: z.array(z.coerce.string()).min(1),
+  series: z.array(z.object({ name: z.string().optional(), values: z.array(z.number()) })).min(1),
+});
+
+/** The numbers of a chart, which only the app can draw. Any other block of code stays as it is. */
+function chartText(block: string): string {
+  const [, source] = /^```chart\s*\n([\s\S]*?)```$/.exec(block) ?? [];
+  if (source === undefined) return block;
+  let data: unknown;
+  try {
+    data = JSON.parse(source);
+  } catch {
+    return "The app shows a chart here.";
+  }
+  const chart = chartBlock.safeParse(data);
+  if (!chart.success) return "The app shows a chart here.";
+  const { title, labels, series } = chart.data;
+  const lines = labels.map((label, row) => {
+    const values = series.map(({ name, values }) =>
+      series.length > 1 && name ? `${name} ${values[row] ?? "–"}` : `${values[row] ?? "–"}`,
+    );
+    return `${label}: ${values.join(", ")}`;
+  });
+  return [...(title ? [title] : []), ...lines].join("\n");
 }
 
 /** Cuts at the end of a line where there is one. */

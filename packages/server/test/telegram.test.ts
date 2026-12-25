@@ -198,6 +198,27 @@ describe("a bot at Telegram", () => {
     }
   });
 
+  it("sends the numbers of a chart, and other code as it is", async () => {
+    const chart = {
+      type: "bar",
+      title: "Spending",
+      labels: ["Aug", "Sep"],
+      series: [
+        { name: "Food", values: [1, 2] },
+        { name: "Travel", values: [3, 4] },
+      ],
+    };
+    const { fake } = await connect(async function* () {
+      yield `Here:\n\n\`\`\`chart\n${JSON.stringify(chart)}\n\`\`\`\n\n\`\`\`js\na ** b\n\`\`\`\n\n\`\`\`chart\nbroken\n\`\`\``;
+    });
+    fake.write("hello");
+    await expect
+      .poll(() => fake.texts())
+      .toEqual([
+        "Here:\n\nSpending\nAug: Food 1, Travel 3\nSep: Food 2, Travel 4\n\n```js\na ** b\n```\n\nThe app shows a chart here.",
+      ]);
+  });
+
   it("sends nothing while Telegram asks it to wait", async () => {
     const { fake, events } = await connect(echo);
     let tries = 0;

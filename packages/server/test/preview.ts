@@ -31,6 +31,98 @@ import { addBuiltins, sourceOpener } from "../src/tool-settings.ts";
 import { start } from "./helpers.ts";
 import { madeUpPdf, madeUpPhoto } from "./made-up-files.ts";
 
+const RICH = `## Lisbon in three days
+
+The **early train** is the one to take. It is ~~31~~ *24 euros* and gets you there at \`11:58\`, see [the timetable](https://example.com/timetable?day=friday) or write to desk@example.com.[^1]
+
+> [!TIP]
+> Sit on the left side. The line follows the river for the last hour.
+
+1. Pack on Thursday
+   - Ticket and passport
+   - Charger
+2. Leave at 8:40
+
+- [x] Train booked
+- [ ] Hotel paid
+
+| City | Nights | Price | Change |
+| --- | --- | --- | --- |
+| Lisbon | 2 | 240.00 € | +4% |
+| Porto | 1 | 95.50 € | -12% |
+| Coimbra | 1 | 80.00 € | 0% |
+| Évora | 1 | 72.00 € | +1% |
+| Faro | 2 | 164.00 € | -3% |
+
+\`\`\`chart
+{"title":"Spending by month","type":"bar","labels":["Aug","Sep","Oct","Nov","Dec"],"series":[{"name":"Travel","values":[320,410,180,260,540]},{"name":"Food","values":[410,390,430,402,470]}]}
+\`\`\`
+
+\`\`\`python
+import csv
+from pathlib import Path
+
+RATE = 1.08  # euros to dollars
+
+
+def total(path: Path, currency: str = "EUR") -> float:
+    """Adds up one column of the table."""
+    with path.open(encoding="utf-8") as file:
+        amount = sum(float(row["price"]) for row in csv.DictReader(file))
+    return amount * RATE if currency == "USD" else amount
+
+
+print(f"All in all {total(Path('trip.csv')):.2f}")
+\`\`\`
+
+---
+
+> [!WARNING]
+> The hotel keeps the deposit if you cancel after Wednesday.
+
+[^1]: The desk answers on weekdays.`;
+const LONG_CODE = `Here is the change, and the whole file after it.
+
+\`\`\`diff
+--- a/trip.ts
++++ b/trip.ts
+@@ -4,3 +4,3 @@
+ const seats = await find(day);
+-const best = seats[0];
++const best = seats.sort(byPrice)[0];
+ return best;
+\`\`\`
+
+\`\`\`ts
+${Array.from({ length: 40 }, (_, i) => `export const stop${i + 1} = { name: "Stop ${i + 1}", minutes: ${i * 7}, open: ${i % 3 > 0} }; // on the way`).join("\n")}
+\`\`\`
+
+A chart that cannot be drawn stays readable:
+
+\`\`\`chart
+{"type":"radar","labels":["a"]}
+\`\`\`
+
+![The river at sunset](https://photos.example.com/river.jpg?size=large)
+
+| A | Longer table |
+| --- | --- |
+${Array.from({ length: 30 }, (_, i) => `| Row ${i + 1} | ${(i * 37) % 100} |`).join("\n")}`;
+const OWN = `Two things for you:
+- check https://example.com/a/very/long/address/that/goes/on/and/on?with=many&parts=in&it=yes.
+- run \`pnpm test\` after that
+
+\`\`\`js
+const a = 5 * 3; // stars * stay
+\`\`\`
+trip.csv
+\`\`\`
+Train,Leaves,Price
+IC 512,09:12,24
+AP 121,10:12,31
+\`\`\`
+`;
+
 const port = Number(process.argv[2] ?? 8799);
 const token = "preview-key-that-opens-only-this-made-up-data";
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -40,8 +132,9 @@ const world = start(
   async function* ({ prompt }) {
     await wait(1500);
     if (/fail/i.test(prompt.slice(-200))) throw new Error("scripted");
-    const reply =
-      "Here is the short version.\n\n1. **Trains** leave every hour.\n2. The *9:12* is the quiet one.\n\n| Train | Price |\n| --- | --- |\n| 9:12 | 24 |\n| 10:12 | 31 |\n\nShall I keep looking?";
+    const reply = /everything/i.test(prompt.slice(-200))
+      ? RICH
+      : "Here is the short version.\n\n1. **Trains** leave every hour.\n2. The *9:12* is the quiet one.\n\n| Train | Price |\n| --- | --- |\n| 9:12 | 24 |\n| 10:12 | 31 |\n\nShall I keep looking?";
     if (/halfway/i.test(prompt.slice(-200)) && !tried) {
       tried = true;
       yield "FIRST TRY ";
@@ -184,6 +277,13 @@ if (isNew) {
       }
     }
   };
+  const formats = await api.threads.create({ title: "Formats", botIds: [otto] });
+  await say(formats.id, [
+    [null, "Plan my trip."],
+    [otto, RICH],
+    [null, OWN],
+    [otto, LONG_CODE],
+  ]);
   const failed = await api.threads.create({ title: "June", botIds: [june] });
   await say(failed.id, [
     [null, "Can you sum up my week?"],

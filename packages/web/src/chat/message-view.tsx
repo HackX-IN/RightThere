@@ -1,6 +1,6 @@
 // Adapted from Rakazo (https://github.com/elie222/rakazo), commit a167bc0, and OpenMausBot (https://github.com/milind-soni/openmausbot), commit 5998f3b, both Apache-2.0. Changed for RightThere; see NOTICE.
-import { Check, ChevronDown, Copy, FileText, RotateCcw } from "lucide-react";
-import { useEffect } from "react";
+import { Check, Copy, RotateCcw } from "lucide-react";
+import { memo, useEffect, useMemo } from "react";
 import { BotAvatar, readLook } from "../bots/avatar.tsx";
 import { type Artifact, api, type Bot, type Message, useSave } from "../lib/api.ts";
 import { dropDraft, useDraft } from "../lib/live.ts";
@@ -10,9 +10,10 @@ import { Button } from "../ui/button.tsx";
 import { IconTooltip } from "../ui/icon-tooltip.tsx";
 import { Actions } from "./actions.tsx";
 import { ArtifactCard } from "./artifact.tsx";
-import { ownParts } from "./file-blocks.ts";
 import { Markdown } from "./markdown.tsx";
+import { OwnText } from "./own-text.tsx";
 import { Remembered } from "./remembered.tsx";
+import { isWide, settle } from "./rich.ts";
 import { SentFiles } from "./sent-files.tsx";
 import { useCopy } from "./use-copy.ts";
 
@@ -24,17 +25,7 @@ const VIA = {
   meeting: "Meeting",
 };
 
-export function MessageView({
-  message,
-  bot,
-  named,
-  first,
-  last,
-  artifacts = [],
-  latest,
-  onOpenModels,
-  onOpenMemory,
-}: {
+interface Props {
   message: Message;
   /** Missing for the owner and for a deleted bot. */
   bot: Bot | undefined;
@@ -46,7 +37,20 @@ export function MessageView({
   latest: boolean;
   onOpenModels: () => void;
   onOpenMemory: () => void;
-}) {
+}
+
+/** Drawn again only when something of its own changed, not with every word of another reply. */
+export const MessageView = memo(function MessageView({
+  message,
+  bot,
+  named,
+  first,
+  last,
+  artifacts = [],
+  latest,
+  onOpenModels,
+  onOpenMemory,
+}: Props) {
   const own = message.author === "owner";
   const working = message.status === "queued" || message.status === "running";
   const draft = useDraft(message.id);
@@ -54,9 +58,14 @@ export function MessageView({
     if (!working) dropDraft(message.id);
   }, [working, message.id]);
   const waiting = message.actions.some(({ status }) => status === "waiting");
-  const text = message.text || (working ? draft : "");
+  const written = message.text || (working ? draft : "");
+  const text = useMemo(
+    () => (working && !own ? settle(written) : written),
+    [working, own, written],
+  );
+  const wide = useMemo(() => isWide(text), [text]);
   const look = readLook(bot?.avatar ?? "", bot?.id ?? message.authorName);
-  const structured = !own && /^(#{1,6} |[-*] |\d+[.)] |> |```|\|)/m.test(text);
+  const structured = !own && /^(#{1,6} |[-*] |\d+[.)] |> |\||\s*[`~]{3})/m.test(text);
   const time = (
     <time
       dateTime={new Date(message.createdAt).toISOString()}
@@ -82,7 +91,12 @@ export function MessageView({
       ) : null}
       {message.files.length > 0 ? <SentFiles files={message.files} spaced={text !== ""} /> : null}
       {text ? (
-        <div className="relative w-fit max-w-[min(35rem,80%,calc(100%-82px))] max-[40rem]:max-w-[calc(100%-12px)]">
+        <div
+          className={cn(
+            "relative w-fit max-[40rem]:max-w-[calc(100%-12px)]",
+            wide ? "max-w-[calc(100%-41px)]" : "max-w-[min(35rem,80%,calc(100%-82px))]",
+          )}
+        >
           <div
             dir="auto"
             className={cn(
@@ -104,7 +118,7 @@ export function MessageView({
             ) : own ? (
               <OwnText text={text} />
             ) : (
-              <Markdown text={text} />
+              <Markdown text={text} live={working} />
             )}
           </div>
           {working ? null : <CopyButton message={message} />}
@@ -120,7 +134,7 @@ export function MessageView({
       ) : null}
       <Actions message={message} />
       {artifacts.length > 0 ? (
-        <div className={cn("flex max-w-full flex-col items-start gap-2", text && "mt-2")}>
+        <div className={cn("flex max-w-full flex-wrap items-start gap-2", text && "mt-2")}>
           {artifacts.map((artifact) => (
             <ArtifactCard key={artifact.id} artifact={artifact} />
           ))}
@@ -138,34 +152,22 @@ export function MessageView({
       )}
     </div>
   );
-}
+}, same);
 
-function OwnText({ text }: { text: string }) {
-  return ownParts(text).map((part, index) =>
-    "text" in part ? (
-      // biome-ignore lint/suspicious/noArrayIndexKey: the parts of a sent message never change.
-      <span key={index} className="block">
-        {part.text}
-      </span>
-    ) : (
-      // biome-ignore lint/suspicious/noArrayIndexKey: the parts of a sent message never change.
-      <details key={index} className="group/file my-1 rounded-xl bg-app/50 text-body-sm">
-        <summary className="flex cursor-pointer list-none items-center gap-2 rounded-lg px-2.5 py-2 font-medium outline-none focus-visible:ring-2 focus-visible:ring-current">
-          <FileText size={16} strokeWidth={1.75} aria-hidden="true" className="shrink-0" />
-          <span className="min-w-0 flex-1 truncate">{part.file}</span>
-          <ChevronDown
-            size={14}
-            aria-hidden="true"
-            className="shrink-0 transition-transform group-open/file:rotate-180 motion-reduce:transition-none"
-          />
-        </summary>
-        <pre className="max-h-60 overflow-auto px-2.5 pb-2.5 font-mono text-label whitespace-pre-wrap">
-          {part.content}
-        </pre>
-      </details>
-    ),
+/** The two callbacks are new every time and always do the same. */
+function same(before: Props, after: Props): boolean {
+  const keys = Object.keys({ ...before, ...after }) as (keyof Props)[];
+  return keys.every(
+    (key) =>
+      key === "onOpenModels" ||
+      key === "onOpenMemory" ||
+      Object.is(before[key], after[key]) ||
+      (key === "artifacts" && sameItems(before.artifacts, after.artifacts)),
   );
 }
+
+const sameItems = (before: Artifact[] = [], after: Artifact[] = []) =>
+  before.length === after.length && before.every((item, index) => item === after[index]);
 
 /** What the server records for a failure that has a known cause. */
 const REASONS: Record<string, string> = {

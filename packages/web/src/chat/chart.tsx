@@ -1,9 +1,11 @@
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useCallback, useState } from "react";
 import { axisTicks, type ChartData } from "../lib/chart-data.ts";
 
-const W = 640;
-const H = 320;
-const BOX = { left: 52, right: 12, top: 12, bottom: 32 };
+const FULL = { left: 52, right: 12, top: 12, bottom: 32 };
+/** In a small preview the shape says enough. */
+const BARE = { left: 2, right: 2, top: 4, bottom: 4 };
+/** A longer name below the chart is cut. */
+const MAX_LABEL = 12;
 const color = (index: number) => `var(--series-${index + 1})`;
 const full = (value: number) => value.toLocaleString();
 const short = (value: number) =>
@@ -13,12 +15,29 @@ const short = (value: number) =>
 const keyed = (labels: string[]) =>
   labels.map((label, index) => ({ label, index, key: `${index}-${label}` }));
 
-export function Chart({ data, title }: { data: ChartData; title: string }) {
-  return data.type === "pie" ? (
-    <Pie data={data} title={title} />
-  ) : (
-    <Plot data={data} title={title} />
-  );
+/** Drawn at its real size, so that the words in it stay as large as the words around it. */
+function useWidth() {
+  const [width, setWidth] = useState(640);
+  const ref = useCallback((box: HTMLElement | null) => {
+    if (!box) return;
+    const measure = () => box.clientWidth > 0 && setWidth(box.clientWidth);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(box);
+    return () => observer.disconnect();
+  }, []);
+  return [width, ref] as const;
+}
+
+interface Props {
+  data: ChartData;
+  title: string;
+  /** Only the shape, without words, for a preview. */
+  bare?: boolean;
+}
+
+export function Chart(props: Props) {
+  return props.data.type === "pie" ? <Pie {...props} /> : <Plot {...props} />;
 }
 
 function Legend({ items }: { items: { name: string; index: number; detail?: string }[] }) {
@@ -48,26 +67,31 @@ function Tip({ x, title, children }: { x: number; title: string; children: React
   );
 }
 
-function Plot({ data, title }: { data: ChartData; title: string }) {
+function Plot({ data, title, bare }: Props) {
+  const [W, box] = useWidth();
+  const H = bare ? 104 : Math.round(Math.min(320, Math.max(200, W / 2)));
+  const BOX = bare ? BARE : FULL;
   const { type, labels, series } = data;
   const [hover, setHover] = useState<number | null>(null);
   const points = keyed(labels);
+  const drawn = series.map((item, index) => ({ ...item, index, key: `${index}-${item.name}` }));
   const ticks = axisTicks(series.flatMap(({ values }) => values));
   const [low = 0, high = 1] = [ticks[0], ticks.at(-1)];
   const y = (value: number) =>
     BOX.top + ((high - value) / (high - low)) * (H - BOX.top - BOX.bottom);
   const band = (W - BOX.left - BOX.right) / labels.length;
   const centre = (index: number) => BOX.left + band * (index + 0.5);
-  const every = Math.ceil(labels.length / 8);
+  const longest = Math.max(...labels.map((label) => Math.min(label.length, MAX_LABEL)));
+  const every = Math.ceil((longest * 6.5 + 8) / band);
   const bar = Math.min(28, (band * 0.72 - 2 * (series.length - 1)) / series.length);
   const group = bar * series.length + 2 * (series.length - 1);
   return (
     <div className="space-y-4">
-      {series.length > 1 ? (
+      {series.length > 1 && !bare ? (
         <Legend items={series.map(({ name }, index) => ({ name, index }))} />
       ) : null}
-      <div className="relative">
-        <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={title} className="w-full">
+      <div ref={box} className="relative">
+        <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={title} className="block w-full">
           {ticks.map((tick) => (
             <g key={tick}>
               <line
@@ -77,19 +101,21 @@ function Plot({ data, title }: { data: ChartData; title: string }) {
                 y2={y(tick)}
                 stroke={tick === 0 ? "var(--input)" : "var(--border)"}
               />
-              <text
-                x={BOX.left - 8}
-                y={y(tick) + 4}
-                textAnchor="end"
-                fontSize="12"
-                fill="var(--muted-foreground)"
-              >
-                {short(tick)}
-              </text>
+              {bare ? null : (
+                <text
+                  x={BOX.left - 8}
+                  y={y(tick) + 4}
+                  textAnchor="end"
+                  fontSize="12"
+                  fill="var(--muted-foreground)"
+                >
+                  {short(tick)}
+                </text>
+              )}
             </g>
           ))}
           {points.map(({ label, index, key }) =>
-            index % every === 0 ? (
+            !bare && index % every === 0 ? (
               <text
                 key={key}
                 x={centre(index)}
@@ -98,7 +124,7 @@ function Plot({ data, title }: { data: ChartData; title: string }) {
                 fontSize="12"
                 fill="var(--muted-foreground)"
               >
-                {label.length > 12 ? `${label.slice(0, 11)}…` : label}
+                {label.length > MAX_LABEL ? `${label.slice(0, MAX_LABEL - 1)}…` : label}
               </text>
             ) : null,
           )}
@@ -111,9 +137,9 @@ function Plot({ data, title }: { data: ChartData; title: string }) {
               stroke="var(--input)"
             />
           ) : null}
-          {series.map(({ name, values }, index) =>
+          {drawn.map(({ key, index, values }) =>
             type === "bar" ? (
-              <g key={name} fill={color(index)}>
+              <g key={key} fill={color(index)}>
                 {values.map((value, at) => (
                   <path
                     key={points[at]?.key}
@@ -123,7 +149,7 @@ function Plot({ data, title }: { data: ChartData; title: string }) {
                 ))}
               </g>
             ) : (
-              <g key={name}>
+              <g key={key}>
                 <polyline
                   points={values.map((value, at) => `${centre(at)},${y(value)}`).join(" ")}
                   fill="none"
@@ -164,7 +190,11 @@ function Plot({ data, title }: { data: ChartData; title: string }) {
         {hover !== null ? (
           <Tip x={centre(hover) / W} title={labels[hover] ?? ""}>
             {series.map(({ name, values }, index) => (
-              <div key={name} className="flex items-center gap-1.5 text-muted-foreground">
+              <div
+                // biome-ignore lint/suspicious/noArrayIndexKey: names may repeat, and their order is fixed.
+                key={`${index}-${name}`}
+                className="flex items-center gap-1.5 text-muted-foreground"
+              >
                 <span className="size-2 rounded-[2px]" style={{ background: color(index) }} />
                 {name}
                 <span className="ms-auto ps-3 text-foreground tabular-nums">
@@ -187,7 +217,7 @@ function barPath(x: number, width: number, base: number, end: number): string {
   return `M${x} ${base}V${end + r * s}Q${x} ${end} ${x + r} ${end}H${x + width - r}Q${x + width} ${end} ${x + width} ${end + r * s}V${base}Z`;
 }
 
-function Pie({ data, title }: { data: ChartData; title: string }) {
+function Pie({ data, title, bare }: Props) {
   const [hover, setHover] = useState<number | null>(null);
   const values = data.series[0]?.values ?? [];
   const total = values.reduce((sum, value) => sum + value, 0);
@@ -209,11 +239,17 @@ function Pie({ data, title }: { data: ChartData; title: string }) {
     return { start, size: value / total };
   });
   return (
-    <div className="flex flex-wrap items-center justify-center gap-8">
-      <svg viewBox="0 0 200 200" role="img" aria-label={title} className="w-60 -rotate-90">
+    <div className="flex flex-wrap items-center justify-center gap-x-8 gap-y-4">
+      <svg
+        viewBox="0 0 200 200"
+        role="img"
+        aria-label={title}
+        className={`-rotate-90 ${bare ? "w-26" : "w-52"}`}
+      >
         {arcs.map(({ start, size }, index) => (
           <circle
-            key={slices[index]?.name}
+            // biome-ignore lint/suspicious/noArrayIndexKey: names may repeat, and their order is fixed.
+            key={`${index}-${slices[index]?.name}`}
             cx="100"
             cy="100"
             r="70"
@@ -229,10 +265,11 @@ function Pie({ data, title }: { data: ChartData; title: string }) {
           />
         ))}
       </svg>
-      <ul className="space-y-2 text-body-sm">
+      <ul className={bare ? "hidden" : "space-y-2 text-body-sm"}>
         {slices.map(({ name, value }, index) => (
           <li
-            key={name}
+            // biome-ignore lint/suspicious/noArrayIndexKey: names may repeat, and their order is fixed.
+            key={`${index}-${name}`}
             className={`flex items-center gap-2 ${hover === null || hover === index ? "" : "opacity-50"}`}
           >
             <span className="size-2.5 rounded-[3px]" style={{ background: color(index) }} />

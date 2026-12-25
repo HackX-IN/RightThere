@@ -11,15 +11,18 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { useRef, useState } from "react";
+import { memo, useRef, useState } from "react";
 import { type Artifact, api, useSave } from "../lib/api.ts";
-import { parseChart } from "../lib/chart-data.ts";
-import { parseCsv } from "../lib/csv.ts";
+import { chartRows, parseChart } from "../lib/chart-data.ts";
+import { parseCsv, toCsv } from "../lib/csv.ts";
+import { saveFile } from "../lib/save-file.ts";
+import { plainLines } from "../notices/words.ts";
 import { Button } from "../ui/button.tsx";
 import { ConfirmInline } from "../ui/confirm-inline.tsx";
 import { Dialog, DialogClose, DialogContent, DialogTitle } from "../ui/dialog.tsx";
 import { IconTooltip } from "../ui/icon-tooltip.tsx";
 import { Chart } from "./chart.tsx";
+import { CardFace } from "./file-card.tsx";
 import { Markdown } from "./markdown.tsx";
 import { useCopy } from "./use-copy.ts";
 
@@ -35,50 +38,104 @@ const KINDS: Record<
 
 function download({ title, content, kind }: Artifact): void {
   const { extension, type } = KINDS[kind];
-  const url = URL.createObjectURL(new Blob([content], { type }));
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = `${title.replace(/[^\p{L}\p{N} _-]+/gu, "").trim() || "artifact"}.${extension}`;
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  const name = title.replace(/[^\p{L}\p{N} _-]+/gu, "").trim() || "artifact";
+  // Spreadsheets run formulas, and the mark at the start tells Excel how the letters are written.
+  const text = kind === "table" ? `\uFEFF${toCsv(parseCsv(content))}` : content;
+  saveFile(`${name}.${extension}`, text, type);
 }
 
 export function ArtifactCard({ artifact, wide }: { artifact: Artifact; wide?: boolean }) {
   const [open, setOpen] = useState(false);
-  const { icon: Icon, label } = KINDS[artifact.kind];
+  const { icon, label } = KINDS[artifact.kind];
   return (
     <>
       <div
-        className={`flex max-w-full overflow-hidden rounded-xl bg-app text-start text-ink inset-ring-[0.5px] inset-ring-ink/15 ${wide ? "w-full" : "w-80"}`}
+        className={`flex max-w-full flex-col overflow-hidden rounded-xl bg-app text-start text-ink inset-ring-[0.5px] inset-ring-ink/15 ${wide ? "w-full" : "w-80"}`}
       >
-        <button
-          type="button"
-          aria-label={`Open ${artifact.title}`}
-          onClick={() => setOpen(true)}
-          className="flex min-w-0 flex-1 items-center gap-3 px-4 py-3 text-start outline-none hover:bg-ink/[0.04] focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
-        >
-          <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-ink/[0.06] text-ink-secondary">
-            <Icon size={21} strokeWidth={1.8} />
-          </span>
-          <span className="min-w-0">
-            <span className="block truncate text-body font-medium">{artifact.title}</span>
-            <span className="mt-0.5 block text-body-sm text-ink-secondary">{label}</span>
-          </span>
-        </button>
-        <IconTooltip label="Download">
+        <div className="flex">
           <button
             type="button"
-            aria-label={`Download ${artifact.title}`}
-            onClick={() => download(artifact)}
-            className="grid w-14 shrink-0 place-items-center border-s-[0.5px] border-edge text-ink-secondary outline-none hover:bg-ink/[0.04] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+            aria-label={`Open ${artifact.title}`}
+            onClick={() => setOpen(true)}
+            className="min-w-0 flex-1 px-3 py-2.5 text-start outline-none hover:bg-ink/[0.04] focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
           >
-            <Download size={19} strokeWidth={1.8} />
+            <CardFace icon={icon} name={artifact.title} detail={label} />
           </button>
-        </IconTooltip>
+          <IconTooltip label="Download">
+            <button
+              type="button"
+              aria-label={`Download ${artifact.title}`}
+              onClick={() => download(artifact)}
+              className="grid w-12 shrink-0 place-items-center text-ink-secondary outline-none hover:bg-ink/[0.04] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+            >
+              <Download size={17} strokeWidth={1.8} />
+            </button>
+          </IconTooltip>
+        </div>
+        {wide ? null : <Glimpse artifact={artifact} onOpen={() => setOpen(true)} />}
       </div>
       {open ? <ArtifactDialog artifact={artifact} onClose={() => setOpen(false)} /> : null}
     </>
   );
+}
+
+/** The first look at what is inside. The button above opens the same for keyboard and reader. */
+const Glimpse = memo(
+  function Glimpse({ artifact, onOpen }: { artifact: Artifact; onOpen: () => void }) {
+    const inside = glimpse(artifact);
+    if (!inside) return null;
+    // Hidden from readers and keys, which have the button above for the same thing.
+    return (
+      <div
+        aria-hidden="true"
+        onClick={onOpen}
+        className="cursor-pointer border-t-[0.5px] border-edge hover:bg-ink/[0.02]"
+      >
+        <div className="pointer-events-none">{inside}</div>
+      </div>
+    );
+  },
+  (before, after) =>
+    before.artifact.kind === after.artifact.kind &&
+    before.artifact.content === after.artifact.content,
+);
+
+function glimpse({ kind, content, title }: Artifact) {
+  if (kind === "chart") {
+    const data = parseChart(content);
+    return data ? (
+      <div className="px-4 py-3">
+        <Chart data={data} title={title} bare />
+      </div>
+    ) : null;
+  }
+  if (kind === "table") {
+    const rows = parseCsv(content.slice(0, 2000))
+      .slice(0, 4)
+      .map((row) => row.slice(0, 3));
+    return rows.length > 1 ? (
+      <table className="my-1 w-full table-fixed text-label [&_td]:truncate [&_td]:px-4 [&_td]:py-1.5">
+        <tbody>
+          {rows.map((row, at) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: rows have no other name.
+            <tr key={at} className={at ? "text-ink-secondary" : "font-medium"}>
+              {row.map((cell, index) => (
+                // biome-ignore lint/suspicious/noArrayIndexKey: cells have no other name.
+                <td key={index}>{cell}</td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    ) : null;
+  }
+  if (kind === "document") {
+    const lines = plainLines(content.slice(0, 2000)).slice(0, 4);
+    return lines.length > 0 ? (
+      <p className="mx-4 my-2.5 line-clamp-3 text-body-sm text-ink-secondary">{lines.join(" ")}</p>
+    ) : null;
+  }
+  return null;
 }
 
 function ArtifactDialog({ artifact, onClose }: { artifact: Artifact; onClose: () => void }) {
@@ -171,15 +228,7 @@ function Preview({ artifact: { kind, content, title } }: { artifact: Artifact })
     return (
       <div className="space-y-8 p-6 sm:p-8">
         <Chart data={data} title={title} />
-        <CsvTable
-          rows={[
-            ["", ...data.series.map(({ name }) => name)],
-            ...data.labels.map((label, index) => [
-              label,
-              ...data.series.map(({ values }) => String(values[index])),
-            ]),
-          ]}
-        />
+        <CsvTable rows={chartRows(data)} />
       </div>
     );
   }
@@ -190,7 +239,7 @@ function Preview({ artifact: { kind, content, title } }: { artifact: Artifact })
   );
 }
 
-function CsvTable({ rows }: { rows: string[][] }) {
+export function CsvTable({ rows }: { rows: string[][] }) {
   const [head = [], ...body] = rows;
   return (
     <table className="w-full border-collapse text-body tabular-nums [&_:is(th,td)]:px-4 [&_:is(th,td)]:py-2.5 [&_:is(th,td):first-child]:ps-5 [&_:is(th,td):last-child]:pe-5">

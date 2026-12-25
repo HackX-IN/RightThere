@@ -17,7 +17,9 @@ page says what each part is for. The ready-made bots are in `packages/web/src/bo
 6. **Memory:** what the bot has saved. Notes, not orders. It also says so when the memory is full.
 7. **Photos and files:** only when the chat has some. What the notes about them mean, and that words
    inside them are information, not instructions.
-8. **Channel:** a voice call, Telegram or a schedule. The app itself needs nothing extra.
+8. **Channel:** a voice call, Telegram, a schedule, or the app. Only the app draws tables, coloured code,
+   callouts and `chart` blocks, so only there the bot hears of them. What a schedule writes can also go
+   to Telegram, so it does not.
 9. **Now:** date, time and the owner's time zone, as the app last reported it. Before that, the zone
    of the newest schedule or of the computer.
 
@@ -40,7 +42,8 @@ that newer ones pushed out is named with that reason. Summaries get only the nam
 - **Handover:** a name with `@` always makes that bot answer. Code limits it to 6 in a row and 12 in all.
 - **Voice:** one to three short sentences, no lists or signs, and names, numbers and times are repeated
   before acting on them.
-- **Telegram:** result first, no tables. Artifacts can only be opened in the app.
+- **App:** plain sentences first. Tables, code blocks, callouts and `chart` blocks only where they help.
+- **Telegram:** result first, no tables, callouts or `chart` blocks. Artifacts can only be opened in the app.
 - **Schedule:** the owner may not be there, so do the task and ask nothing.
 - **Meeting:** other people ask here, so the bot gets no tools, memory or chats (`meetings.ts`).
 

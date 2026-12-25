@@ -7,6 +7,7 @@ import { Button } from "../ui/button.tsx";
 import { Dialog, DialogContent, DialogTitle } from "../ui/dialog.tsx";
 import { Spinner } from "../ui/spinner.tsx";
 import { size } from "./attachment-tray.tsx";
+import { FileCard } from "./file-card.tsx";
 
 type Sent = Message["files"][number];
 
@@ -107,21 +108,13 @@ function Paper({ file }: { file: Sent }) {
     setWanted(false);
   }, [wanted, url, file.name]);
   return (
-    <button
-      type="button"
-      aria-label={`Save ${file.name}`}
+    <FileCard
+      icon={FileText}
+      tone="bg-danger/15 text-danger"
+      name={file.name}
+      detail={failed ? "Could not be opened" : `PDF · ${size(file.size)}`}
+      label={`Save ${file.name}`}
       onClick={() => setWanted(true)}
-      className="press flex max-w-64 items-center gap-2.5 rounded-2xl border-[0.5px] border-ink/10 bg-ink/[0.04] p-2.5 pe-4 text-start outline-none hover:bg-ink/[0.07] focus-visible:outline-2 focus-visible:outline-focus"
-    >
-      <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-danger/15 text-danger">
-        <FileText aria-hidden="true" size={19} strokeWidth={1.75} />
-      </span>
-      <span className="min-w-0">
-        <span className="block truncate text-body font-medium text-ink">{file.name}</span>
-        <span className="block text-label text-ink-secondary">
-          {failed ? "Could not be opened" : `PDF · ${size(file.size)}`}
-        </span>
-      </span>
-    </button>
+    />
   );
 }

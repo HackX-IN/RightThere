@@ -91,6 +91,15 @@ describe("buildPrompt", () => {
     expect(system({ via: "app" })).not.toMatch(/voice call|Telegram|schedule started/);
   });
 
+  it("offers charts and callouts only where the app draws them", () => {
+    expect(system({ via: "app" })).toContain("[!NOTE]");
+    expect(system({ via: "app" })).toContain("language chart");
+    for (const via of ["call", "telegram", "schedule"]) {
+      expect(system({ via })).not.toContain("[!NOTE]");
+    }
+    expect(system({ via: "telegram" })).toContain("no tables, callouts or chart blocks");
+  });
+
   it("says what the other bots are for, in short", () => {
     const text = system({ group: [{ name: "Ana", role: `Plans\ntrips. ${"x".repeat(500)}` }] });
     expect(text).toContain("- Ana. Its role: Plans trips. ");

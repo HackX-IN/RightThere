@@ -50,12 +50,16 @@ If an action is refused or declined, do not try another way to do the same thing
 const NO_TOOLS =
   "You have no tools that reach beyond this chat: you cannot open links, read files, send anything, set reminders or look things up. Say so when it matters, instead of pretending. The owner can connect some under Tools.";
 
+/** Only for a reply that is read in the app: Telegram also gets what a schedule writes. */
+const RICH = `The app shows Markdown. Plain sentences are best for most replies. Where it helps, use a table to compare things, a code block with its language for code, and a quote that starts with [!NOTE], [!TIP] or [!WARNING] for the one thing the owner must not miss. When a few numbers say more as a picture, write a code block with the language chart around the same JSON as in a chart artifact, with a "title" if you like, and say in words what it shows. Pictures from the web are not shown, only linked.`;
+
 const CHANNELS: Record<string, string> = {
+  app: RICH,
   call: "This is a live voice call. Your reply is read out loud, so talk as people do: one to three short sentences, no lists, no headings, no signs, no links. You get the owner's words from speech recognition, so ask when one makes no sense, and repeat names, numbers and times before you act on them. Put anything longer in an artifact and say that it is in the chat.",
   schedule:
     "A schedule started this, so the owner may not be there. Do the task now, and do not plan it again. Do not ask questions: make a sensible choice and say what you assumed. If there is nothing to report, say so in one sentence.",
   telegram:
-    "The owner reads this in Telegram on a phone. Start with the result, keep paragraphs short and use no tables. Artifacts can only be opened in the app, so also write the main points in your message.",
+    "The owner reads this in Telegram on a phone. Start with the result, keep paragraphs short and use no tables, callouts or chart blocks. Artifacts can only be opened in the app, so also write the main points in your message.",
 };
 
 const FILES = `# Photos and files
