@@ -81,7 +81,28 @@ describe("buildPrompt", () => {
   });
 
   it("gives the time in the owner's zone", () => {
-    expect(system({})).toMatch(/Tuesday.* 6 January 2026.*03:30, Asia\/Dubai/);
+    expect(buildPrompt(input).prompt).toMatch(/Tuesday.* 6 January 2026.*03:30, Asia\/Dubai/);
+  });
+
+  it("keeps the newest memories when they are too long for one prompt", () => {
+    const memories = Array.from({ length: 40 }, (_, at) => `note ${at} ${"x".repeat(400)}`);
+    const text = system({ memories });
+    expect(text).toContain("note 39 ");
+    expect(text).not.toContain("note 0 ");
+    expect(text).toContain("Older notes are left out here");
+    expect(text.length).toBeLessThan(13_000);
+  });
+
+  it("starts the next reply's prompt with the same text, so a provider can reuse it", () => {
+    const messages = [{ from: "Owner", text: "Hello" }];
+    const first = buildPrompt({ ...input, messages });
+    const next = buildPrompt({
+      ...input,
+      messages: [...messages, { from: "Kit", text: "Hi" }],
+      now: new Date("2026-01-06T00:30:00Z"),
+    });
+    expect(next.system).toBe(first.system);
+    expect(next.prompt.startsWith(first.prompt.split("\n\nNow:")[0] as string)).toBe(true);
   });
 
   it("tells the bot how it is heard or read", () => {

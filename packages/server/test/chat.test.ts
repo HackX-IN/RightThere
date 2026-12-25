@@ -429,12 +429,12 @@ it("uses the zone that the app reports before the one of a schedule", async () =
   });
   await api.messages.send({ threadId, text: "a" });
   await settled(threadId);
-  expect(engine.requests.at(-1)?.system).toContain("Asia/Dubai");
+  expect(engine.requests.at(-1)?.prompt).toContain("Asia/Dubai");
   await api.owner.setZone({ zone: "Europe/Berlin" });
   await expect(api.owner.setZone({ zone: "Mars/Base" })).rejects.toThrow();
   await api.messages.send({ threadId, text: "b" });
   await settled(threadId);
-  expect(engine.requests.at(-1)?.system).toContain("Europe/Berlin");
+  expect(engine.requests.at(-1)?.prompt).toContain("Europe/Berlin");
 });
 
 it("lets a bot with many skills open the one it needs", async () => {

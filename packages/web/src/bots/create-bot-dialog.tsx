@@ -7,6 +7,7 @@ import {
   errorText,
   modelsOf,
   queryClient,
+  useBots,
   useEngines,
   useModels,
   useSave,
@@ -42,10 +43,17 @@ export function CreateBotDialog({
   const input = useRef<HTMLInputElement>(null);
   const engines = useEngines();
   const [picked, setPicked] = useState<ModelChoice | null>(null);
-  const engine = picked?.engine ?? startingEngine(engines.data) ?? "claude";
+  // A new teammate thinks with what the last one does, so a choice like the light model sticks.
+  const last = useBots().data?.at(-1);
+  const usual =
+    picked ??
+    (engines.data?.some(({ engine, state }) => engine === last?.engine && state === "ready")
+      ? last
+      : undefined);
+  const engine = usual?.engine ?? startingEngine(engines.data) ?? "claude";
   const models = useModels(engine);
-  const model = picked?.model ?? (isFree(engine) ? (models.data?.[0]?.id ?? null) : null);
-  const loading = !picked && (engines.isPending || (isFree(engine) && models.isPending));
+  const model = usual?.model ?? (isFree(engine) ? (models.data?.[0]?.id ?? null) : null);
+  const loading = !usual && (engines.isPending || (isFree(engine) && models.isPending));
   const choices = engines.data?.filter(({ state }) => state === "ready").length ?? 0;
   const create = useSave(
     async () => {

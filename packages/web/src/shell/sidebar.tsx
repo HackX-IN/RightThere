@@ -550,11 +550,11 @@ function Row({
       {shape === "row" ? (
         <span className="block min-w-0 flex-1">
           <span className="flex items-center gap-1.5">
-            <span dir="auto" className="min-w-0 truncate text-body font-medium">
+            <span dir="auto" className="max-w-[60%] shrink-0 truncate text-body font-medium">
               {name}
             </span>
             {titled ? (
-              <span className="min-w-0 shrink-[4] truncate text-body-sm text-ink-secondary">
+              <span className="min-w-0 truncate text-body-sm text-ink-secondary">
                 {thread.title}
               </span>
             ) : null}

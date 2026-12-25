@@ -131,6 +131,14 @@ function glimpse({ kind, content, title }: Artifact) {
   }
   if (kind === "document") {
     const lines = plainLines(content.slice(0, 2000)).slice(0, 4);
+    // A document that is mostly a script shows the script: its few words say nothing by themselves.
+    const code = /^```[^\n]*\n([\s\S]*?)(?:^```|$(?![\s\S]))/m.exec(content.slice(0, 2000))?.[1];
+    if (code && lines.join(" ").length < 60)
+      return (
+        <pre className="mx-4 my-2.5 line-clamp-3 overflow-hidden font-mono text-label text-ink-secondary">
+          {code.trim()}
+        </pre>
+      );
     return lines.length > 0 ? (
       <p className="mx-4 my-2.5 line-clamp-3 text-body-sm text-ink-secondary">{lines.join(" ")}</p>
     ) : null;
@@ -141,13 +149,15 @@ function glimpse({ kind, content, title }: Artifact) {
 function ArtifactDialog({ artifact, onClose }: { artifact: Artifact; onClose: () => void }) {
   const [copied, copy] = useCopy();
   const [deleting, setDeleting] = useState(false);
+  const [source, setSource] = useState(false);
   const remove = useSave(() => api.artifacts.delete({ id: artifact.id }), onClose);
   const action = "rounded-full text-ink-secondary";
+  const { icon: Icon, label } = KINDS[artifact.kind];
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent
         showCloseButton={false}
-        className={`flex w-[min(960px,94vw)] flex-col gap-0 overflow-hidden p-0 sm:max-w-none ${artifact.kind === "html" ? "h-[min(88vh,900px)]" : "max-h-[min(88vh,900px)] min-h-[min(88vh,320px)]"}`}
+        className="flex h-[min(90vh,960px)] w-[min(1040px,94vw)] flex-col gap-0 overflow-hidden p-0 sm:max-w-none"
       >
         <header className="shrink-0 border-b border-edge">
           <ConfirmInline
@@ -162,10 +172,30 @@ function ArtifactDialog({ artifact, onClose }: { artifact: Artifact; onClose: ()
             onCancel={() => setDeleting(false)}
             onConfirm={() => remove.mutate(undefined)}
           >
-            <div className="flex h-14 items-center gap-1 ps-5 pe-3">
-              <DialogTitle className="min-w-0 flex-1 truncate text-body font-medium text-foreground">
-                {artifact.title}
-              </DialogTitle>
+            <div className="flex h-16 items-center gap-1 ps-4 pe-3">
+              <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-ink/[0.06] text-ink-secondary">
+                <Icon aria-hidden="true" className="size-[18px]" />
+              </span>
+              <div className="min-w-0 flex-1 ps-2">
+                <DialogTitle className="truncate text-body font-medium text-foreground">
+                  {artifact.title}
+                </DialogTitle>
+                <p className="truncate text-label text-ink-tertiary">{about(artifact)}</p>
+              </div>
+              <fieldset className="me-1 flex rounded-full bg-ink/[0.06] p-0.5">
+                <legend className="sr-only">View</legend>
+                {[false, true].map((asSource) => (
+                  <button
+                    key={String(asSource)}
+                    type="button"
+                    aria-pressed={source === asSource}
+                    onClick={() => setSource(asSource)}
+                    className="press h-7 rounded-full px-3 text-label text-ink-secondary outline-none focus-visible:outline-2 focus-visible:outline-focus aria-pressed:bg-dialog aria-pressed:text-ink aria-pressed:shadow-sm"
+                  >
+                    {asSource ? "Source" : "Preview"}
+                  </button>
+                ))}
+              </fieldset>
               <Button
                 variant="ghost"
                 size="icon-lg"
@@ -202,39 +232,86 @@ function ArtifactDialog({ artifact, onClose }: { artifact: Artifact; onClose: ()
             </div>
           </ConfirmInline>
         </header>
-        <div className="min-h-0 flex-1 overflow-auto">
-          <Preview artifact={artifact} />
-        </div>
+        <section aria-label={label} className="min-h-0 flex-1 overflow-auto bg-ink/[0.03]">
+          {source ? <Source text={artifact.content} /> : <Preview artifact={artifact} />}
+        </section>
       </DialogContent>
     </Dialog>
   );
 }
 
+/** What it is, and how much of it there is. */
+function about({ kind, content }: Artifact): string {
+  const { label } = KINDS[kind];
+  const count = (amount: number, one: string) => `${amount} ${one}${amount === 1 ? "" : "s"}`;
+  if (kind === "document") {
+    return `${label} · ${count(content.split(/\s+/).filter(Boolean).length, "word")}`;
+  }
+  if (kind === "table") {
+    return `${label} · ${count(Math.max(parseCsv(content).length - 1, 0), "row")}`;
+  }
+  return label;
+}
+
+function Source({ text }: { text: string }) {
+  return (
+    <ol className="min-h-full py-4 font-mono text-body-sm">
+      {text.split("\n").map((line, at) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: lines never move.
+        <li key={at} className="flex gap-4 px-5">
+          <span aria-hidden="true" className="w-8 shrink-0 text-end text-ink-tertiary select-none">
+            {at + 1}
+          </span>
+          <span className="min-w-0 flex-1 whitespace-pre-wrap wrap-anywhere">{line}</span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+/** A sheet of paper on the desk: what the bot made, apart from the window around it. */
+const SHEET = "mx-auto w-full rounded-2xl bg-dialog shadow-sm inset-ring-[0.5px] inset-ring-ink/10";
+
 function Preview({ artifact: { kind, content, title } }: { artifact: Artifact }) {
   if (kind === "html") return <HtmlPreview html={content} title={title} />;
-  if (kind === "table") return <CsvTable rows={parseCsv(content)} />;
+  if (kind === "table") {
+    return (
+      <div className="p-4 sm:p-8">
+        <div className={`${SHEET} max-w-[880px] overflow-x-auto py-2`}>
+          <CsvTable rows={parseCsv(content)} />
+        </div>
+      </div>
+    );
+  }
   if (kind === "chart") {
     const data = parseChart(content);
-    if (!data) {
-      return (
-        <div className="p-6">
-          <p className="mb-3 text-body text-ink-secondary">
-            This chart can't be drawn. Here is what the bot wrote.
-          </p>
-          <pre className="whitespace-pre-wrap text-body-sm wrap-anywhere">{content}</pre>
-        </div>
-      );
-    }
     return (
-      <div className="space-y-8 p-6 sm:p-8">
-        <Chart data={data} title={title} />
-        <CsvTable rows={chartRows(data)} />
+      <div className="p-4 sm:p-8">
+        <div className={`${SHEET} max-w-[880px] space-y-8 p-6 sm:p-8`}>
+          {data ? (
+            <>
+              <Chart data={data} title={title} />
+              <CsvTable rows={chartRows(data)} />
+            </>
+          ) : (
+            <>
+              <p className="text-body text-ink-secondary">
+                This chart can't be drawn. Here is what the bot wrote.
+              </p>
+              <pre className="whitespace-pre-wrap text-body-sm wrap-anywhere">{content}</pre>
+            </>
+          )}
+        </div>
       </div>
     );
   }
   return (
-    <div className="mx-auto max-w-2xl p-6 text-body-lg sm:p-8">
-      <Markdown text={content} />
+    <div className="p-4 sm:p-8">
+      <article
+        className={`artifact-page ${SHEET} max-w-[760px] px-6 py-8 text-body-lg sm:px-12 sm:py-12`}
+      >
+        <Markdown text={content} />
+      </article>
     </div>
   );
 }

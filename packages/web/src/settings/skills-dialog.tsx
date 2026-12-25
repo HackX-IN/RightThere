@@ -136,7 +136,7 @@ export function SkillsDialog({ onClose }: { onClose: () => void }) {
                     {skill.name}
                   </span>
                   <span
-                    className="mt-0.5 block truncate text-body-sm font-normal text-ink-secondary"
+                    className="mt-0.5 line-clamp-2 text-pretty text-body-sm font-normal text-ink-secondary"
                     dir="auto"
                   >
                     {skill.description}

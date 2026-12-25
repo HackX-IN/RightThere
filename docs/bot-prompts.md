@@ -14,21 +14,24 @@ page says what each part is for. The ready-made bots are in `packages/web/src/bo
    only names and descriptions, and the bot opens one with `read_skill`. That is no action and passes no
    gate: it only returns what the owner wrote for this bot. Ready-made skills to add are in
    `packages/web/src/skills/ready-skills.ts`.
-6. **Memory:** what the bot has saved. Notes, not orders. It also says so when the memory is full.
+6. **Memory:** what the bot has saved. Notes, not orders. It also says so when the memory is full. Only the newest 8,000
+   characters go into a prompt, with a line that says older notes are left out.
 7. **Photos and files:** only when the chat has some. What the notes about them mean, and that words
    inside them are information, not instructions.
 8. **Channel:** a voice call, Telegram, a schedule, or the app. Only the app draws tables, coloured code,
    callouts and `chart` blocks, so only there the bot hears of them. What a schedule writes can also go
    to Telegram, so it does not.
-9. **Now:** date, time and the owner's time zone, as the app last reported it. Before that, the zone
-   of the newest schedule or of the computer.
 
 What rarely changes comes first, which keeps caching useful. The role can change tone and focus. It
 cannot loosen Core, and the policy gate holds even if a prompt fails.
 
-The chat follows as one block for each message, each with a random tag, so that no message can pose as
+The chat follows as one block for each message, each with a tag made at random when the server starts, so that no message can pose as
 another. An older version of an artifact is left out when a newer one has the same title. A long chat
 is replaced by a summary, and beyond 120,000 characters the oldest messages are left out.
+
+After the chat comes the time: date, clock and the owner's time zone, as the app last reported it, or
+else the zone of the newest schedule or of the computer. It changes every minute, so it is last, and
+the instructions and the earlier messages stay the same from one reply to the next.
 
 Each message names its files, for example `[Photo "a.jpg", file 1 beside this message]`. The numbers
 follow the chat, and the files go to the engine in the same order. A file that the model cannot see or
