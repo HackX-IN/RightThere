@@ -4,7 +4,7 @@ Nothing has been released yet. Go through this in order. Stop at the first step 
 
 ## Before
 
-- [ ] `pnpm check` passes on Windows and on macOS. CI has not run yet, because there is no remote.
+- [ ] CI is green on Windows, macOS and Ubuntu for the commit to release.
 - [ ] The real tests in `docs/HANDOFF.md` under "Waiting on the owner" are done.
 - [ ] `pnpm audit --prod` finds nothing, and no new licence needs a line in `NOTICE`.
 - [ ] The version in `packages/desktop/package.json` is new.
@@ -18,7 +18,7 @@ Nothing has been released yet. Go through this in order. Stop at the first step 
 
 ## macOS
 
-- [ ] `pnpm package` on a Mac. This has never been run, and the app still needs an `.icns` icon.
+- [ ] `pnpm package` on a Mac. This has never been run.
 - [ ] Open it, allow the microphone, and make a call.
 - [ ] Without Apple signing, people must allow the app by hand in System Settings. Say so.
 
