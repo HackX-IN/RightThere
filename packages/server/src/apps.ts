@@ -217,6 +217,11 @@ export class Apps implements ToolSource {
       .run();
   }
 
+  refusal(): string | undefined {
+    if (readAllowed(this.#db).length > 0) return undefined;
+    return "The owner has not allowed any program yet. They can in Settings, Connectors, Programs.";
+  }
+
   async call(
     tool: string,
     input: Record<string, unknown>,

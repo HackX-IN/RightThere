@@ -29,6 +29,11 @@ export interface ToolSource {
     signal?: AbortSignal,
     botId?: string,
   ): Promise<CallResult>;
+  /**
+   * Says why an action cannot work, before the owner is asked to allow it. Only what is certain now:
+   * it runs again when the action runs.
+   */
+  refusal?(tool: string, input: Record<string, unknown>, botId?: string): string | undefined;
   close(): Promise<void>;
 }
 

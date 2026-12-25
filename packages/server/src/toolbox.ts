@@ -236,6 +236,13 @@ export class Toolbox {
       return { text: outside(source.name, result), isError: status !== "done" };
     }
 
+    // Nobody should be asked to allow what cannot work.
+    const opened = await this.#source(source.id).catch(() => undefined);
+    const cannot = opened?.refusal?.(name, checked, caller.bot.id);
+    if (cannot) {
+      this.#log({ ...audit, decision: "blocked", by: "rule", result: "none" });
+      return refuse(`${cannot} Nothing was done, and the owner was not asked.`);
+    }
     const same = JSON.stringify(checked);
     const waiting = this.#db
       .select()

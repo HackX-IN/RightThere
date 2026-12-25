@@ -1,7 +1,7 @@
 // Adapted from OpenMausBot (https://github.com/milind-soni/openmausbot), commit 5998f3b, Apache-2.0. Changed for RightThere; see NOTICE.
 import { useQuery } from "@tanstack/react-query";
-import { ChevronDown, ShieldCheck } from "lucide-react";
-import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
+import { ChevronDown, Eye, PencilLine, ShieldCheck, TriangleAlert } from "lucide-react";
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api, errorText, type Message, useSave, useTools } from "../lib/api.ts";
 import { ruleText } from "../lib/rule.ts";
 import { clock } from "../lib/time.ts";
@@ -203,9 +203,34 @@ export function useWaiting(threadId: string) {
   );
 }
 
+/** Words in a tool's name after which nothing can be called back. */
+const LASTING =
+  /(^|_)(delete|remove|trash|send|forward|reply|pay|purchase|buy|publish|post|share|merge)/i;
+
+const RISKS = {
+  look: "Only looks. What it reads goes to the bot's model.",
+  change: "Changes something. Check the details first.",
+  lasting: "This may not be something you can take back.",
+};
+
+export const riskOf = (tool: string, harmless: boolean): keyof typeof RISKS =>
+  harmless ? "look" : LASTING.test(tool) ? "lasting" : "change";
+
+/** A card that appears under the pointer must not be allowed by a click meant for something else. */
+function useSettled(id: string | undefined): boolean {
+  const [settled, setSettled] = useState<string>();
+  useEffect(() => {
+    if (!id) return;
+    const timer = setTimeout(() => setSettled(id), 600);
+    return () => clearTimeout(timer);
+  }, [id]);
+  return settled === id;
+}
+
 export function ApprovalBar({ waiting }: { waiting: ReturnType<typeof useWaiting> }) {
   const [action] = waiting;
   const [open, setOpen] = useState(true);
+  const settled = useSettled(action?.id);
   const tools = useTools();
   const approve = useSave((id: string) => api.approvals.approve({ id }));
   const decline = useSave((id: string) => api.approvals.decline({ id }));
@@ -218,6 +243,8 @@ export function ApprovalBar({ waiting }: { waiting: ReturnType<typeof useWaiting
   if (!action) return null;
   // A tool that changes things always asks, so this is not offered for it.
   const harmless = source?.tools.find(({ name }) => name === action.tool)?.changes === false;
+  const risk = riskOf(action.tool, harmless);
+  const RiskIcon = risk === "look" ? Eye : risk === "change" ? PencilLine : TriangleAlert;
   const busy = approve.isPending || decline.isPending || always.isPending;
   const problem = approve.error ?? decline.error ?? always.error;
   return (
@@ -264,6 +291,12 @@ export function ApprovalBar({ waiting }: { waiting: ReturnType<typeof useWaiting
           <Input input={action.input} />
         </Whole>
       ) : null}
+      <p
+        className={`mt-2.5 flex items-start gap-1.5 text-body-sm ${risk === "lasting" ? "text-danger" : "text-ink-secondary"}`}
+      >
+        <RiskIcon aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
+        {RISKS[risk]}
+      </p>
       {problem ? (
         <p role="alert" className="mt-2 text-body-sm text-danger">
           {errorText(problem, "Could not do that.")}
@@ -279,11 +312,15 @@ export function ApprovalBar({ waiting }: { waiting: ReturnType<typeof useWaiting
           Deny
         </Button>
         {harmless ? (
-          <Button variant="outline" disabled={busy} onClick={() => always.mutate(action.id)}>
+          <Button
+            variant="outline"
+            disabled={busy || !settled}
+            onClick={() => always.mutate(action.id)}
+          >
             Always allow
           </Button>
         ) : null}
-        <Button disabled={busy} onClick={() => approve.mutate(action.id)}>
+        <Button disabled={busy || !settled} onClick={() => approve.mutate(action.id)}>
           Allow once
         </Button>
       </div>

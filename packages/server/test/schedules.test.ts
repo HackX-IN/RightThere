@@ -239,3 +239,10 @@ it("stops after the last day of a repeating schedule", () => {
   expect(last).toBe(Date.parse("2026-01-12T09:00:00Z"));
   expect(nextRun({ ...rule, days: [...rule.days] }, "UTC", last ?? 0)).toBeNull();
 });
+
+it("does not ask the owner to remove a schedule that is not there", () => {
+  const source = scheduleTools({} as never, () => ({ list: () => [] }) as never);
+  const wrong = { id: "7d1f1c1e-0000-4000-8000-000000000000", title: "Gone" };
+  expect(source.refusal?.("remove", wrong, "bot")).toContain("no schedule");
+  expect(source.refusal?.("add", {}, "bot")).toBeUndefined();
+});

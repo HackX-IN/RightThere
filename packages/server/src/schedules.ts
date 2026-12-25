@@ -281,6 +281,17 @@ export function scheduleTools(db: Db, schedules: () => Schedules): ToolSource {
         changes: true,
       },
     ],
+    refusal: (tool, input, botId) => {
+      if (tool !== "remove") return undefined;
+      const wanted = removeInput.safeParse(input);
+      const known = schedules()
+        .list()
+        .some(
+          (row) =>
+            row.botId === botId && row.id === wanted.data?.id && row.title === wanted.data?.title,
+        );
+      return known ? undefined : "You have no schedule with this id and title.";
+    },
     call: async (tool, input, _signal, botId) => {
       const bot = db
         .select()
