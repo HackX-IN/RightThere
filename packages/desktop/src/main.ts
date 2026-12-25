@@ -7,6 +7,7 @@ import {
   type IpcMainInvokeEvent,
   ipcMain,
   Menu,
+  nativeTheme,
   net,
   safeStorage,
   session,
@@ -161,6 +162,10 @@ async function start(): Promise<void> {
 
   handle("choices", (_from, input) => {
     if (input !== undefined) choices.save(changedChoices.parse(input));
+    nativeTheme.on("updated", () => {
+      window?.setIcon(themed("icon"));
+      if (process.platform !== "darwin") tray?.setImage(themed("tray"));
+    });
     showTray();
     const { zoom, ...rest } = choices.read();
     window?.webContents.setZoomFactor(zoom);
@@ -220,6 +225,14 @@ async function open(next: Current): Promise<void> {
   }
 }
 
+/** The icon that suits the computer's theme. */
+const themed = (name: "icon" | "tray") =>
+  join(
+    import.meta.dirname,
+    "../icons",
+    `${name}${nativeTheme.shouldUseDarkColors ? "" : "-light"}.png`,
+  );
+
 function createWindow(): BrowserWindow {
   const created = new BrowserWindow({
     width: 1280,
@@ -227,7 +240,7 @@ function createWindow(): BrowserWindow {
     minWidth: 380,
     minHeight: 480,
     show: false,
-    icon: join(import.meta.dirname, "../icons/icon.png"),
+    icon: themed("icon"),
     backgroundColor: "#171717",
     title: "RightThere",
     titleBarStyle: process.platform === "darwin" ? "hiddenInset" : "hidden",
@@ -280,8 +293,11 @@ function showTray(): void {
     return;
   }
   if (tray) return;
-  const file = process.platform === "darwin" ? "trayTemplate.png" : "tray.png";
-  tray = new Tray(join(import.meta.dirname, "../icons", file));
+  tray = new Tray(
+    process.platform === "darwin"
+      ? join(import.meta.dirname, "../icons/trayTemplate.png")
+      : themed("tray"),
+  );
   tray.setToolTip("RightThere");
   const show = () => {
     window?.show();

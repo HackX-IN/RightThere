@@ -1,12 +1,15 @@
-/** Draws every size of the app icon from the one SVG: `node packages/desktop/icons/make.ts`. */
+/** Draws every size of the app icon from the SVGs beside this file: `node packages/desktop/icons/make.ts`. */
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { launchBrowser } from "../../server/src/chrome.ts";
 
 const here = import.meta.dirname;
-const icon = readFileSync(join(here, "../../web/public/icon.svg"), "utf8");
-// macOS colours this one itself, so it is only a shape.
-const shape = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="4 6 24 20"><mask id="eyes"><path fill="#fff" d="M0 0h32v32H0z"/><ellipse cx="12.6" cy="17.5" rx="1.9" ry="2.4"/><ellipse cx="19.4" cy="17.5" rx="1.9" ry="2.4"/></mask><path mask="url(#eyes)" d="M7 22v-4a9 9 0 0 1 18 0v4z"/><path d="M5 22.5h22" stroke="#000" stroke-width="2.6" stroke-linecap="round"/></svg>`;
+// Orange is the app's icon: it shows on a light taskbar and a dark one. The cream one is for the
+// window and the tray when the computer is in its light theme.
+const icon = readFileSync(join(here, "icon.svg"), "utf8");
+const light = readFileSync(join(here, "icon-light.svg"), "utf8");
+// macOS colours this one itself, so it is only a shape: the mascot with its eyes cut out.
+const shape = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="120 30 470 470"><mask id="eyes"><path fill="#fff" d="M0 0h600v600H0z"/><ellipse cx="238" cy="211" rx="68" ry="77"/><ellipse cx="393" cy="267" rx="68" ry="77"/></mask><path mask="url(#eyes)" d="M130 586C133 505 149 385 174 273C160 253 155 232 158 211C165 164 206 129 250 126C257 119 264 114 272 110C267 100 262 87 259 72C267 84 276 90 288 90C281 76 282 56 302 39C298 62 315 83 343 86C438 97 513 176 548 279C567 335 580 367 586 393V586Z"/><ellipse cx="250" cy="221" rx="36" ry="42"/><ellipse cx="406" cy="277" rx="36" ry="42"/></svg>`;
 const browser = await launchBrowser({ headless: true });
 
 async function draw(svg: string, size: number, padding = 0): Promise<Buffer> {
@@ -25,6 +28,9 @@ const save = (name: string, data: Buffer) => writeFileSync(join(here, name), dat
 save("icon.png", await draw(icon, 1024, 100));
 save("tray.png", await draw(icon, 16));
 save("tray@2x.png", await draw(icon, 32));
+save("icon-light.png", await draw(light, 1024, 100));
+save("tray-light.png", await draw(light, 16));
+save("tray-light@2x.png", await draw(light, 32));
 save("trayTemplate.png", await draw(shape, 18));
 save("trayTemplate@2x.png", await draw(shape, 36));
 
