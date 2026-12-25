@@ -3,13 +3,17 @@ export { ClaudeCliEngine, type ClaudeCliOptions } from "./claude-cli.ts";
 export { cliEnv, findCli } from "./cli-process.ts";
 export { CodexCliEngine, type CodexCliOptions } from "./codex-cli.ts";
 export {
+  type Accepts,
+  type Attachment,
   type Engine,
   EngineError,
   type EngineErrorCode,
   type EngineEvent,
   type EngineRequest,
   type EngineStatus,
+  IMAGE_TYPES,
   type ModelInfo,
+  PDF_TYPE,
   type ToolResult,
   type ToolSpec,
   type Tools,
