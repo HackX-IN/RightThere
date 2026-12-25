@@ -13,6 +13,7 @@ import { CodeRunner } from "./code-runner.ts";
 import { openDatabase } from "./db.ts";
 import { Ears } from "./ears.ts";
 import { Events } from "./events.ts";
+import { LISTEN_PATH, Listening } from "./listening.ts";
 import { meetJoiner } from "./meet.ts";
 import { Meetings, meetingTools } from "./meetings.ts";
 import { createEngines } from "./providers.ts";
@@ -71,7 +72,16 @@ const calls = new Calls({
   voices,
   fromTelegram: (data) => telegram.openPage(data),
 });
-const meetings = new Meetings({ db, chat, events, ears, voices, join: meetJoiner() });
+const listening = new Listening();
+const meetings = new Meetings({
+  db,
+  chat,
+  events,
+  ears,
+  voices,
+  listening,
+  join: meetJoiner(),
+});
 const addOwnTools = () => addBuiltins(db, toolbox, Object.keys(builtins));
 await addOwnTools();
 const reports: string[] = [];
@@ -134,7 +144,10 @@ const server = serve({ fetch: app.fetch, port, hostname: "127.0.0.1" }, () => {
   process.parentPort?.postMessage({ type: "ready", port, token });
 });
 server.on("upgrade", (request: IncomingMessage, socket: Duplex, head: Buffer) =>
-  calls.upgrade(request, socket, head, { hosts, origins }),
+  (request.url === LISTEN_PATH ? listening : calls).upgrade(request, socket, head, {
+    hosts,
+    origins,
+  }),
 );
 server.once("error", (error: NodeJS.ErrnoException) => {
   console.error(`Could not listen on port ${port}: ${error.code}`);
@@ -149,6 +162,7 @@ async function close(): Promise<void> {
   telegram.close();
   calls.close();
   await meetings.close();
+  listening.close();
   await chat.close();
   server.close();
   if ("closeAllConnections" in server) server.closeAllConnections();

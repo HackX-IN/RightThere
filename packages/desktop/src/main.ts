@@ -88,13 +88,24 @@ async function start(): Promise<void> {
       permission === "media" &&
       "mediaTypes" in details &&
       details.mediaTypes?.every((type) => type === "audio");
-    const allowed = PERMISSIONS.includes(permission) || sound;
+    // The handler below decides what "display-capture" gives: sound, never the screen.
+    const allowed = PERMISSIONS.includes(permission) || permission === "display-capture" || sound;
     const main = contents === window?.webContents && details.isMainFrame;
     answer(Boolean(allowed && main && own(details.requestingUrl)));
   });
   session.defaultSession.setPermissionCheckHandler((_contents, permission, origin, details) => {
     const sound = permission === "media" && details.mediaType === "audio";
     return Boolean((PERMISSIONS.includes(permission) || sound) && own(origin));
+  });
+
+  // For listening along to a meeting. The picture is our own page, never the screen: only the sound
+  // of the computer is wanted, and it does not come without one.
+  session.defaultSession.setDisplayMediaRequestHandler((request, answer) => {
+    const main = window?.webContents.mainFrame;
+    const allowed =
+      main && request.frame === main && own(request.securityOrigin) && request.userGesture;
+    // An empty answer refuses.
+    answer(allowed && request.audioRequested ? { video: main, audio: "loopback" } : {});
   });
 
   handle("connection", ({ kind, origin, key }) => ({ kind, origin, key }));

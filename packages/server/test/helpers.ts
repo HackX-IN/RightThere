@@ -10,6 +10,7 @@ import { Chat } from "../src/chat.ts";
 import { openDatabase } from "../src/db.ts";
 import { Ears, type Hearing } from "../src/ears.ts";
 import { Events } from "../src/events.ts";
+import { Listening } from "../src/listening.ts";
 import type { JoinMeeting } from "../src/meet.ts";
 import { type MeetingParts, Meetings } from "../src/meetings.ts";
 import type { router } from "../src/router.ts";
@@ -92,6 +93,7 @@ export function start(
   };
   const calls = new Calls({ ...shared, fromTelegram: (data) => telegram.openPage(data) });
   const noRoom: JoinMeeting = () => Promise.reject(new Error("No browser in tests."));
+  const listening = new Listening();
   const services = {
     db,
     vault,
@@ -105,7 +107,7 @@ export function start(
     ears,
     voices,
     calls,
-    meetings: new Meetings({ ...shared, join: parts.join ?? noRoom }),
+    meetings: new Meetings({ ...shared, listening, join: parts.join ?? noRoom }),
     dataDir,
     reports: [] as string[],
     addBuiltins: parts.addBuiltins ?? (async () => {}),
@@ -139,7 +141,7 @@ export function start(
     }
     throw new Error("The thread never settled.");
   };
-  return { ...services, services, signIns, engine, app, api, reports, addBot, settled };
+  return { ...services, services, listening, signIns, engine, app, api, reports, addBot, settled };
 }
 
 export function untilAborted(signal?: AbortSignal): Promise<never> {

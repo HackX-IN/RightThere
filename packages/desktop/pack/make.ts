@@ -134,6 +134,7 @@ const [folder = ""] = await packager({
   win32metadata: { CompanyName: "RightThere", FileDescription: "RightThere" },
   extendInfo: {
     NSMicrophoneUsageDescription: "Your bots hear you during a call.",
+    NSAudioCaptureUsageDescription: "A bot writes notes of a meeting when you ask it to listen.",
   },
 });
 console.log(`App: ${folder}`);

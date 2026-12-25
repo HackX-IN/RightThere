@@ -1,10 +1,13 @@
 import { and, desc, eq, inArray, lte } from "drizzle-orm";
 import { z } from "zod";
+import { isEcho } from "./calls.ts";
 import type { Chat } from "./chat.ts";
 import type { Db } from "./db.ts";
 import type { Hearing } from "./ears.ts";
 import type { Events } from "./events.ts";
+import type { Listening } from "./listening.ts";
 import type { JoinMeeting, MeetingRoom } from "./meet.ts";
+import { readMeetingLink } from "./meeting-link.ts";
 import { outside } from "./outside.ts";
 import { bots, meetings } from "./schema.ts";
 import { Segmenter } from "./segmenter.ts";
@@ -21,18 +24,27 @@ const SILENCE_MS = 15 * 60_000;
 const PART_CHARS = 40_000;
 const ACTIVE = ["joining", "waiting", "live"] as const;
 
-export const MEET_ADDRESS = /^https:\/\/meet\.google\.com\/[a-z]{3}-[a-z]{4}-[a-z]{3}$/;
+/** On loudspeakers the microphone hears the others too, a moment before or after them. */
+const ECHO_MS = 20_000;
+
 export const meetingFields = z.object({
   botId: z.uuid(),
   title: z.string().trim().min(1).max(120),
   url: z
     .string()
-    .trim()
-    .transform((address) => address.split("?")[0] ?? "")
-    .pipe(z.string().regex(MEET_ADDRESS, "Use a link like https://meet.google.com/abc-defg-hij.")),
+    .max(2000)
+    .transform((text, context) => {
+      const link = readMeetingLink(text);
+      if ("url" in link) return link.url;
+      context.addIssue({ code: "custom", message: link.problem });
+      return z.NEVER;
+    }),
   startsAt: z.int().positive(),
   speaks: z.boolean(),
 });
+
+/** A meeting that the owner joined themselves, while a bot listens on their computer. */
+export const listenFields = meetingFields.pick({ botId: true, title: true });
 
 type Meeting = typeof meetings.$inferSelect;
 type Bot = typeof bots.$inferSelect;
@@ -44,6 +56,7 @@ export interface MeetingParts {
   ears: Hearing;
   voices: { speak(voice: Bot["voice"], text: string, signal?: AbortSignal): Promise<Sound> };
   join: JoinMeeting;
+  listening: Pick<Listening, "begin">;
 }
 
 /** Sends a bot into meetings as a named guest and has it write down what was said. */
@@ -102,6 +115,23 @@ export class Meetings {
     return id;
   }
 
+  /** Starts at once. The page shows the ticket and then sends what it hears. */
+  listen({ botId, title }: z.infer<typeof listenFields>): { id: string; ticket: string } {
+    if (!this.#parts.ears.ready()) {
+      throw new NotStartedError("Install the speech model under Voice first.");
+    }
+    if (!this.#bot(botId)) throw new ToolboxError("This bot was deleted.");
+    if (this.#active) throw new ToolboxError("A bot is in another meeting already.");
+    const meeting = this.#parts.db
+      .insert(meetings)
+      .values({ botId, title, url: "", startsAt: Date.now() })
+      .returning()
+      .get();
+    const { ticket, join } = this.#parts.listening.begin();
+    this.#attend(meeting, join);
+    return { id: meeting.id, ticket };
+  }
+
   /** Takes the bot out of a meeting, or cancels one that has not started. */
   leave(id: string): void {
     if (this.#active?.id === id) this.#active.stop.abort("owner");
@@ -128,9 +158,9 @@ export class Meetings {
     }
   }
 
-  #attend(meeting: Meeting): void {
+  #attend(meeting: Meeting, join: JoinMeeting = this.#parts.join): void {
     const stop = new AbortController();
-    const done = this.#run(meeting, stop).catch(() => {
+    const done = this.#run(meeting, stop, join).catch(() => {
       this.#set(meeting.id, { status: "failed", problem: "Something went wrong." });
     });
     this.#active = { id: meeting.id, stop };
@@ -148,7 +178,7 @@ export class Meetings {
     if (!this.#closing.signal.aborted) this.check();
   }
 
-  async #run(meeting: Meeting, stop: AbortController): Promise<void> {
+  async #run(meeting: Meeting, stop: AbortController, join: JoinMeeting): Promise<void> {
     const bot = this.#bot(meeting.botId ?? "");
     if (!bot) return this.#set(meeting.id, { status: "failed", problem: "The bot was deleted." });
     const { ears, events } = this.#parts;
@@ -177,26 +207,34 @@ export class Meetings {
       transcript.push({ at: Date.now(), from, text });
       this.#set(meeting.id, { transcript });
     };
-    const segments = new Segmenter(
-      () => {},
-      (samples) => {
-        const step = ears.transcribe(samples).then((text) => {
-          if (!/[\p{L}\p{N}]/u.test(text)) return;
-          heardAt = Date.now();
-          write("Guest", text);
-          if (meeting.speaks && isCalled(text, bot.name)) void answer(text);
-        });
-        work.push(step.catch(() => {}));
-      },
-    );
+    const listenTo = (from: string) =>
+      new Segmenter(
+        () => {},
+        (samples) => {
+          const step = ears.transcribe(samples).then((text) => {
+            if (!/[\p{L}\p{N}]/u.test(text)) return;
+            heardAt = Date.now();
+            if (isRepeated(transcript, from, text)) return;
+            write(from, text);
+            if (meeting.speaks && isCalled(text, bot.name)) void answer(text);
+          });
+          work.push(step.catch(() => {}));
+        },
+      );
+    const speakers = new Map<string, Segmenter>();
+    const hear = (samples: Float32Array, from = "Guest") => {
+      const known = speakers.get(from) ?? listenTo(from);
+      speakers.set(from, known);
+      known.push(samples);
+    };
 
     this.#set(meeting.id, { status: "joining", problem: "" });
     try {
-      room = await this.#parts.join({
+      room = await join({
         url: meeting.url,
-        name: `${bot.name} (AI notes)`,
+        name: `${bot.name} - AI notes`,
         notice: `Hi, I am ${bot.name}, an AI assistant. I am writing down what is said, for the person who invited me. Tell them if you do not want that, and I will leave.`,
-        onHeard: (samples) => segments.push(samples),
+        onHeard: hear,
         onWaiting: () => this.#set(meeting.id, { status: "waiting" }),
         signal: stop.signal,
       });
@@ -212,7 +250,10 @@ export class Meetings {
 
     this.#set(meeting.id, {
       status: "live",
-      problem: room.noticeSent ? "" : "The notice did not reach the meeting chat. Tell the others.",
+      problem:
+        room.noticeSent || !meeting.url
+          ? ""
+          : "The notice did not reach the meeting chat. Tell the others.",
     });
     const started = Date.now();
     while (
@@ -224,7 +265,7 @@ export class Meetings {
       await new Promise((resolve) => setTimeout(resolve, 1000));
     }
     await room.leave();
-    segments.end();
+    for (const segments of speakers.values()) segments.end();
     await Promise.all(work);
     this.#set(meeting.id, { status: "ended", problem: "" });
     if (stop.signal.reason === "closing") return;
@@ -274,7 +315,7 @@ export class Meetings {
     chat.startTask(
       threadId,
       bot.id,
-      `The meeting "${meeting.title}" is over. Write the notes as a document artifact: a short summary, the decisions, and a list of action items with who does it and by when. The names of the speakers are not known, so name a person only when it is clear from what was said. Do not invent anything.\n\n${outside("meeting transcript", parts[0] ?? "")}`,
+      `The meeting "${meeting.title}" is over. Write the notes as a document artifact: a short summary, the decisions, and a list of action items with who does it and by when. ${meeting.url ? "" : `"You" in the transcript is me, "Others" are all the other people. `}The names of the speakers are not known, so name a person only when it is clear from what was said. Do not invent anything.\n\n${outside("meeting transcript", parts[0] ?? "")}`,
       "meeting",
     );
   }
@@ -306,6 +347,19 @@ function inParts(lines: string[]): string[] {
   return parts;
 }
 
+/** Whether the microphone and the computer's sound brought the same words. The owner's copy goes. */
+function isRepeated(transcript: Meeting["transcript"], from: string, text: string): boolean {
+  const recent = transcript.filter(({ at }) => Date.now() - at < ECHO_MS);
+  if (from === "You")
+    return recent.some((line) => line.from === "Others" && isEcho(text, line.text));
+  if (from !== "Others") return false;
+  for (const line of recent) {
+    if (line.from === "You" && isEcho(line.text, text))
+      transcript.splice(transcript.indexOf(line), 1);
+  }
+  return false;
+}
+
 /** Whether somebody said the bot's name. Speech becomes text by sound, so "Myra" can mean Mira. */
 export function isCalled(text: string, name: string): boolean {
   const words = (part: string) => part.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
@@ -334,7 +388,7 @@ function isLike(said: string, word: string): boolean {
 
 const planInput = z.object({
   title: z.string().trim().min(1).max(120),
-  url: z.string().max(300),
+  url: z.string().max(2000),
   startsAt: z.iso.datetime({ offset: true }),
 });
 
@@ -345,7 +399,7 @@ export function meetingTools(all: () => Meetings): ToolSource {
       {
         name: "join",
         description:
-          "Plans that you join a Google Meet as a guest, listen, and write notes and action items afterwards. Give the title, the meeting link, and the start as an ISO date with time zone.",
+          "Plans that you join a Google Meet or Microsoft Teams meeting as a guest, listen, and write notes and action items afterwards. Give the title, the meeting link, and the start as an ISO date with time zone.",
         inputSchema: z.toJSONSchema(planInput) as Record<string, unknown>,
         changes: true,
       },

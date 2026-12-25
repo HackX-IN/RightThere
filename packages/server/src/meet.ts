@@ -1,6 +1,7 @@
-import type { BrowserContext, Page } from "playwright-core";
+import type { BrowserContext, Locator, Page } from "playwright-core";
 import { launchBrowser } from "./chrome.ts";
 import { HEARING_RATE } from "./ears.ts";
+import { type MeetingSite, readMeetingLink } from "./meeting-link.ts";
 import { NotStartedError } from "./tool-source.ts";
 import type { Sound } from "./voices.ts";
 
@@ -20,7 +21,7 @@ export type JoinMeeting = (options: {
   name: string;
   notice: string;
   /** Samples from -1 to 1 at the rate that the speech model wants. */
-  onHeard: (samples: Float32Array) => void;
+  onHeard: (samples: Float32Array, from?: string) => void;
   onWaiting: () => void;
   signal: AbortSignal;
 }) => Promise<MeetingRoom>;
@@ -30,12 +31,68 @@ interface PageHooks {
   __botHeard(base64: string): void;
 }
 
+interface Site {
+  /** Gives the name and asks to be let in. */
+  enter(page: Page, name: string): Promise<void>;
+  /** There only during the call, or while waiting for it. */
+  leaveButton(page: Page): Locator;
+  waiting?: RegExp;
+  refused: RegExp;
+  writeNotice(page: Page, notice: string): Promise<void>;
+}
+
+const SITES: Record<MeetingSite, Site> = {
+  meet: {
+    async enter(page, name) {
+      await page.getByRole("textbox", { name: /your name/i }).fill(name, { timeout: LOAD_MS });
+      await page.getByRole("button", { name: /ask to join|join now/i }).click({ timeout: LOAD_MS });
+    },
+    leaveButton: (page) => page.getByRole("button", { name: /leave call/i }),
+    refused: /denied your request|can't join this/i,
+    async writeNotice(page, notice) {
+      await page.getByRole("button", { name: /chat with everyone/i }).click({ timeout: 8000 });
+      const box = page.getByRole("textbox", { name: /send a message/i });
+      await box.fill(notice, { timeout: 5000 });
+      await box.press("Enter");
+    },
+  },
+  teams: {
+    async enter(page, name) {
+      const inBrowser = page.locator('[data-tid="joinOnWeb"]');
+      const nameBox = page.locator('[data-tid="prejoin-display-name-input"]');
+      await inBrowser.or(nameBox).first().waitFor({ timeout: LOAD_MS });
+      if (await inBrowser.count()) await inBrowser.click({ timeout: LOAD_MS });
+      // Teams loads its whole app here, which takes much longer than any other page.
+      // It refuses a name with any other sign in it.
+      const plain = name.replace(/[^\p{L}\p{M}\p{N} \-'._@]/gu, "").trim();
+      await nameBox.fill(plain, { timeout: 2 * LOAD_MS });
+      const camera = page.locator('input[data-tid="toggle-video"]');
+      await camera.uncheck({ timeout: 2000, force: true }).catch(() => {});
+      await page.locator('[data-tid="prejoin-join-button"]').click({ timeout: LOAD_MS });
+    },
+    leaveButton: (page) =>
+      page.locator('#hangup-button, [data-tid="call-hangup"], [data-tid="hangup-main-btn"]'),
+    waiting: /let you in|waiting for (someone|others|the meeting)|when the meeting starts/i,
+    refused:
+      /can.t find this meeting|denied access|request to join was declined|you were removed|sign in to join/i,
+    async writeNotice(page, notice) {
+      await page.locator("#chat-button, [data-tid='chat-button']").first().click({ timeout: 8000 });
+      const box = page.locator('[data-tid="ckeditor"][contenteditable="true"]');
+      await box.fill(notice, { timeout: 5000 });
+      await box.press("Control+Enter");
+    },
+  },
+};
+
 /**
- * Joins a Google Meet in a new, signed-out browser window. It says that it is an AI and does not
- * hide that it is automated: if Google or the host refuses, that is the result.
+ * Joins a meeting in a new, signed-out browser window. It says that it is an AI and does not hide
+ * that it is automated: if the site or the host refuses, that is the result.
  */
 export function meetJoiner(prepare?: (context: BrowserContext) => Promise<void>): JoinMeeting {
   return async ({ url, name, notice, onHeard, onWaiting, signal }) => {
+    const link = readMeetingLink(url);
+    if ("problem" in link) throw new NotStartedError(link.problem);
+    const site = SITES[link.site];
     const browser = await launchBrowser({
       headless: false,
       args: [
@@ -55,7 +112,7 @@ export function meetJoiner(prepare?: (context: BrowserContext) => Promise<void>)
       signal.throwIfAborted();
       const context = await browser.newContext({ locale: "en-US", acceptDownloads: false });
       await context.grantPermissions(["microphone", "camera"], {
-        origin: "https://meet.google.com",
+        origin: new URL(url).origin,
       });
       let heard = false;
       await context.exposeFunction("__botHeard", (base64: string) => {
@@ -66,19 +123,23 @@ export function meetJoiner(prepare?: (context: BrowserContext) => Promise<void>)
       await context.addInitScript(pageHooks, HEARING_RATE);
       await prepare?.(context);
       const page = await context.newPage();
-      await enter(page, url, name);
+      await enter(page, site, url, name);
       onWaiting();
       const until = Date.now() + ADMIT_MS;
-      const leaveButton = page.getByRole("button", { name: /leave call/i });
+      const leaveButton = site.leaveButton(page).first();
+      const isWaiting = async () => site.waiting !== undefined && (await shows(page, site.waiting));
       // The waiting room may show the same button, so sound from the call is the proof.
-      while (!(heard && (await leaveButton.count()) > 0)) {
+      while (!(heard && (await leaveButton.count()) > 0 && !(await isWaiting()))) {
         if (Date.now() > until) throw new NotStartedError("Nobody let the bot in.");
-        if (await page.getByText(/denied your request|can't join this/i).count()) {
+        if (await shows(page, site.refused)) {
           throw new NotStartedError("The bot was not let in.");
         }
         await page.waitForTimeout(500);
       }
-      const noticeSent = await writeNotice(page, notice).catch(() => false);
+      const noticeSent = await site.writeNotice(page, notice).then(
+        () => true,
+        () => false,
+      );
       return {
         noticeSent,
         isOpen: async () => {
@@ -108,24 +169,18 @@ export function meetJoiner(prepare?: (context: BrowserContext) => Promise<void>)
   };
 }
 
-async function enter(page: Page, url: string, name: string): Promise<void> {
+const shows = async (page: Page, text: RegExp) =>
+  (await page.getByText(text).filter({ visible: true }).count()) > 0;
+
+async function enter(page: Page, site: Site, url: string, name: string): Promise<void> {
   try {
-    await page.goto(url, { timeout: LOAD_MS });
-    await page.getByRole("textbox", { name: /your name/i }).fill(name, { timeout: LOAD_MS });
-    await page.getByRole("button", { name: /ask to join|join now/i }).click({ timeout: LOAD_MS });
+    await page.goto(url, { timeout: LOAD_MS, waitUntil: "domcontentloaded" });
+    await site.enter(page, name);
   } catch {
     throw new NotStartedError(
       "The meeting page did not let a guest ask to join. The meeting may only allow signed-in people.",
     );
   }
-}
-
-async function writeNotice(page: Page, notice: string): Promise<boolean> {
-  await page.getByRole("button", { name: /chat with everyone/i }).click({ timeout: 8000 });
-  const box = page.getByRole("textbox", { name: /send a message/i });
-  await box.fill(notice, { timeout: 5000 });
-  await box.press("Enter");
-  return true;
 }
 
 // Runs inside the page, so it must not use anything from this file. It loads no scripts, because

@@ -94,7 +94,11 @@ export function MeetingStage({
               <BotAvatar look={look} size={168} mood={live ? "writing" : "thinking"} />
             ) : null}
           </Tile>
-          <Tile color="var(--ink)" name="Everybody else" active={false}>
+          <Tile
+            color="var(--ink)"
+            name={meeting.url ? "Everybody else" : "You and the others"}
+            active={false}
+          >
             <span className="grid size-28 place-items-center rounded-full bg-ink/[0.09] max-sm:size-20">
               <UsersRound aria-hidden="true" className="size-10" />
             </span>
@@ -103,7 +107,13 @@ export function MeetingStage({
         <aside className={STAGE_ASIDE}>
           <Transcript
             lines={lines}
-            empty={live ? "Nobody has said anything yet." : "It starts when the bot is let in."}
+            empty={
+              live
+                ? "Nobody has said anything yet."
+                : meeting.url
+                  ? "It starts when the bot is let in."
+                  : "It starts when the sound arrives."
+            }
           />
         </aside>
       </div>
@@ -122,7 +132,9 @@ export function MeetingStage({
           </p>
         ) : (
           <p className="text-body text-ink-secondary">
-            Somebody in the meeting has to let “{bot?.name} (AI notes)” in.
+            {meeting.url
+              ? `Somebody in the meeting has to let “${bot?.name} - AI notes” in.`
+              : "Connecting to the sound of this computer…"}
           </p>
         )}
       </div>
@@ -134,7 +146,7 @@ export function MeetingStage({
           disabled={leave.isPending}
           onClick={() => leave.mutate(undefined)}
         >
-          <LogOut /> Take the bot out
+          <LogOut /> {meeting.url ? "Take the bot out" : "Stop listening"}
         </Button>
       </footer>
     </div>

@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import { z } from "zod";
-import { meetingFields } from "./meetings.ts";
+import { listenFields, meetingFields } from "./meetings.ts";
 import { base, id, requireRow } from "./rpc.ts";
 import { bots } from "./schema.ts";
 import { ELEVENLABS_KEY, writeWav } from "./voices.ts";
@@ -64,6 +64,9 @@ export const meetingRoutes = {
   add: base
     .input(meetingFields)
     .handler(({ context: { meetings }, input }) => ({ id: meetings.add(input) })),
+  listen: base
+    .input(listenFields)
+    .handler(({ context: { meetings }, input }) => meetings.listen(input)),
   leave: base
     .input(z.object({ id }))
     .handler(({ context: { meetings }, input }) => meetings.leave(input.id)),

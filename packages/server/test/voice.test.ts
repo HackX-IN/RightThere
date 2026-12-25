@@ -5,6 +5,7 @@ import { WebSocket } from "ws";
 import { isEcho } from "../src/calls.ts";
 import type { Hearing } from "../src/ears.ts";
 import type { JoinMeeting } from "../src/meet.ts";
+import { readMeetingLink } from "../src/meeting-link.ts";
 import { isCalled } from "../src/meetings.ts";
 import { Segmenter } from "../src/segmenter.ts";
 import { sign, verifyPageData } from "../src/telegram-page.ts";
@@ -182,6 +183,127 @@ describe("a call", () => {
   });
 });
 
+describe("listening on this computer", () => {
+  async function listening(words: string[]) {
+    const hearing: Hearing = { ready: () => true, transcribe: async () => words.shift() ?? "" };
+    const script: Script = async function* () {
+      yield "Notes.";
+    };
+    const world = start(script, undefined, undefined, undefined, undefined, undefined, { hearing });
+    const server = createServer();
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const host = `127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const allowed = { hosts: [host], origins: [`http://${host}`] };
+    server.on("upgrade", (request, socket, head) =>
+      world.listening.upgrade(request, socket, head, allowed),
+    );
+    cleanup.push(() => {
+      void world.meetings.close();
+      world.listening.close();
+      server.close();
+    });
+    const botId = await world.addBot("Mira");
+    const { ticket } = await world.api.meetings.listen({ botId, title: "Zoom call" });
+    const dial = (first: object, origin = `http://${host}`) => {
+      const socket = new WebSocket(`ws://${host}/listen`, { origin });
+      let closed = 0;
+      socket.on("open", () => socket.send(JSON.stringify(first)));
+      socket.on("close", (code) => {
+        closed = code;
+      });
+      socket.on("error", () => {});
+      const say = (from: number) => {
+        for (const sound of [tone(0.6), tone(1, 0.0005)]) {
+          const bytes = pcm(sound);
+          for (let at = 0; at < bytes.length; at += 32_000) {
+            const head = Buffer.alloc(2);
+            head.writeInt16LE(from);
+            socket.send(Buffer.concat([head, bytes.subarray(at, at + 32_000)]));
+          }
+        }
+      };
+      return { socket, say, closed: () => closed };
+    };
+    const row = async () => (await world.api.meetings.list())[0];
+    return { ...world, botId, ticket, dial, row };
+  }
+
+  it("tells the owner from the others and writes notes when it is stopped", async () => {
+    const { ticket, dial, row, settled, api } = await listening([
+      "I can send it on Friday.",
+      "Great, we wait for your draft then.",
+    ]);
+    const page = dial({ ticket });
+    await expect.poll(async () => (await row())?.status).toBe("live");
+    page.say(0);
+    await expect.poll(async () => (await row())?.transcript.length).toBe(1);
+    page.say(1);
+    await expect.poll(async () => (await row())?.transcript.length).toBe(2);
+    expect((await row())?.transcript.map(({ from }) => from)).toEqual(["You", "Others"]);
+    await api.meetings.leave({ id: (await row())?.id ?? "" });
+    await expect.poll(page.closed).toBe(1000);
+    await expect.poll(async () => (await row())?.threadId, { timeout: 3000 }).toBeTruthy();
+    const messages = await settled((await row())?.threadId ?? "");
+    expect(messages[0]?.text).toContain('"You" in the transcript is me');
+  });
+
+  it("leaves out what the microphone hears from the loudspeakers", async () => {
+    const line = "The budget for next year is still open.";
+    const { ticket, dial, row } = await listening([line, line, line]);
+    const page = dial({ ticket });
+    await expect.poll(async () => (await row())?.status).toBe("live");
+    page.say(0);
+    await expect.poll(async () => (await row())?.transcript[0]?.from).toBe("You");
+    page.say(1);
+    await expect.poll(async () => (await row())?.transcript[0]?.from).toBe("Others");
+    page.say(0);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect((await row())?.transcript).toHaveLength(1);
+  });
+
+  it("opens only with the ticket, from our own page, and only once", async () => {
+    const { ticket, dial, row, api, botId } = await listening([]);
+    const elsewhere = dial({ ticket }, "https://evil.example");
+    await expect.poll(elsewhere.closed).toBe(1006);
+    const guess = dial({ ticket: "x" });
+    await expect.poll(guess.closed).toBe(4401);
+    expect((await row())?.status).toBe("joining");
+    dial({ ticket });
+    await expect.poll(async () => (await row())?.status).toBe("live");
+    const again = dial({ ticket });
+    await expect.poll(again.closed).toBe(4401);
+    await expect(api.meetings.listen({ botId, title: "Second" })).rejects.toThrow(/another/);
+  });
+});
+
+it("accepts the links that let a guest in, and nothing that only looks like one", () => {
+  const url = (text: string) => {
+    const link = readMeetingLink(text);
+    return "url" in link ? link.url : undefined;
+  };
+  expect(url("https://meet.google.com/abc-defg-hij?authuser=1")).toBe(
+    "https://meet.google.com/abc-defg-hij",
+  );
+  expect(url("https://teams.live.com/meet/9312345678901?p=aB1&track=x")).toBe(
+    "https://teams.live.com/meet/9312345678901?p=aB1",
+  );
+  const work = `https://teams.microsoft.com/l/meetup-join/19%3ameeting_abc%40thread.v2/0?context=${encodeURIComponent('{"Tid":"1"}')}`;
+  expect(url(work)).toContain("context=%7B%22Tid%22");
+  for (const wrong of [
+    "http://meet.google.com/abc-defg-hij",
+    "https://meet.google.com.evil.example/abc-defg-hij",
+    "https://teams.live.com/settings",
+    "https://user@teams.live.com/meet/9312345678901",
+    "file:///C:/secret",
+    "nonsense",
+  ]) {
+    expect(url(wrong), wrong).toBeUndefined();
+  }
+  expect(readMeetingLink("https://us02web.zoom.us/j/123?pwd=x")).toEqual({
+    problem: expect.stringMatching(/listen on your computer/),
+  });
+});
+
 describe("a meeting", () => {
   const URL_ = "https://meet.google.com/abc-defg-hij";
   const notes: Script = async function* () {
@@ -237,7 +359,7 @@ describe("a meeting", () => {
     const { row, talk, finish, name, settled, engine } = await meeting(false, [
       "Ana sends the plan.",
     ]);
-    expect(name()).toBe("Mira (AI notes)");
+    expect(name()).toBe("Mira - AI notes");
     talk();
     await expect.poll(async () => (await row())?.transcript.length).toBe(1);
     const done = await finish();

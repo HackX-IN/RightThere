@@ -68,13 +68,7 @@ export class Calls {
   }
 
   upgrade(request: IncomingMessage, socket: Duplex, head: Buffer, allowed: Allowed): void {
-    const { host = "", origin = "" } = request.headers;
-    if (
-      request.url !== CALL_PATH ||
-      !allowed.hosts.includes(host) ||
-      !allowed.origins.includes(origin) ||
-      new URL(origin).host !== host
-    ) {
+    if (!isOwnPage(request, CALL_PATH, allowed)) {
       socket.end("HTTP/1.1 403 Forbidden\r\n\r\n");
       return;
     }
@@ -140,6 +134,17 @@ export class Calls {
 export interface Allowed {
   hosts: string[];
   origins: string[];
+}
+
+/** Any website can try to open a socket to this computer. Only our own page may. */
+export function isOwnPage(request: IncomingMessage, path: string, allowed: Allowed): boolean {
+  const { host = "", origin = "" } = request.headers;
+  return (
+    request.url === path &&
+    allowed.hosts.includes(host) &&
+    allowed.origins.includes(origin) &&
+    new URL(origin).host === host
+  );
 }
 
 class Call {
@@ -316,7 +321,7 @@ class Call {
   }
 }
 
-function toFloats(bytes: Buffer): Float32Array {
+export function toFloats(bytes: Buffer): Float32Array {
   const samples = new Float32Array(Math.floor(bytes.length / 2));
   for (let i = 0; i < samples.length; i++) samples[i] = bytes.readInt16LE(i * 2) / 32_768;
   return samples;
