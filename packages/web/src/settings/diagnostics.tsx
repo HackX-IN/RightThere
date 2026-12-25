@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { api } from "../lib/api.ts";
 import { Button } from "../ui/button.tsx";
-import { Spinner } from "../ui/spinner.tsx";
+import { Loader } from "../ui/loader.tsx";
 import { SettingsCard, SettingsGroup, SettingsRow } from "./rows.tsx";
 
 export function Diagnostics() {
@@ -12,7 +12,7 @@ export function Diagnostics() {
     staleTime: 0,
   });
   const [copied, setCopied] = useState(false);
-  if (facts.isPending) return <Spinner className="mx-auto my-10 size-5 text-ink-secondary" />;
+  if (facts.isPending) return <Loader className="my-10" />;
   if (facts.isError) {
     return (
       <p role="alert" className="text-body-sm text-danger">

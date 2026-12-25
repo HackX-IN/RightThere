@@ -6,7 +6,7 @@ import { Shell } from "./shell/shell.tsx";
 import { SignIn } from "./shell/sign-in.tsx";
 import { WindowStrip } from "./shell/window-buttons.tsx";
 import { Button } from "./ui/button.tsx";
-import { Spinner } from "./ui/spinner.tsx";
+import { Loader } from "./ui/loader.tsx";
 
 const Onboarding = lazyPart(async () => (await import("./shell/onboarding.tsx")).Onboarding);
 
@@ -50,7 +50,7 @@ function Main({ onSignedOut }: { onSignedOut: () => void }) {
           </Button>
         </div>
       ) : (
-        <Spinner className="size-5 text-muted-foreground" />
+        <Loader />
       )}
     </main>
   );

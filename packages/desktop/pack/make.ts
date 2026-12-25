@@ -16,6 +16,7 @@ import {
 } from "node:fs";
 import { createRequire } from "node:module";
 import { basename, dirname, join, relative } from "node:path";
+import { pathToFileURL } from "node:url";
 import { packager } from "@electron/packager";
 import { createWindowsInstaller } from "electron-winstaller";
 import { rolldown } from "rolldown";
@@ -173,6 +174,8 @@ if (process.platform === "win32") {
     exe: "RightThere.exe",
     setupExe: `RightThere-${version}-setup.exe`,
     setupIcon: join(icons, "icon.ico"),
+    // The icon of the shortcuts and of the list of installed programs. Without it: Electron's own.
+    iconUrl: pathToFileURL(join(icons, "icon.ico")).href,
     noMsi: true,
   });
   console.log(`Installer: ${join(out, "installer")}`);

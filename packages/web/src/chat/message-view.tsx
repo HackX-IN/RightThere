@@ -1,5 +1,5 @@
 // Adapted from Rakazo (https://github.com/elie222/rakazo), commit a167bc0, and OpenMausBot (https://github.com/milind-soni/openmausbot), commit 5998f3b, both Apache-2.0. Changed for RightThere; see NOTICE.
-import { Check, Copy, Pencil, RotateCcw } from "lucide-react";
+import { Check, Copy, Pencil, RefreshCw, RotateCcw } from "lucide-react";
 import { memo, type ReactNode, useEffect, useMemo, useState } from "react";
 import { BotAvatar, readLook } from "../bots/avatar.tsx";
 import { type Artifact, api, type Bot, errorText, type Message, useSave } from "../lib/api.ts";
@@ -139,7 +139,8 @@ export const MessageView = memo(function MessageView({
               <Markdown text={text} live={working} />
             )}
           </div>
-          {working || free ? null : <CopyButton message={message} />}
+          {/* Inside a run of messages there is no row below, so copy waits at the side. */}
+          {working || free || last ? null : <CopyButton message={message} />}
         </div>
       ) : null}
       {working && !text && !waiting ? (
@@ -163,27 +164,37 @@ export const MessageView = memo(function MessageView({
         <Failure message={message} canRetry={latest} onOpenModels={onOpenModels} />
       ) : null}
       {working || (!last && message.status !== "stopped") ? null : (
-        <div className="mt-1 flex min-h-5 items-center gap-1 px-1 text-label text-ink-tertiary">
-          {time}
-          {message.status === "stopped" ? " · Stopped" : null}
-          {free ? <CopyButton message={message} inline /> : null}
-          {latest && !own && message.status === "done" && message.via !== "call" ? (
-            <RowButton
-              label="Regenerate"
-              disabled={again.isPending}
-              onClick={() => again.mutate(undefined)}
-            >
-              <RotateCcw size={15} strokeWidth={1.9} />
-            </RowButton>
-          ) : null}
-          {own &&
-          editable &&
-          !editing &&
-          !message.files.some(({ type }) => type === "audio/wav") ? (
-            <RowButton label="Edit" onClick={() => setEditing(true)}>
-              <Pencil size={14} strokeWidth={1.9} />
-            </RowButton>
-          ) : null}
+        <div className="mt-1 flex min-h-7 items-center gap-0.5 px-1 text-label text-ink-tertiary">
+          {own ? null : <span className="me-1.5">{time}</span>}
+          {message.status === "stopped" ? <span className="me-1.5">Stopped</span> : null}
+          {/* The same order everywhere: copy, then what changes the message. They stay in sight on
+              the newest reply and on touch screens, and appear under the pointer elsewhere. */}
+          <span
+            className={cn(
+              "flex items-center gap-0.5 group-focus-within/message:opacity-100 group-hover/message:opacity-100 [@media(hover:none)]:opacity-100",
+              !(latest && !own) && "opacity-0",
+            )}
+          >
+            {message.text && !editing ? <CopyButton message={message} inline /> : null}
+            {latest && !own && message.status === "done" && message.via !== "call" ? (
+              <RowButton
+                label="Regenerate"
+                disabled={again.isPending}
+                onClick={() => again.mutate(undefined)}
+              >
+                <RefreshCw size={15} strokeWidth={1.8} />
+              </RowButton>
+            ) : null}
+            {own &&
+            editable &&
+            !editing &&
+            !message.files.some(({ type }) => type === "audio/wav") ? (
+              <RowButton label="Edit" onClick={() => setEditing(true)}>
+                <Pencil size={15} strokeWidth={1.8} />
+              </RowButton>
+            ) : null}
+          </span>
+          {own ? <span className="ms-1.5">{time}</span> : null}
           {again.isError ? (
             <span role="alert" className="text-danger">
               {errorText(again.error, "It could not be written again.")}
@@ -343,10 +354,10 @@ function CopyButton({ message, inline = false }: { message: Message; inline?: bo
                 "absolute top-1/2 z-10 -translate-y-1/2",
                 own ? "end-full me-1.5" : "start-full ms-1.5",
               ],
-          copied ? "" : "opacity-0 group-hover/message:opacity-100",
+          copied || inline ? "" : "opacity-0 group-hover/message:opacity-100",
         )}
       >
-        {copied ? <Check size={15} strokeWidth={1.9} /> : <Copy size={15} strokeWidth={1.9} />}
+        {copied ? <Check size={15} strokeWidth={1.8} /> : <Copy size={15} strokeWidth={1.8} />}
       </button>
     </IconTooltip>
   );

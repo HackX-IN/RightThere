@@ -916,3 +916,97 @@ body,
   font-weight: 600;
   margin-block: 1.25rem 0.4rem;
 }
+
+/* The loader: one of the bots, hopping while it waits. */
+.loader {
+  animation: loader-in 240ms ease-out 180ms both;
+}
+
+.loader-float {
+  animation: loader-float 1.6s ease-in-out infinite;
+}
+
+.loader-shadow {
+  width: 34px;
+  height: 6px;
+  margin-block-start: -4px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.14;
+  animation: loader-shadow 1.6s ease-in-out infinite;
+}
+
+.loader-dots i {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #19c2a5;
+  animation: loader-dot 1.2s ease-in-out infinite;
+}
+
+.loader-dots i:nth-child(2) {
+  animation-delay: 0.15s;
+}
+
+.loader-dots i:nth-child(3) {
+  animation-delay: 0.3s;
+}
+
+@keyframes loader-in {
+  from {
+    opacity: 0;
+    transform: scale(0.94);
+  }
+}
+
+@keyframes loader-float {
+  50% {
+    transform: translateY(-7px);
+  }
+}
+
+@keyframes loader-shadow {
+  50% {
+    transform: scaleX(0.7);
+    opacity: 0.08;
+  }
+}
+
+@keyframes loader-dot {
+  0%,
+  60%,
+  100% {
+    opacity: 0.3;
+    transform: translateY(0);
+  }
+  30% {
+    opacity: 1;
+    transform: translateY(-4px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .loader-float,
+  .loader-shadow,
+  .loader-dots i {
+    animation: none;
+  }
+}
+
+[data-still] .loader-float,
+[data-still] .loader-shadow,
+[data-still] .loader-dots i {
+  animation: none;
+}
+
+/* What shows before the app's own code has arrived. */
+.splash .loader-dots {
+  display: flex;
+  flex-direction: row;
+}
+
+.splash {
+  display: grid;
+  height: 100%;
+  place-items: center;
+}

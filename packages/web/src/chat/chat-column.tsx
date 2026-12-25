@@ -42,6 +42,7 @@ import { moodOf } from "../shell/sidebar.tsx";
 import { WindowButtons } from "../shell/window-buttons.tsx";
 import { Button } from "../ui/button.tsx";
 import { IconTooltip } from "../ui/icon-tooltip.tsx";
+import { Loader } from "../ui/loader.tsx";
 import { EmptyState } from "../ui/scene.tsx";
 import { Spinner } from "../ui/spinner.tsx";
 import { byCall, CallCard } from "./call-card.tsx";
@@ -387,7 +388,7 @@ function Transcript({
           ) : null}
           {recent.isPending ? (
             <div className="grid flex-1 place-items-center">
-              <Spinner className="size-5 text-ink-secondary" />
+              <Loader />
             </div>
           ) : null}
           {recent.isError && messages.length === 0 ? (

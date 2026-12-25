@@ -16,8 +16,8 @@ import {
 } from "../ui/dialog.tsx";
 import { Form, FormField, FormPart } from "../ui/form.tsx";
 import { Input } from "../ui/input.tsx";
+import { Loader } from "../ui/loader.tsx";
 import { SectionHeading } from "../ui/section-heading.tsx";
-import { Spinner } from "../ui/spinner.tsx";
 import { Textarea } from "../ui/textarea.tsx";
 import { IconTile } from "./rows.tsx";
 import { Subpage, SubpageHost } from "./subpage.tsx";
@@ -118,9 +118,7 @@ export function SkillsDialog({ onClose }: { onClose: () => void }) {
             <SectionHeading variant="label" className="mb-2">
               Your skills
             </SectionHeading>
-            {skills.isPending ? (
-              <Spinner className="mx-auto my-10 size-5 text-ink-secondary" />
-            ) : null}
+            {skills.isPending ? <Loader className="my-10" /> : null}
             {shown?.map((skill) => (
               <Button
                 key={skill.id}

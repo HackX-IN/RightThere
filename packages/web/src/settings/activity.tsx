@@ -4,8 +4,8 @@ import { deed, readable } from "../chat/actions.tsx";
 import { api } from "../lib/api.ts";
 import { separatorTime } from "../lib/time.ts";
 import { Button } from "../ui/button.tsx";
+import { Loader } from "../ui/loader.tsx";
 import { EmptyState } from "../ui/scene.tsx";
-import { Spinner } from "../ui/spinner.tsx";
 import { SettingsCard, SettingsGroup, SettingsRow } from "./rows.tsx";
 
 type Entry = Awaited<ReturnType<typeof api.audit.list>>[number];
@@ -34,7 +34,7 @@ export function ActivityLog() {
     staleTime: 0,
   });
   const entries = log.data?.pages.flat() ?? [];
-  if (log.isPending) return <Spinner className="mx-auto my-10 size-5 text-ink-secondary" />;
+  if (log.isPending) return <Loader className="my-10" />;
   if (entries.length === 0) {
     return (
       <SettingsCard>
