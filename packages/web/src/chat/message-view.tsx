@@ -1,13 +1,14 @@
 // Adapted from Rakazo (https://github.com/elie222/rakazo), commit a167bc0, and OpenMausBot (https://github.com/milind-soni/openmausbot), commit 5998f3b, both Apache-2.0. Changed for RightThere; see NOTICE.
-import { Check, Copy, RotateCcw } from "lucide-react";
-import { memo, useEffect, useMemo } from "react";
+import { Check, Copy, Pencil, RotateCcw } from "lucide-react";
+import { memo, type ReactNode, useEffect, useMemo, useState } from "react";
 import { BotAvatar, readLook } from "../bots/avatar.tsx";
-import { type Artifact, api, type Bot, type Message, useSave } from "../lib/api.ts";
+import { type Artifact, api, type Bot, errorText, type Message, useSave } from "../lib/api.ts";
 import { dropDraft, useDraft } from "../lib/live.ts";
 import { clock } from "../lib/time.ts";
 import { cn } from "../lib/utils.ts";
 import { Button } from "../ui/button.tsx";
 import { IconTooltip } from "../ui/icon-tooltip.tsx";
+import { Textarea } from "../ui/textarea.tsx";
 import { Actions } from "./actions.tsx";
 import { ArtifactCard } from "./artifact.tsx";
 import { Markdown } from "./markdown.tsx";
@@ -38,6 +39,8 @@ interface Props {
   last: boolean;
   artifacts?: Artifact[] | undefined;
   latest: boolean;
+  /** The owner's last message, which they may still change. */
+  editable: boolean;
   onOpenModels: () => void;
   onOpenMemory: () => void;
 }
@@ -51,6 +54,7 @@ export const MessageView = memo(function MessageView({
   last,
   artifacts = [],
   latest,
+  editable,
   onOpenModels,
   onOpenMemory,
 }: Props) {
@@ -61,6 +65,8 @@ export const MessageView = memo(function MessageView({
     if (!working) dropDraft(message.id);
   }, [working, message.id]);
   const waiting = message.actions.some(({ status }) => status === "waiting");
+  const [editing, setEditing] = useState(false);
+  const again = useSave(() => api.messages.retry({ id: message.id }));
   const written = message.text || (working ? draft : "");
   const text = useMemo(
     () => (working && !own ? settle(written) : written),
@@ -95,7 +101,9 @@ export const MessageView = memo(function MessageView({
         </div>
       ) : null}
       {message.files.length > 0 ? <SentFiles files={message.files} spaced={text !== ""} /> : null}
-      {text ? (
+      {editing ? (
+        <EditMessage message={message} onDone={() => setEditing(false)} />
+      ) : text ? (
         <div
           className={cn(
             "relative w-fit max-[40rem]:max-w-[calc(100%-12px)]",
@@ -159,6 +167,28 @@ export const MessageView = memo(function MessageView({
           {time}
           {message.status === "stopped" ? " · Stopped" : null}
           {free ? <CopyButton message={message} inline /> : null}
+          {latest && !own && message.status === "done" && message.via !== "call" ? (
+            <RowButton
+              label="Regenerate"
+              disabled={again.isPending}
+              onClick={() => again.mutate(undefined)}
+            >
+              <RotateCcw size={15} strokeWidth={1.9} />
+            </RowButton>
+          ) : null}
+          {own &&
+          editable &&
+          !editing &&
+          !message.files.some(({ type }) => type === "audio/wav") ? (
+            <RowButton label="Edit" onClick={() => setEditing(true)}>
+              <Pencil size={14} strokeWidth={1.9} />
+            </RowButton>
+          ) : null}
+          {again.isError ? (
+            <span role="alert" className="text-danger">
+              {errorText(again.error, "It could not be written again.")}
+            </span>
+          ) : null}
         </div>
       )}
     </div>
@@ -225,6 +255,71 @@ function Failure({
         ) : null}
         <Button variant="ghost" size="sm" onClick={onOpenModels}>
           Check models
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function RowButton({
+  label,
+  disabled,
+  onClick,
+  children,
+}: {
+  label: string;
+  disabled?: boolean;
+  onClick: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <IconTooltip label={label}>
+      <button
+        type="button"
+        aria-label={label}
+        disabled={disabled}
+        onClick={onClick}
+        className="press -my-1 grid size-7 place-items-center rounded-full text-ink-tertiary outline-none hover:bg-ink/[0.06] hover:text-ink focus-visible:outline-2 focus-visible:outline-focus disabled:opacity-50"
+      >
+        {children}
+      </button>
+    </IconTooltip>
+  );
+}
+
+/** Sending replaces the message and what answered it. */
+function EditMessage({ message, onDone }: { message: Message; onDone: () => void }) {
+  const [text, setText] = useState(message.text);
+  const save = useSave(() => api.messages.edit({ id: message.id, text: text.trim() }), onDone);
+  const send = () => text.trim() && !save.isPending && save.mutate(undefined);
+  return (
+    <div className="w-full max-w-[35rem] rounded-[18px] bg-ink/[0.06] p-2">
+      <Textarea
+        autoFocus
+        aria-label="Your message"
+        maxLength={32_000}
+        value={text}
+        onChange={(event) => setText(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === "Escape") onDone();
+          if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+            event.preventDefault();
+            send();
+          }
+        }}
+        className="max-h-60 min-h-16 resize-none border-0 bg-transparent text-body-lg shadow-none"
+      />
+      <div className="mt-1 flex items-center justify-end gap-1.5">
+        {save.isError ? (
+          <p role="alert" className="me-auto px-2 text-body-sm text-danger">
+            {errorText(save.error, "It was not sent.")}
+          </p>
+        ) : null}
+        <Button type="button" variant="ghost" size="sm" onClick={onDone}>
+          Cancel
+        </Button>
+        <Button type="button" size="sm" disabled={!text.trim() || save.isPending} onClick={send}>
+          Send
         </Button>
       </div>
     </div>

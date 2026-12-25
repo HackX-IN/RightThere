@@ -5,7 +5,7 @@ import {
   EngineError,
   type Tools,
 } from "@rightthere/llm";
-import { and, asc, desc, eq, gt, inArray, lt } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, inArray, lt } from "drizzle-orm";
 import type { Db } from "./db.ts";
 import type { Events } from "./events.ts";
 import { filesOf, isImage } from "./files.ts";
@@ -234,11 +234,63 @@ export class Chat {
     this.#startNext();
   }
 
-  /** Runs a failed or stopped reply again. */
+  /** Refuses to run again what already acted: doing a thing twice is worse than not redoing it. */
+  #requireNothingDone(rows: Message[]): void {
+    const acted = ["running", "done", "failed", "unknown"];
+    if (
+      this.#toolbox
+        .forMessages(rows.map(({ id }) => id))
+        .some(({ status }) => acted.includes(status))
+    ) {
+      throw new ChatError("Something was already done for this reply. Send a new message instead.");
+    }
+  }
+
+  /** Replaces the owner's last message and everything that answered it. */
+  edit(messageId: number, text: string): void {
+    const message = this.#db.select().from(messages).where(eq(messages.id, messageId)).get();
+    if (message?.author !== "owner") throw new ChatError("Only your own message can be changed.");
+    const { threadId } = message;
+    const after = this.#db
+      .select()
+      .from(messages)
+      .where(and(eq(messages.threadId, threadId), gt(messages.id, messageId)))
+      .all();
+    if (after.some(({ author }) => author === "owner")) {
+      throw new ChatError("Only your last message can be changed.");
+    }
+    if (after.some(({ status }) => status === "queued" || status === "running")) {
+      throw new ChatError("Wait for the reply, or stop it, first.");
+    }
+    this.#requireNothingDone(after);
+    const files = this.#db
+      .select()
+      .from(messageFiles)
+      .where(eq(messageFiles.messageId, messageId))
+      .orderBy(asc(messageFiles.position))
+      .all();
+    if (files.some(({ type }) => type === VOICE_TYPE)) {
+      throw new ChatError("A voice message cannot be changed.");
+    }
+    if (this.#members(threadId).length === 0) throw new ChatError("This chat has no bots left.");
+    this.#db
+      .delete(messages)
+      .where(and(eq(messages.threadId, threadId), gte(messages.id, messageId)))
+      .run();
+    // A chat named after the words that were changed is named again.
+    this.#db
+      .update(threads)
+      .set({ title: NEW_CHAT })
+      .where(and(eq(threads.id, threadId), eq(threads.title, topicOf(message.text))))
+      .run();
+    this.send(threadId, text, "app", files as Attachment[]);
+  }
+
+  /** Writes a reply again: a failed or stopped one, or a finished one that did nothing outside. */
   retry(messageId: number): void {
     const message = this.#db.select().from(messages).where(eq(messages.id, messageId)).get();
-    if (!message?.botId || (message.status !== "failed" && message.status !== "stopped")) {
-      throw new ChatError("Only a failed or stopped reply can be tried again.");
+    if (!message?.botId || !["done", "failed", "stopped"].includes(message.status)) {
+      throw new ChatError("Only a reply that has ended can be written again.");
     }
     const newer = this.#db
       .select({ id: messages.id })
@@ -246,9 +298,20 @@ export class Chat {
       .where(and(eq(messages.threadId, message.threadId), gt(messages.id, messageId)))
       .get();
     if (newer) throw new ChatError("The chat has moved on. Send a new message instead.");
+    if (message.status === "done") {
+      this.#requireNothingDone([message]);
+      this.#toolbox.withdraw(messageId);
+      this.#db.delete(artifacts).where(eq(artifacts.messageId, messageId)).run();
+    }
     this.#db
       .update(messages)
-      .set({ status: "queued", text: "", error: null, attempts: 0 })
+      .set({
+        status: "queued",
+        text: "",
+        error: null,
+        attempts: 0,
+        ...(message.status === "done" && { steps: [] }),
+      })
       .where(eq(messages.id, messageId))
       .run();
     this.#events.changed(message.threadId);

@@ -231,3 +231,11 @@ describe("our own tools", () => {
     expect(world.db.select().from(table).where(eq(table.id, id)).get()).toBeDefined();
   });
 });
+
+it("stops after the last day of a repeating schedule", () => {
+  const rule = { repeat: "weekly", days: [1], time: "09:00", until: "2026-01-12" } as const;
+  const from = Date.parse("2026-01-06T00:00:00Z");
+  const last = nextRun({ ...rule, days: [...rule.days] }, "UTC", from);
+  expect(last).toBe(Date.parse("2026-01-12T09:00:00Z"));
+  expect(nextRun({ ...rule, days: [...rule.days] }, "UTC", last ?? 0)).toBeNull();
+});

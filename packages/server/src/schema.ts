@@ -300,9 +300,9 @@ export const auditLog = sqliteTable(
 
 export type ScheduleRule =
   | { repeat: "once"; date: string; time: string }
-  | { repeat: "weekly"; days: number[]; time: string }
-  | { repeat: "monthly"; day: number; time: string }
-  | { repeat: "hours"; every: number };
+  | { repeat: "weekly"; days: number[]; time: string; until?: string | undefined }
+  | { repeat: "monthly"; day: number; time: string; until?: string | undefined }
+  | { repeat: "hours"; every: number; until?: string | undefined };
 
 export const schedules = sqliteTable("schedules", {
   id: id(),

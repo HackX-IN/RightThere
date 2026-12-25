@@ -208,3 +208,16 @@ it("a bot can be told from the chat to ask before every tool", async () => {
   await add.click();
   await page.getByRole("menuitem", { name: /Permission Always ask/ }).waitFor();
 });
+
+it("writes a reply again and lets the last message be changed", async () => {
+  const { page } = await openApp({ bots: ["Kit"] });
+  await say(page, "first words");
+  await log(page).getByText("Hello from the bot.").waitFor();
+  await page.getByRole("button", { name: "Regenerate" }).click();
+  await log(page).getByText("Hello from the bot.").waitFor();
+  await log(page).getByRole("button", { name: "Edit" }).click();
+  await page.getByRole("textbox", { name: "Your message" }).fill("better words");
+  await page.getByRole("textbox", { name: "Your message" }).press("Enter");
+  await log(page).getByText("better words").waitFor();
+  await expect.poll(() => log(page).getByText("first words").count()).toBe(0);
+});

@@ -8,6 +8,14 @@ export const WORKDAYS = [1, 2, 3, 4, 5];
 export const WEEK = [1, 2, 3, 4, 5, 6, 0];
 
 export function describeRule(rule: Rule): string {
+  const last = "until" in rule ? rule.until : undefined;
+  const to = last
+    ? `, until ${new Date(`${last}T00:00`).toLocaleDateString([], { dateStyle: "medium" })}`
+    : "";
+  return `${howOften(rule)}${to}`;
+}
+
+function howOften(rule: Rule): string {
   if (rule.repeat === "hours") {
     return rule.every === 1 ? "Every hour" : `Every ${rule.every} hours`;
   }

@@ -17,15 +17,18 @@ const MAX_SCHEDULES = 100;
 const DAY_MS = 86_400_000;
 
 const time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Use a time like 08:00.");
+/** The last day on which a schedule that repeats still runs. */
+const until = z.iso.date().optional();
 export const scheduleRule = z.discriminatedUnion("repeat", [
   z.object({ repeat: z.literal("once"), date: z.iso.date(), time }),
   z.object({
     repeat: z.literal("weekly"),
     days: z.array(z.int().min(0).max(6)).min(1).max(7),
     time,
+    until,
   }),
-  z.object({ repeat: z.literal("monthly"), day: z.int().min(1).max(31), time }),
-  z.object({ repeat: z.literal("hours"), every: z.int().min(1).max(24) }),
+  z.object({ repeat: z.literal("monthly"), day: z.int().min(1).max(31), time, until }),
+  z.object({ repeat: z.literal("hours"), every: z.int().min(1).max(24), until }),
 ]);
 export const scheduleFields = z.object({
   botId: z.uuid(),
@@ -37,6 +40,12 @@ export const scheduleFields = z.object({
 
 /** The first moment after `after` that fits, or nothing when there is none. */
 export function nextRun(rule: ScheduleRule, timeZone: string, after: number): number | null {
+  const next = nextFit(rule, timeZone, after);
+  const last = "until" in rule ? rule.until : undefined;
+  return next !== null && last && localParts(next, timeZone).date > last ? null : next;
+}
+
+function nextFit(rule: ScheduleRule, timeZone: string, after: number): number | null {
   if (rule.repeat === "hours") return after + rule.every * 3_600_000;
   const [hour = 0, minute = 0] = rule.time.split(":").map(Number);
   if (rule.repeat === "once") {
@@ -260,7 +269,7 @@ export function scheduleTools(db: Db, schedules: () => Schedules): ToolSource {
       {
         name: "add",
         description:
-          'Plans a task that you do later, once or again and again, such as "remind me tomorrow at 9" or "every weekday at 8". Write the task as a complete instruction to yourself for that moment, without the time: "Remind the owner to call Kim", not "Every day at 9, remind…". Weekly days are 0 for Sunday to 6 for Saturday. Times are the owner\'s local time. To change a schedule, remove it and add a new one.',
+          'Plans a task that you do later, once or again and again, such as "remind me tomorrow at 9" or "every weekday at 8". Write the task as a complete instruction to yourself for that moment, without the time: "Remind the owner to call Kim", not "Every day at 9, remind…". Weekly days are 0 for Sunday to 6 for Saturday. When the owner says until when, give the last day as until. Times are the owner\'s local time. To change a schedule, remove it and add a new one.',
         inputSchema: z.toJSONSchema(planInput),
         changes: true,
       },

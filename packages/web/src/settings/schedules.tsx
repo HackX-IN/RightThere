@@ -132,14 +132,16 @@ function SchedulePage({
   const [day, setDay] = useState(old?.repeat === "monthly" ? old.day : 1);
   const [every, setEvery] = useState(old?.repeat === "hours" ? old.every : 3);
   const [date, setDate] = useState(old?.repeat === "once" ? old.date : tomorrow);
+  const [until, setUntil] = useState((old && "until" in old ? old.until : "") ?? "");
   const [removing, setRemoving] = useState(false);
   const chosen = botId || bots.data?.[0]?.id || "";
 
   const rule = (): Rule => {
-    if (repeat === "hours") return { repeat, every };
-    if (repeat === "monthly") return { repeat, day, time };
     if (repeat === "once") return { repeat, date, time };
-    return { repeat, days, time };
+    const end = until ? { until } : {};
+    if (repeat === "hours") return { repeat, every, ...end };
+    if (repeat === "monthly") return { repeat, day, time, ...end };
+    return { repeat, days, time, ...end };
   };
   const save = useSave(async () => {
     const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -305,6 +307,18 @@ function SchedulePage({
                     type="time"
                     value={time}
                     onChange={(event) => setTime(event.target.value)}
+                  />
+                )}
+              </FormField>
+            )}
+            {repeat === "once" ? null : (
+              <FormField label="Last day" help="Leave empty to keep it running.">
+                {(control) => (
+                  <Input
+                    {...control}
+                    type="date"
+                    value={until}
+                    onChange={(event) => setUntil(event.target.value)}
                   />
                 )}
               </FormField>

@@ -154,6 +154,21 @@ it("runs at once only what the owner allowed, and marks the answer as outside te
   expect((await api.audit.list({}))[0]).toMatchObject({ decision: "allowed", result: "done" });
 });
 
+it("never runs a reply again that already did something outside", async () => {
+  const { api, ask, settled, threadId } = await setup("send", { to: "a" });
+  const [action] = await ask();
+  await api.approvals.approve({ id: action?.id ?? "" });
+  await settled(threadId);
+  const { messages } = await api.messages.list({ threadId });
+  const [mine, reply] = messages;
+  await expect(api.messages.edit({ id: mine?.id ?? 0, text: "again" })).rejects.toThrow(
+    "already done",
+  );
+  if (messages.length === 2) {
+    await expect(api.messages.retry({ id: reply?.id ?? 0 })).rejects.toThrow("already done");
+  }
+});
+
 it("tells the bot later which tools a reply used, but not what came back", async () => {
   const { api, ask, id, engine, settled, threadId } = await setup("look", { to: "a" });
   await api.tools.setRule({ id, tool: "look", rule: "allow" });

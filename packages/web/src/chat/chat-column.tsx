@@ -348,6 +348,7 @@ function Transcript({
     anchor.current = undefined;
   }, [firstId]);
 
+  const lastOwn = messages.findLast(({ author }) => author === "owner")?.id;
   return (
     <>
       <div
@@ -439,6 +440,7 @@ function Transcript({
                     last={last}
                     artifacts={byMessage.get(message.id)}
                     latest={index === groups.length - 1}
+                    editable={message.id === lastOwn}
                     onOpenModels={onOpenModels}
                     onOpenMemory={onOpenMemory}
                   />

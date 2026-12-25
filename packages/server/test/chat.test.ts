@@ -480,3 +480,28 @@ it("tells a bot how to offer an app that is missing", async () => {
   await settled(thread.id);
   expect(engine.requests.at(-1)?.system).toContain("(#connect-gmail)");
 });
+
+it("writes the last reply again and lets the owner change their last message", async () => {
+  let turn = 0;
+  const { api, addBot, settled } = start(async function* () {
+    yield `reply ${++turn}`;
+  });
+  const botId = await addBot("Remy");
+  const { id: threadId } = await api.threads.create({ title: "x", botIds: [botId] });
+  const all = async () => (await api.messages.list({ threadId })).messages;
+  await api.messages.send({ threadId, text: "one" });
+  await settled(threadId);
+  const [, first] = await all();
+  await api.messages.retry({ id: first?.id ?? 0 });
+  await settled(threadId);
+  expect((await all()).map(({ text }) => text)).toEqual(["one", "reply 2"]);
+  await api.messages.send({ threadId, text: "two" });
+  await settled(threadId);
+  const [mine, , asked] = await all();
+  await expect(api.messages.edit({ id: mine?.id ?? 0, text: "no" })).rejects.toThrow(
+    "last message",
+  );
+  await api.messages.edit({ id: asked?.id ?? 0, text: "three" });
+  await settled(threadId);
+  expect((await all()).map(({ text }) => text)).toEqual(["one", "reply 2", "three", "reply 4"]);
+});

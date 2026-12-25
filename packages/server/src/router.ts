@@ -472,6 +472,9 @@ export const router = {
       );
       return new File([new Uint8Array(file.data)], file.name, { type: file.type });
     }),
+    edit: base
+      .input(z.object({ id: z.int().positive(), text: z.string().trim().min(1).max(32_000) }))
+      .handler(({ context: { chat }, input }) => chat.edit(input.id, input.text)),
     retry: base
       .input(z.object({ id: z.int().positive() }))
       .handler(({ context: { chat }, input }) => chat.retry(input.id)),
