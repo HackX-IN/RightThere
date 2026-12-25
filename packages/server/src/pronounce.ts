@@ -1,6 +1,8 @@
+import { soundOut } from "./sound-out.ts";
+
 /**
  * The local voice knows only the words in its pronunciation list and silently leaves out all
- * others. So numbers become words here, and an unknown word is spelled letter by letter.
+ * others. So numbers become words here, and other words get guessed sounds or are spelled.
  */
 const ONES =
   "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split(
@@ -20,8 +22,9 @@ function whole(value: number): string {
     return `${whole(Math.floor(value / size))} ${name}${rest ? ` ${whole(rest)}` : ""}`;
   }
   if (value >= 100) {
+    // "and" is how it is said, and it keeps "four hundred and fifty" from blurring into "150".
     const rest = value % 100;
-    return `${whole(Math.floor(value / 100))} hundred${rest ? ` ${whole(rest)}` : ""}`;
+    return `${whole(Math.floor(value / 100))} hundred${rest ? ` and ${whole(rest)}` : ""}`;
   }
   if (value < 20) return ONES[value] as string;
   return `${TENS[Math.floor(value / 10)]}${value % 10 ? ` ${ONES[value % 10]}` : ""}`;
@@ -128,7 +131,15 @@ function written(text: string): string {
   );
 }
 
-export function pronounce(text: string, knows: (word: string) => boolean): string {
+/**
+ * `learn` takes a word whose sounds were guessed from its letters, so that the voice can be told
+ * them. Without it, and for abbreviations, an unknown word is spelled.
+ */
+export function pronounce(
+  text: string,
+  knows: (word: string) => boolean,
+  learn?: (word: string, sounds: string) => void,
+): string {
   return written(text)
     .replace(/\d[\d,]*\d(?:\.\d+)?|\d(?:\.\d+)?/g, (found) => ` ${number(found)} `)
     .replace(/[\p{L}][\p{L}\p{M}']*/gu, (word) => {
@@ -136,6 +147,11 @@ export function pronounce(text: string, knows: (word: string) => boolean): strin
       // Accents are dropped first: "José" is known or spelled as "Jose".
       const plain = word.normalize("NFD").replace(/\p{M}/gu, "");
       if (knows(plain.toLowerCase())) return plain;
+      const sounds = learn && plain !== plain.toUpperCase() ? soundOut(plain) : undefined;
+      if (sounds) {
+        learn?.(plain.toLowerCase(), sounds);
+        return plain;
+      }
       return [...plain].filter((letter) => /[a-z]/i.test(letter)).join(" ");
     })
     .replace(/\s+/g, " ")

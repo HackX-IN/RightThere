@@ -40,10 +40,10 @@ describe("words for the local voice", () => {
       "version two point three point one on twenty six December two thousand twenty six",
     );
     expect(said("$1.2M, 3x in 450ms, 2GB")).toBe(
-      "one point two million dollars, three times in four hundred fifty milliseconds, two gigabytes",
+      "one point two million dollars, three times in four hundred and fifty milliseconds, two gigabytes",
     );
     expect(said("The 1st and 22nd, 9-10%, #128")).toBe(
-      "The first and twenty second, nine to ten percent, number one hundred twenty eight",
+      "The first and twenty second, nine to ten percent, number one hundred and twenty eight",
     );
     expect(said("Mail a.b@example.com about getUserById in /users/profile, e.g. now.")).toBe(
       "Mail a dot b at example dot com about get User By Id in slash users slash profile, for example now.",
@@ -51,6 +51,17 @@ describe("words for the local voice", () => {
     // Not a date in either order, and a phone number is not a range.
     expect(said("40/40/2026")).toContain("/");
     expect(said("98765-43210")).not.toContain(" to ");
+  });
+
+  it("sounds out a name instead of spelling it, but spells an abbreviation", () => {
+    const learned: string[] = [];
+    const said = pronounce(
+      "Priya and Ravi met the CTO of XR",
+      (word) => word !== "priya" && word !== "ravi" && word !== "cto" && word !== "xr",
+      (word, sounds) => learned.push(`${word} ${sounds}`),
+    );
+    expect(said).toBe("Priya and Ravi met the C T O of X R");
+    expect(learned).toEqual(["priya pɹˈiːjə", "ravi ɹˈɑːvi"]);
   });
 
   it("spells a word it does not know, so that no name is left out", () => {

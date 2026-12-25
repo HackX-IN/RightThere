@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { type ModelFile, ModelFiles } from "./model-files.ts";
 import { pronounce } from "./pronounce.ts";
@@ -6,6 +6,7 @@ import { NotStartedError } from "./tool-source.ts";
 import type { Sound } from "./voices.ts";
 
 const IDLE_MS = 10 * 60_000;
+const MAX_OWN_WORDS = 300;
 const hub = (voice: string, commit: string) =>
   `https://huggingface.co/csukuangfj/vits-piper-en_US-${voice}-medium/resolve/${commit}`;
 
@@ -58,14 +59,14 @@ export interface Engine {
   }): Promise<{ samples: Float32Array; sampleRate: number }>;
 }
 
-async function loadEngine(dir: string, voice: string): Promise<Engine> {
+async function loadEngine(dir: string, voice: string, lexicon: string): Promise<Engine> {
   const { default: sherpa } = await import("sherpa-onnx-node");
   return sherpa.OfflineTts.createAsync({
     model: {
       vits: {
         model: join(dir, `${voice}.onnx`),
         tokens: join(dir, "tokens.txt"),
-        lexicon: join(dir, "lexicon-en-us.txt"),
+        lexicon,
       },
       numThreads: 4,
       provider: "cpu",
@@ -79,7 +80,9 @@ export class Mouth {
   readonly #files: ModelFiles;
   readonly #load: typeof loadEngine;
   #engine: { voice: string; loaded: Promise<Engine> } | undefined;
-  #words: Promise<Set<string>> | undefined;
+  #list: Promise<{ text: string; words: Set<string> }> | undefined;
+  /** Names and other words the list lacks, with their guessed sounds. In memory only. */
+  readonly #own = new Map<string, string>();
   #queue: Promise<unknown> = Promise.resolve();
   #idle: NodeJS.Timeout | undefined;
 
@@ -124,7 +127,7 @@ export class Mouth {
         const code = (error as NodeJS.ErrnoException)?.code ?? "unknown";
         console.error(`The local voice failed: ${code}`);
         this.#engine = undefined;
-        this.#words = undefined;
+        this.#list = undefined;
         this.#files.report("The voice could not start on this computer.");
         throw new NotStartedError("The voice could not start on this computer.");
       }
@@ -133,24 +136,51 @@ export class Mouth {
     clearTimeout(this.#idle);
     this.#idle = setTimeout(() => {
       this.#engine = undefined;
-      this.#words = undefined;
+      this.#list = undefined;
     }, IDLE_MS);
     this.#idle.unref();
     return run;
   }
 
+  /** The engine takes one list file, so our words are put in front of a passing copy of it. */
+  async #start(voice: string, list: string): Promise<Engine> {
+    const shipped = join(this.#files.dir, "lexicon-en-us.txt");
+    if (this.#own.size === 0) return this.#load(this.#files.dir, voice, shipped);
+    const own = join(this.#files.dir, "own-words.txt");
+    const lines = [...this.#own].map(([word, sounds]) => `${word} || ${[...sounds].join(" ")}\n`);
+    await writeFile(own, lines.join("") + list, { mode: 0o600 });
+    try {
+      return await this.#load(this.#files.dir, voice, own);
+    } finally {
+      // It holds names from the owner's chats, so it does not stay.
+      await rm(own, { force: true });
+    }
+  }
+
   async #say(voice: string, text: string): Promise<Sound> {
-    this.#words ??= readFile(join(this.#files.dir, "lexicon-en-us.txt"), "utf8").then(
+    this.#list ??= readFile(join(this.#files.dir, "lexicon-en-us.txt"), "utf8").then((list) => ({
+      text: list,
       // Other lines give phrases, "w1 w2 || sounds", whose words may be unknown on their own.
-      (list) => new Set(Array.from(list.matchAll(/^(\S+) \|\| /gm), ([, word]) => word as string)),
+      words: new Set(Array.from(list.matchAll(/^(\S+) \|\| /gm), ([, word]) => word as string)),
+    }));
+    const list = await this.#list;
+    let learned = false;
+    const said = pronounce(
+      text,
+      (word) => list.words.has(word) || this.#own.has(word),
+      (word, sounds) => {
+        if (this.#own.size >= MAX_OWN_WORDS) this.#own.clear();
+        this.#own.set(word, sounds);
+        learned = true;
+      },
     );
-    const words = await this.#words;
-    if (this.#engine?.voice !== voice) {
-      this.#engine = { voice, loaded: this.#load(this.#files.dir, voice) };
+    // The engine reads its list once, so a new name means loading it again, which takes seconds.
+    if (learned || this.#engine?.voice !== voice) {
+      this.#engine = { voice, loaded: this.#start(voice, list.text) };
     }
     const engine = await this.#engine.loaded;
     const { samples, sampleRate } = await engine.generateAsync({
-      text: pronounce(text, (word) => words.has(word)),
+      text: said,
       // Electron refuses memory that the engine owns.
       enableExternalBuffer: false,
       generationConfig: { sid: 0, speed: 1 },

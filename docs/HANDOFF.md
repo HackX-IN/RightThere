@@ -22,7 +22,7 @@ program (decision 38) instead of keeping a list, and may open one by its Start m
   Deny or a timeout; one more turn when a bot says it asked and did not; terminals and the like refused without a
   popup; "Turn on" on a connect card; risk line for programs and schedules; "Expires in"; build number in About.
 - **Local voice (decision 44):** real model on the owner's PC, 26 December: 2 s to load, then 6 s of speech in
-  0.3 s. The speech model understood ordinary words and amounts; unknown names are spelled letter by letter.
+  0.3 s. The speech model understood ordinary words and amounts; names are sounded out from their letters (not yet committed or installed).
   Nobody has listened to it yet, and it has not spoken in a meeting. Installed.
 - **Packaged app, throwaway data, stand-in model:** passes on the frozen state. First screen after 2.4 s,
   about 800 MB of memory with the panel browser open.
