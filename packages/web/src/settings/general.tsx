@@ -4,14 +4,12 @@ import { api, errorText, queryClient, useSave } from "../lib/api.ts";
 import { type Choices, desktop } from "../lib/desktop.ts";
 import { chime } from "../lib/notices.ts";
 import { setPreference, usePreference } from "../lib/preferences.ts";
-import { Button } from "../ui/button.tsx";
-import { Field, FieldDescription, FieldLabel } from "../ui/field.tsx";
+import { Form, FormField, FormPart } from "../ui/form.tsx";
 import { Input } from "../ui/input.tsx";
 import { OptionSelect } from "../ui/option-select.tsx";
 import { Textarea } from "../ui/textarea.tsx";
 import { SettingsGroup, SettingsRow, SettingsSwitchRow } from "./rows.tsx";
 import { ServerRow } from "./server-row.tsx";
-import { FormActions, FormCard } from "./subpage.tsx";
 
 const THEMES = [
   { value: "system", label: "System" },
@@ -136,7 +134,6 @@ export function General() {
 }
 
 function Profile() {
-  const ids = { name: useId(), about: useId() };
   const owner = useQuery({ queryKey: ["owner"], queryFn: () => api.owner.get() });
   const [name, setName] = useState("");
   const [about, setAbout] = useState("");
@@ -150,53 +147,48 @@ function Profile() {
   const changed =
     saved !== undefined && (name.trim() !== saved.name || about.trim() !== saved.about);
   return (
-    <section>
-      <h3 className="mb-2.5 px-4 text-body-sm font-medium">About you</h3>
-      <form
-        onSubmit={(event) => {
-          event.preventDefault();
-          save.mutate(undefined);
-        }}
-      >
-        <FormCard>
-          <Field>
-            <FieldLabel htmlFor={ids.name}>What your bots call you</FieldLabel>
+    <Form
+      title="About you"
+      start={false}
+      save={save}
+      submit="Save"
+      saved="Saved"
+      idle={!changed}
+      problem={save.isError && errorText(save.error, "Could not save it.")}
+      onSubmit={() => save.mutate(undefined)}
+      onCancel={() => {
+        setName(saved?.name ?? "");
+        setAbout(saved?.about ?? "");
+        save.reset();
+      }}
+    >
+      <FormPart>
+        <FormField label="What your bots call you">
+          {(control) => (
             <Input
-              id={ids.name}
+              {...control}
               autoComplete="off"
               maxLength={60}
               placeholder="Your name"
               value={name}
               onChange={(event) => setName(event.target.value)}
             />
-          </Field>
-          <Field>
-            <FieldLabel htmlFor={ids.about}>What they should know</FieldLabel>
+          )}
+        </FormField>
+        <FormField label="What they should know" help="Every bot reads this before it answers.">
+          {(control) => (
             <Textarea
-              id={ids.about}
+              {...control}
               className="max-h-48 min-h-20 resize-none"
               maxLength={2000}
               placeholder="I run a small bakery in Leeds. Keep answers short, and use pounds."
               value={about}
               onChange={(event) => setAbout(event.target.value)}
             />
-            <FieldDescription>Every bot reads this before it answers.</FieldDescription>
-          </Field>
-          {save.isError ? (
-            <p role="alert" className="text-body-sm text-danger">
-              {errorText(save.error, "Could not save it.")}
-            </p>
-          ) : null}
-          {changed ? (
-            <FormActions>
-              <Button type="submit" disabled={save.isPending}>
-                Save
-              </Button>
-            </FormActions>
-          ) : null}
-        </FormCard>
-      </form>
-    </section>
+          )}
+        </FormField>
+      </FormPart>
+    </Form>
   );
 }
 

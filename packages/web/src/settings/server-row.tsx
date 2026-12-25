@@ -1,11 +1,13 @@
-import { useId, useState } from "react";
+import { Server } from "lucide-react";
+import { useState } from "react";
 import { useSave } from "../lib/api.ts";
 import { desktop, onThisComputer } from "../lib/desktop.ts";
+import { AppLogo } from "../ui/app-logo.tsx";
 import { Button } from "../ui/button.tsx";
-import { Field, FieldLabel } from "../ui/field.tsx";
+import { addressProblem, Form, FormField, FormPart, SecretInput } from "../ui/form.tsx";
 import { Input } from "../ui/input.tsx";
 import { SettingsRow } from "./rows.tsx";
-import { FormActions, FormCard, Subpage } from "./subpage.tsx";
+import { Subpage } from "./subpage.tsx";
 
 /** Says where the bots are, and in the desktop app switches between this computer and a server. */
 export function ServerRow() {
@@ -43,7 +45,6 @@ export function ServerRow() {
 }
 
 function ServerPage({ onBack }: { onBack: () => void }) {
-  const id = useId();
   const [address, setAddress] = useState("");
   const [key, setKey] = useState("");
   const connect = useSave(async () => {
@@ -54,51 +55,44 @@ function ServerPage({ onBack }: { onBack: () => void }) {
     <Subpage
       title="Use my server"
       description="Bots on this computer stop until you switch back. Nothing is moved or deleted."
+      leading={<AppLogo fallback={Server} />}
       busy={connect.isPending}
       onBack={onBack}
     >
-      <form
-        className="space-y-4"
-        onSubmit={(event) => {
-          event.preventDefault();
-          connect.mutate(undefined);
-        }}
+      <Form
+        save={connect}
+        submit="Connect"
+        problem={connect.isError && connect.error.message}
+        onSubmit={() => connect.mutate(undefined)}
+        onCancel={onBack}
       >
-        <FormCard>
-          <Field>
-            <FieldLabel htmlFor={`${id}-address`}>Address</FieldLabel>
-            <Input
-              id={`${id}-address`}
-              autoFocus
-              autoComplete="off"
-              spellCheck={false}
-              placeholder="https://bots.example.com"
-              value={address}
-              onChange={(event) => setAddress(event.target.value)}
-            />
-          </Field>
-          <Field>
-            <FieldLabel htmlFor={`${id}-key`}>Access key</FieldLabel>
-            <Input
-              id={`${id}-key`}
-              type="password"
-              autoComplete="off"
-              value={key}
-              onChange={(event) => setKey(event.target.value)}
-            />
-          </Field>
-          {connect.isError ? (
-            <p role="alert" className="text-body-sm text-destructive">
-              {connect.error.message}
-            </p>
-          ) : null}
-        </FormCard>
-        <FormActions>
-          <Button type="submit" disabled={!address.trim() || !key.trim() || connect.isPending}>
-            Connect
-          </Button>
-        </FormActions>
-      </form>
+        <FormPart>
+          <FormField
+            label="Address"
+            missing={!address.trim() && "Enter the address of your server."}
+            problem={addressProblem(address, "https://bots.example.com")}
+          >
+            {(control) => (
+              <Input
+                {...control}
+                inputMode="url"
+                autoComplete="off"
+                spellCheck={false}
+                placeholder="https://bots.example.com"
+                value={address}
+                onChange={(event) => setAddress(event.target.value)}
+              />
+            )}
+          </FormField>
+          <FormField
+            label="Access key"
+            help="It is in the file access-token on your server."
+            missing={!key.trim() && "Enter the access key of your server."}
+          >
+            {(control) => <SecretInput {...control} value={key} onValueChange={setKey} />}
+          </FormField>
+        </FormPart>
+      </Form>
     </Subpage>
   );
 }

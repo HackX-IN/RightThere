@@ -5,7 +5,10 @@ it("the first run leads to a first bot that answers", async () => {
   const { page, api, engine } = await openApp({ bots: [] });
   await page.getByRole("button", { name: "Create your first bot" }).click();
   const dialog = page.getByRole("dialog", { name: "New bot" });
-  await expect.poll(() => dialog.getByRole("button", { name: "Create" }).isDisabled()).toBe(true);
+  // Pressed too early, the button says what is missing.
+  await dialog.getByRole("button", { name: "Create" }).click();
+  await dialog.getByText("Give your bot a name.").waitFor();
+  expect(await api.bots.list()).toEqual([]);
   await dialog.getByRole("textbox", { name: "Name" }).fill("Nova");
   await dialog.getByRole("button", { name: "robot" }).click();
   await dialog.getByRole("button", { name: "Create" }).click();

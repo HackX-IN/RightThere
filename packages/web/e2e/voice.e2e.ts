@@ -38,13 +38,14 @@ it("a meeting is planned for tomorrow and can be cancelled", async () => {
   await settings.getByRole("button", { name: "Send a bot" }).click();
   await settings.getByRole("textbox", { name: "Meeting link" }).fill("https://example.com/room");
   await settings.getByRole("textbox", { name: "Name" }).fill("Weekly planning");
-  await settings.getByRole("combobox", { name: "When" }).click();
-  await page.getByRole("option", { name: "Later" }).click();
+  await settings.getByRole("radio", { name: "Later" }).check();
   const tomorrow = new Date(Date.now() + 86_400_000).toLocaleDateString("en-CA");
   await settings.locator('input[type="date"]').fill(tomorrow);
   await settings.getByLabel("Time", { exact: true }).fill("10:30");
   const save = settings.locator('button[type="submit"]');
-  expect(await save.isDisabled()).toBe(true);
+  await save.click();
+  await settings.getByText("This is not a Google Meet or Teams link.").waitFor();
+  expect(await api.meetings.list()).toEqual([]);
   await settings
     .getByRole("textbox", { name: "Meeting link" })
     .fill("https://meet.google.com/abc-defg-hij");

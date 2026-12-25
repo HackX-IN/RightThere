@@ -1,5 +1,5 @@
 // Adapted from Rakazo (https://github.com/elie222/rakazo), commit a167bc0, and OpenMausBot (https://github.com/milind-soni/openmausbot), commit 5998f3b, both Apache-2.0. Changed for RightThere; see NOTICE.
-import { MoreHorizontal, Pencil, Plus, Trash2 } from "lucide-react";
+import { Brain, Copy, MoreHorizontal, Pencil, Plus, Trash2 } from "lucide-react";
 import { type ReactNode, useId, useState } from "react";
 import { ArtifactCard } from "../chat/artifact.tsx";
 import {
@@ -26,6 +26,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "../ui/dropdown-menu.tsx";
+import { SavedMark } from "../ui/form.tsx";
 import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover.tsx";
 import { SectionHeading } from "../ui/section-heading.tsx";
 import { Textarea } from "../ui/textarea.tsx";
@@ -151,6 +152,8 @@ export function BotPanel({
       {dialog === "duplicate" ? (
         <RenameDialog
           title={`Duplicate ${bot.name}`}
+          description="A new bot with the same instructions, tools and skills."
+          icon={Copy}
           value={`${bot.name} 2`.slice(0, 40)}
           maxLength={40}
           onClose={() => setDialog(null)}
@@ -238,9 +241,12 @@ export function LongText({
   const save = useSave(onSave, () => setDraft(null));
   return (
     <div className="space-y-2">
-      <label htmlFor={id} className="block px-4 text-body-sm font-medium">
-        {label}
-      </label>
+      <div className="flex min-h-[18px] items-center justify-between gap-3 px-4">
+        <label htmlFor={id} className="text-body-sm font-medium">
+          {label}
+        </label>
+        <span role="status">{save.isSuccess && draft === null ? <SavedMark /> : null}</span>
+      </div>
       <Textarea
         id={id}
         className="field-sizing-content max-h-96 min-h-24 resize-none rounded-xl border-transparent bg-menu px-4 py-3 settings-card"
@@ -253,7 +259,7 @@ export function LongText({
         }}
       />
       {save.isError ? (
-        <p role="alert" className="text-body-sm text-danger">
+        <p role="alert" className="px-4 text-body-sm text-danger">
           Could not save. Your text is still here.
         </p>
       ) : null}
@@ -371,6 +377,10 @@ function Memories({ bot }: { bot: Bot }) {
       {editing ? (
         <RenameDialog
           title={editing === "new" ? "Add a memory" : "Edit memory"}
+          description={`${bot.name} keeps it in mind in every chat.`}
+          icon={Brain}
+          label="What to remember"
+          placeholder="Prefers trains to planes."
           value={editing === "new" ? "" : editing.text}
           long
           maxLength={500}

@@ -36,7 +36,7 @@ export function InlineName({
       aria-label="Name"
       value={draft}
       maxLength={maxLength}
-      className={`h-auto border-transparent bg-transparent p-0 text-center shadow-none ${text}`}
+      className={`h-9 px-2 text-center md:text-heading3 ${text}`}
       onChange={(event) => setDraft(event.target.value)}
       onBlur={() => {
         const next = draft.trim();

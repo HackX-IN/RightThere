@@ -1,11 +1,12 @@
 // Adapted from Rakazo (https://github.com/elie222/rakazo), commit a167bc0, and OpenMausBot (https://github.com/milind-soni/openmausbot), commit 5998f3b, both Apache-2.0. Changed for RightThere; see NOTICE.
-import { ArrowLeft, ChevronRight, Plus, ScrollText, Search, XIcon } from "lucide-react";
-import { useId, useState } from "react";
+import { ChevronRight, Plus, ScrollText, Search, XIcon } from "lucide-react";
+import { useMemo, useRef, useState } from "react";
 import { Markdown } from "../chat/markdown.tsx";
 import { api, errorText, type Skill, useSave, useSkills } from "../lib/api.ts";
+import { NAME } from "../lib/names.ts";
 import { READY_SKILLS, type ReadySkill } from "../skills/ready-skills.ts";
+import { AppLogo } from "../ui/app-logo.tsx";
 import { Button } from "../ui/button.tsx";
-import { ConfirmInline } from "../ui/confirm-inline.tsx";
 import {
   Dialog,
   DialogClose,
@@ -13,12 +14,13 @@ import {
   DialogDescription,
   DialogTitle,
 } from "../ui/dialog.tsx";
-import { Field, FieldDescription, FieldLabel } from "../ui/field.tsx";
+import { Form, FormField, FormPart } from "../ui/form.tsx";
 import { Input } from "../ui/input.tsx";
 import { SectionHeading } from "../ui/section-heading.tsx";
 import { Spinner } from "../ui/spinner.tsx";
 import { Textarea } from "../ui/textarea.tsx";
 import { IconTile } from "./rows.tsx";
+import { Subpage, SubpageHost } from "./subpage.tsx";
 
 export function SkillsDialog({ onClose }: { onClose: () => void }) {
   const skills = useSkills();
@@ -37,104 +39,135 @@ export function SkillsDialog({ onClose }: { onClose: () => void }) {
           `${name} ${hint} ${description}`.toLowerCase().includes(needle),
       )
     : [];
+  // A skill has a page of its own here, in the place of the list. See `Subpage`.
+  const [host, setHost] = useState<HTMLElement | null>(null);
+  const back = useRef<(() => void) | null>(null);
+  const subpages = useMemo(() => ({ host, back }), [host]);
+  const paged = editing !== null || reading !== null;
   return (
-    <Dialog open onOpenChange={(open) => !open && onClose()}>
+    <Dialog
+      open
+      onOpenChange={(open, { reason }) => {
+        if (open) return;
+        if (reason === "escape-key" && back.current) back.current();
+        else onClose();
+      }}
+    >
       <DialogContent
         showCloseButton={false}
         className="flex max-h-[min(760px,calc(100%-2rem))] min-h-[min(460px,calc(100%-2rem))] w-[min(760px,calc(100%-2rem))] flex-col gap-0 overflow-hidden bg-app p-0 sm:max-w-[760px]"
       >
-        <header className="grid shrink-0 grid-cols-[1fr_auto] items-center gap-x-4 px-6 pt-5 pb-4 sm:px-8">
-          <DialogTitle className="text-heading3 font-semibold">Skills</DialogTitle>
-          <div className="flex items-center gap-2">
-            {editing || reading ? null : (
-              <Button variant="outline" size="sm" onClick={() => setEditing("new")}>
-                <Plus />
-                New skill
-              </Button>
-            )}
-            <DialogClose aria-label="Close skills" render={<Button variant="round" size="icon" />}>
-              <XIcon />
-            </DialogClose>
+        <header
+          className={
+            paged
+              ? "sr-only"
+              : "flex shrink-0 items-start justify-between gap-4 px-6 pt-5 pb-4 sm:px-8"
+          }
+        >
+          <div className="min-w-0">
+            <DialogTitle className="text-heading3 font-semibold">Skills</DialogTitle>
+            <DialogDescription className="mt-1">
+              Ways of working that you write once and give to any bot.
+            </DialogDescription>
           </div>
-          <DialogDescription className="col-span-2 mt-1">
-            Ways of working that you write once and give to any bot.
-          </DialogDescription>
+          <Button
+            variant="outline"
+            size="sm"
+            className={`me-10 mt-0.5 ${paged ? "hidden" : ""}`}
+            onClick={() => setEditing("new")}
+          >
+            <Plus />
+            New skill
+          </Button>
         </header>
-        <div className="min-h-0 flex-1 overflow-y-auto px-6 pt-1 pb-8 sm:px-8">
-          {editing ? (
-            <SkillForm skill={editing === "new" ? null : editing} onBack={() => setEditing(null)} />
-          ) : reading ? (
-            <ReadySkillPage skill={reading} onBack={() => setReading(null)} />
-          ) : (
-            <>
-              <label className="mb-5 flex h-9 items-center gap-2 rounded-full bg-ink/[0.06] ps-3 pe-4 text-body-sm focus-within:outline-2 focus-within:outline-focus">
-                <Search aria-hidden="true" className="size-4 shrink-0 text-ink-secondary" />
-                <input
-                  aria-label="Search skills"
-                  placeholder="Search"
-                  value={query}
-                  onChange={(event) => setQuery(event.target.value)}
-                  className="min-w-0 flex-1 bg-transparent outline-none placeholder:text-placeholder"
-                />
-              </label>
-              <SectionHeading variant="label" className="mb-2">
-                Your skills
-              </SectionHeading>
-              {skills.isPending ? (
-                <Spinner className="mx-auto my-10 size-5 text-ink-secondary" />
-              ) : null}
-              {shown?.map((skill) => (
-                <Button
-                  key={skill.id}
-                  variant="ghost"
-                  onClick={() => setEditing(skill)}
-                  className="-mx-2.5 flex h-auto w-[calc(100%+1.25rem)] justify-start gap-3.5 rounded-xl px-2.5 py-2.5 text-start whitespace-normal"
-                >
-                  <IconTile>
-                    <ScrollText />
-                  </IconTile>
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-body font-normal text-ink" dir="auto">
-                      {skill.name}
-                    </span>
-                    <span
-                      className="mt-0.5 block truncate text-body-sm font-normal text-ink-secondary"
-                      dir="auto"
-                    >
-                      {skill.description}
-                    </span>
+        <DialogClose
+          aria-label="Close skills"
+          render={
+            <Button
+              variant="round"
+              size="icon"
+              className="absolute end-4 top-4 z-10 sm:end-6 sm:top-5"
+            />
+          }
+        >
+          <XIcon />
+        </DialogClose>
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+          <div ref={setHost} className={paged ? "px-4 pt-5 pb-6 sm:px-6" : ""} />
+          <SubpageHost value={subpages}>
+            {editing ? (
+              <SkillPage
+                skill={editing === "new" ? null : editing}
+                others={skills.data ?? []}
+                onBack={() => setEditing(null)}
+              />
+            ) : null}
+            {reading ? <ReadySkillPage skill={reading} onBack={() => setReading(null)} /> : null}
+          </SubpageHost>
+          <div className={paged ? "hidden" : "px-6 pt-1 pb-8 sm:px-8"}>
+            <label className="mb-5 flex h-9 items-center gap-2 rounded-full bg-ink/[0.06] ps-3 pe-4 text-body-sm focus-within:outline-2 focus-within:outline-focus">
+              <Search aria-hidden="true" className="size-4 shrink-0 text-ink-secondary" />
+              <input
+                aria-label="Search skills"
+                placeholder="Search"
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                className="min-w-0 flex-1 bg-transparent outline-none placeholder:text-placeholder"
+              />
+            </label>
+            <SectionHeading variant="label" className="mb-2">
+              Your skills
+            </SectionHeading>
+            {skills.isPending ? (
+              <Spinner className="mx-auto my-10 size-5 text-ink-secondary" />
+            ) : null}
+            {shown?.map((skill) => (
+              <Button
+                key={skill.id}
+                variant="ghost"
+                onClick={() => setEditing(skill)}
+                className="-mx-2.5 flex h-auto w-[calc(100%+1.25rem)] justify-start gap-3.5 rounded-xl px-2.5 py-2.5 text-start whitespace-normal"
+              >
+                <IconTile>
+                  <ScrollText />
+                </IconTile>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-body font-normal text-ink" dir="auto">
+                    {skill.name}
                   </span>
-                  <ChevronRight className="text-ink-secondary" />
-                </Button>
-              ))}
-              {shown?.length === 0 ? (
-                <p role="status" className="text-body text-ink-secondary">
-                  {needle
-                    ? "No skills match your search."
-                    : "None yet. For example, how you like reports written."}
-                </p>
-              ) : null}
-              {skills.isError ? (
-                <p role="alert" className="text-body text-ink-secondary">
-                  Could not load your skills.
-                </p>
-              ) : null}
-              {ready.length > 0 ? (
-                <section className="mt-8">
-                  <SectionHeading variant="label" className="mb-2">
-                    Ready to add
-                  </SectionHeading>
-                  {ready.map((skill) => (
-                    <ReadySkillRow
-                      key={skill.name}
-                      skill={skill}
-                      onRead={() => setReading(skill)}
-                    />
-                  ))}
-                </section>
-              ) : null}
-            </>
-          )}
+                  <span
+                    className="mt-0.5 block truncate text-body-sm font-normal text-ink-secondary"
+                    dir="auto"
+                  >
+                    {skill.description}
+                  </span>
+                </span>
+                <ChevronRight className="text-ink-secondary" />
+              </Button>
+            ))}
+            {shown?.length === 0 ? (
+              <p role="status" className="text-body text-ink-secondary">
+                {needle
+                  ? "No skills match your search."
+                  : "None yet. For example, how you like reports written."}
+              </p>
+            ) : null}
+            {skills.isError ? (
+              <p role="alert" className="text-body text-ink-secondary">
+                Could not load your skills.
+              </p>
+            ) : null}
+            {ready.length > 0 ? (
+              <section className="mt-8">
+                <SectionHeading variant="label" className="mb-2">
+                  Ready to add
+                </SectionHeading>
+                {ready.map((skill) => (
+                  <ReadySkillRow key={skill.name} skill={skill} onRead={() => setReading(skill)} />
+                ))}
+              </section>
+            ) : null}
+          </div>
         </div>
       </DialogContent>
     </Dialog>
@@ -186,57 +219,57 @@ function ReadySkillRow({ skill, onRead }: { skill: ReadySkill; onRead: () => voi
 function ReadySkillPage({ skill, onBack }: { skill: ReadySkill; onBack: () => void }) {
   const save = useSave(() => add(skill), onBack);
   return (
-    <article className="space-y-6">
-      <div className="flex items-center gap-2">
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          className="-ms-2 text-ink-secondary"
-          aria-label="Back"
-          autoFocus
-          onClick={onBack}
-        >
-          <ArrowLeft />
-        </Button>
-        <SectionHeading as="h2" variant="heading" className="min-w-0 flex-1">
-          {skill.name}
-        </SectionHeading>
-        <Button size="sm" disabled={save.isPending} onClick={() => save.mutate(undefined)}>
-          Add skill
-        </Button>
-      </div>
-      {save.isError ? (
-        <p role="alert" className="text-body-sm text-danger">
-          {errorText(save.error, "Could not add it.")}
-        </p>
-      ) : null}
-      <section>
-        <SectionHeading variant="label" className="mb-1.5">
-          When to use it
-        </SectionHeading>
-        <p className="text-body text-ink">{skill.description}</p>
-      </section>
-      <section>
-        <SectionHeading variant="label" className="mb-1.5">
-          Instructions
-        </SectionHeading>
-        <div className="text-body text-ink">
-          <Markdown text={skill.body} />
-        </div>
-      </section>
-      <p className="text-body-sm text-ink-secondary">
-        You can change it after adding it. Turn it on for a bot in that bot's settings.
-      </p>
-    </article>
+    <Subpage
+      title={skill.name}
+      description={skill.hint}
+      leading={<AppLogo fallback={ScrollText} />}
+      busy={save.isPending}
+      onBack={onBack}
+    >
+      <Form
+        save={save}
+        submit="Add skill"
+        problem={save.isError && errorText(save.error, "Could not add it.")}
+        onSubmit={() => save.mutate(undefined)}
+        onCancel={onBack}
+      >
+        <FormPart>
+          <section>
+            <SectionHeading variant="label" className="mb-1.5">
+              When to use it
+            </SectionHeading>
+            <p className="text-body text-ink">{skill.description}</p>
+          </section>
+          <section>
+            <SectionHeading variant="label" className="mb-1.5">
+              Instructions
+            </SectionHeading>
+            <div className="text-body text-ink">
+              <Markdown text={skill.body} />
+            </div>
+          </section>
+          <p className="text-body-sm text-ink-secondary">
+            You can change it after adding it. Turn it on for a bot in that bot's settings.
+          </p>
+        </FormPart>
+      </Form>
+    </Subpage>
   );
 }
 
-function SkillForm({ skill, onBack }: { skill: Skill | null; onBack: () => void }) {
+function SkillPage({
+  skill,
+  others,
+  onBack,
+}: {
+  skill: Skill | null;
+  others: Skill[];
+  onBack: () => void;
+}) {
   const [name, setName] = useState(skill?.name ?? "");
   const [description, setDescription] = useState(skill?.description ?? "");
   const [body, setBody] = useState(skill?.body ?? "");
   const [deleting, setDeleting] = useState(false);
-  const ids = { name: useId(), description: useId(), body: useId() };
   const save = useSave(
     () => api.skills.save({ ...(skill && { id: skill.id }), name, description, body }),
     onBack,
@@ -244,88 +277,103 @@ function SkillForm({ skill, onBack }: { skill: Skill | null; onBack: () => void 
   const remove = useSave(async () => {
     if (skill) await api.skills.delete({ id: skill.id });
   }, onBack);
+  const typed = name.trim();
+  const twin = others.some(
+    (one) => one.id !== skill?.id && one.name.trim().toLowerCase() === typed.toLowerCase(),
+  );
   return (
-    <form
-      className="space-y-6"
-      onSubmit={(event) => {
-        event.preventDefault();
-        save.mutate(undefined);
-      }}
+    <Subpage
+      title={skill ? skill.name : "New skill"}
+      description="Explain a job once, the way you would to a new colleague."
+      leading={<AppLogo fallback={ScrollText} />}
+      busy={save.isPending || remove.isPending}
+      onBack={onBack}
     >
-      <div className="flex items-center gap-2">
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          className="-ms-2 text-ink-secondary"
-          aria-label="Back"
-          onClick={onBack}
-        >
-          <ArrowLeft />
-        </Button>
-        <SectionHeading as="h2" variant="heading">
-          {skill ? skill.name : "New skill"}
-        </SectionHeading>
-      </div>
-      <Field>
-        <FieldLabel htmlFor={ids.name}>Name</FieldLabel>
-        <Input
-          id={ids.name}
-          maxLength={40}
-          value={name}
-          onChange={(event) => setName(event.target.value)}
-        />
-      </Field>
-      <Field>
-        <FieldLabel htmlFor={ids.description}>When to use it</FieldLabel>
-        <Textarea
-          id={ids.description}
-          className="field-sizing-content min-h-0 resize-none"
-          rows={1}
-          maxLength={300}
-          value={description}
-          onChange={(event) => setDescription(event.target.value)}
-        />
-      </Field>
-      <Field>
-        <FieldLabel htmlFor={ids.body}>Instructions</FieldLabel>
-        <Textarea
-          id={ids.body}
-          className="field-sizing-content min-h-40 resize-none"
-          maxLength={8000}
-          value={body}
-          onChange={(event) => setBody(event.target.value)}
-        />
-        <FieldDescription>Turn it on for a bot in that bot's settings.</FieldDescription>
-      </Field>
-      {save.isError ? (
-        <p role="alert" className="text-body-sm text-danger">
-          {errorText(save.error, "Could not save. Names use letters, numbers and spaces.")}
-        </p>
-      ) : null}
-      <ConfirmInline
-        asking={deleting}
-        question={`Delete ${skill?.name}?`}
-        description="Bots that use it lose it. It is deleted for good."
-        confirmLabel="Delete skill"
-        busy={remove.isPending}
-        failed={remove.isError}
-        onCancel={() => setDeleting(false)}
-        onConfirm={() => remove.mutate(undefined)}
-      >
-        <div className="flex justify-between">
-          <Button
-            type="submit"
-            disabled={!name.trim() || !description.trim() || !body.trim() || save.isPending}
-          >
-            Save
-          </Button>
-          {skill ? (
-            <Button variant="destructive-secondary" onClick={() => setDeleting(true)}>
+      <Form
+        save={save}
+        submit="Save"
+        problem={save.isError && errorText(save.error, "Could not save. Your text is still here.")}
+        onSubmit={() => save.mutate(undefined)}
+        onCancel={onBack}
+        extra={
+          skill ? (
+            <Button
+              type="button"
+              variant="destructive-ghost"
+              size="lg"
+              className="-ms-3"
+              onClick={() => setDeleting(true)}
+            >
               Delete skill
             </Button>
-          ) : null}
-        </div>
-      </ConfirmInline>
-    </form>
+          ) : null
+        }
+        confirm={{
+          asking: deleting,
+          question: `Delete ${skill?.name}?`,
+          description: "Bots that use it lose it. It is deleted for good.",
+          confirmLabel: "Delete skill",
+          busy: remove.isPending,
+          failed: remove.isError,
+          onCancel: () => setDeleting(false),
+          onConfirm: () => remove.mutate(undefined),
+        }}
+      >
+        <FormPart>
+          <FormField
+            label="Name"
+            help={twin ? "You already have a skill with this name." : undefined}
+            missing={!typed && "Give it a name, so that you find it again."}
+            problem={!NAME.test(typed) && "Use letters, numbers, spaces and . _ ' - only."}
+          >
+            {(control) => (
+              <Input
+                {...control}
+                maxLength={40}
+                autoComplete="off"
+                placeholder="Weekly report"
+                value={name}
+                onChange={(event) => setName(event.target.value)}
+              />
+            )}
+          </FormField>
+          <FormField
+            label="When to use it"
+            help="The bot reads this line to decide whether the skill fits."
+            missing={!description.trim() && "Say when a bot should use it."}
+          >
+            {(control) => (
+              <Textarea
+                {...control}
+                className="min-h-9 resize-none py-[5px] md:py-[7px]"
+                rows={1}
+                maxLength={300}
+                placeholder="When I ask for a summary of the week"
+                value={description}
+                onChange={(event) => setDescription(event.target.value)}
+              />
+            )}
+          </FormField>
+          <FormField
+            label="Instructions"
+            help="Turn it on for a bot in that bot's settings."
+            missing={!body.trim() && "Write what the bot should do."}
+          >
+            {(control) => (
+              <Textarea
+                {...control}
+                className="min-h-40 resize-none"
+                maxLength={8000}
+                placeholder={
+                  "Three points, the most important first.\nThen one line about what comes next."
+                }
+                value={body}
+                onChange={(event) => setBody(event.target.value)}
+              />
+            )}
+          </FormField>
+        </FormPart>
+      </Form>
+    </Subpage>
   );
 }

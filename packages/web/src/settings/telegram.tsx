@@ -1,18 +1,26 @@
 // Adapted from OpenMausBot (https://github.com/milind-soni/openmausbot), commit 5998f3b, Apache-2.0. Changed for RightThere; see NOTICE.
 import { useQuery } from "@tanstack/react-query";
 import { Plus, Send } from "lucide-react";
-import { type FormEvent, useId, useState } from "react";
+import { useState } from "react";
 import { BotAvatar, readLook } from "../bots/avatar.tsx";
 import { api, errorText, useBots, useSave } from "../lib/api.ts";
 import { AppLogo } from "../ui/app-logo.tsx";
 import { Button } from "../ui/button.tsx";
 import { ConfirmInline } from "../ui/confirm-inline.tsx";
-import { Field, FieldLabel } from "../ui/field.tsx";
+import {
+  Form,
+  FormField,
+  FormLink,
+  FormPart,
+  FormSelect,
+  FormSubmit,
+  SECRET_NOTE,
+  SecretInput,
+} from "../ui/form.tsx";
 import { Input } from "../ui/input.tsx";
-import { OptionSelect } from "../ui/option-select.tsx";
 import { EmptyState } from "../ui/scene.tsx";
 import { SettingsCard, SettingsGroup, SettingsRow } from "./rows.tsx";
-import { FormActions, FormCard, Subpage } from "./subpage.tsx";
+import { Subpage } from "./subpage.tsx";
 
 const ALL = "all";
 
@@ -33,10 +41,6 @@ export function TelegramSettings() {
   );
   const { connections = [], users = [], strangers = [] } = state.data ?? {};
   const problem = allow.error ?? forbid.error;
-  const addById = (event: FormEvent) => {
-    event.preventDefault();
-    allow.mutate({ userId: Number(userId), name: "" });
-  };
   return (
     <>
       {connections.length === 0 ? (
@@ -154,28 +158,39 @@ export function TelegramSettings() {
             }
           />
         ))}
-        <form onSubmit={addById} className="flex min-h-[52px] items-center gap-2 px-4 py-2">
-          <Input
-            aria-label="Your Telegram ID"
-            inputMode="numeric"
-            placeholder="Telegram ID, only digits"
-            value={userId}
-            onChange={(event) => setUserId(event.target.value.replace(/\D/g, "").slice(0, 15))}
-          />
-          <Button
-            type="submit"
-            variant="secondary"
-            size="sm"
-            disabled={!Number(userId) || allow.isPending}
+        <Form
+          bare
+          start={false}
+          save={allow}
+          className="px-4 py-3.5"
+          onSubmit={() => allow.mutate({ userId: Number(userId), name: "" })}
+        >
+          <FormField
+            label="Your Telegram ID"
+            help="Or write to your bot at Telegram once, and you appear here."
+            missing={!Number(userId) && "Enter your ID. It has only digits."}
           >
-            Allow
-          </Button>
-        </form>
+            {(control) => (
+              <div className="flex gap-2">
+                <Input
+                  {...control}
+                  inputMode="numeric"
+                  autoComplete="off"
+                  placeholder="123456789"
+                  value={userId}
+                  onChange={(event) =>
+                    setUserId(event.target.value.replace(/\D/g, "").slice(0, 15))
+                  }
+                />
+                <FormSubmit variant="secondary">Allow</FormSubmit>
+              </div>
+            )}
+          </FormField>
+        </Form>
       </SettingsGroup>
       <p className="px-4 text-body-sm text-ink-secondary">
-        Write to your bot at Telegram once and you appear here. Everybody else is ignored. Results
-        of schedules and questions for your OK come to Telegram too, and Telegram can read what is
-        sent there.
+        Everybody else is ignored. Results of schedules and questions for your OK come to Telegram
+        too, and Telegram can read what is sent there.
       </p>
       {problem ? (
         <p role="alert" className="px-4 text-body-sm text-danger">
@@ -188,61 +203,50 @@ export function TelegramSettings() {
 }
 
 function ConnectPage({ onBack }: { onBack: () => void }) {
-  const ids = { token: useId(), who: useId() };
   const bots = useBots();
   const [token, setToken] = useState("");
   const [who, setWho] = useState(ALL);
   const save = useSave(() => api.telegram.add({ token, botId: who === ALL ? null : who }), onBack);
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    save.mutate(undefined);
-  };
   return (
     <Subpage
       title="Connect a Telegram bot"
-      description="At Telegram, open @BotFather, send /newbot and copy the token it gives you."
+      description="Your bots answer you there, on every device you have."
       leading={<AppLogo id="telegram" />}
       busy={save.isPending}
       onBack={onBack}
     >
-      <form className="space-y-4" onSubmit={submit}>
-        <FormCard>
-          <Field>
-            <FieldLabel htmlFor={ids.token}>Token</FieldLabel>
-            <Input
-              id={ids.token}
-              autoFocus
-              type="password"
-              autoComplete="off"
-              value={token}
-              onChange={(event) => setToken(event.target.value)}
-            />
-          </Field>
-          <Field>
-            <FieldLabel htmlFor={ids.who}>Who answers</FieldLabel>
-            <OptionSelect
-              id={ids.who}
-              className="w-full"
-              value={who}
-              options={[
-                { value: ALL, label: "All bots, I choose at Telegram" },
-                ...(bots.data ?? []).map(({ id, name }) => ({ value: id, label: name })),
-              ]}
-              onValueChange={setWho}
-            />
-          </Field>
-          {save.isError ? (
-            <p role="alert" className="text-body-sm text-danger">
-              {errorText(save.error, "This is not a token from BotFather.")}
-            </p>
-          ) : null}
-        </FormCard>
-        <FormActions>
-          <Button type="submit" disabled={!token.trim() || save.isPending}>
-            Connect
-          </Button>
-        </FormActions>
-      </form>
+      <Form save={save} submit="Connect" onSubmit={() => save.mutate(undefined)} onCancel={onBack}>
+        <FormPart>
+          <FormField
+            label="Token"
+            aside={<FormLink href="https://t.me/BotFather">Open BotFather</FormLink>}
+            help={
+              <>
+                Send /newbot to @BotFather and copy the token it gives you.
+                <br />
+                {SECRET_NOTE}
+              </>
+            }
+            missing={!token.trim() && "Paste the token from BotFather."}
+            failed={save.isError && errorText(save.error, "This is not a token from BotFather.")}
+          >
+            {(control) => <SecretInput {...control} value={token} onValueChange={setToken} />}
+          </FormField>
+          <FormField label="Who answers">
+            {(control) => (
+              <FormSelect
+                {...control}
+                value={who}
+                options={[
+                  { value: ALL, label: "All bots, I choose at Telegram" },
+                  ...(bots.data ?? []).map(({ id, name }) => ({ value: id, label: name })),
+                ]}
+                onValueChange={setWho}
+              />
+            )}
+          </FormField>
+        </FormPart>
+      </Form>
     </Subpage>
   );
 }

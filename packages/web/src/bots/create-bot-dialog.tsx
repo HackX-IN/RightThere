@@ -1,9 +1,16 @@
 // Adapted from Rakazo (https://github.com/elie222/rakazo), commit a167bc0, and OpenMausBot (https://github.com/milind-soni/openmausbot), commit 5998f3b, both Apache-2.0. Changed for RightThere; see NOTICE.
 import { useRef, useState } from "react";
 import { api, errorText, useEngines, useModels, useSave } from "../lib/api.ts";
+import { NAME } from "../lib/names.ts";
 import { PROVIDERS, startingEngine } from "../lib/providers.ts";
-import { Button } from "../ui/button.tsx";
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../ui/dialog.tsx";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "../ui/dialog.tsx";
+import { Form, FormField, FormPart, PlainForms } from "../ui/form.tsx";
 import { Input } from "../ui/input.tsx";
 import { BotAvatar, randomLook, writeLook } from "./avatar.tsx";
 import { LookPicker } from "./look-picker.tsx";
@@ -52,56 +59,59 @@ export function CreateBotDialog({
         initialFocus={input}
         className="max-h-[calc(100dvh-2rem)] overflow-y-auto bg-app sm:max-w-[440px]"
       >
-        <form
-          className="contents"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (name.trim()) create.mutate(undefined);
-          }}
-        >
-          <DialogHeader>
-            <DialogTitle className="text-center">{ready ? ready.job : "New bot"}</DialogTitle>
-          </DialogHeader>
-          <div className="flex justify-center py-2">
-            {/* The key makes a newly picked character pop up. */}
-            <BotAvatar key={look.kind} look={look} size={96} />
-          </div>
-          <Input
-            ref={input}
-            aria-label="Name"
-            placeholder="Name your bot"
-            maxLength={40}
-            disabled={create.isPending}
-            value={name}
-            onChange={(event) => setName(event.target.value)}
-            className="text-center text-body-lg"
-          />
-          {create.isError ? (
-            <p role="alert" className="text-body-sm text-danger">
-              {errorText(
-                create.error,
-                "Could not create the bot. Names can use letters, numbers and spaces.",
-              )}
-            </p>
-          ) : null}
-          <LookPicker value={look} onChange={setLook} />
-          {choices > 1 || !PROVIDERS[engine]?.cli ? (
-            <ModelPicker value={{ engine, model }} onChange={setPicked} />
-          ) : null}
-          {ready ? (
-            <p className="rounded-xl bg-ink/[0.04] px-3.5 py-2.5 text-body-sm text-ink-secondary">
-              {ready.role} <span className="text-ink-tertiary">You can change this later.</span>
-            </p>
-          ) : null}
-          <DialogFooter>
-            <Button type="button" variant="outline" disabled={create.isPending} onClick={onCancel}>
-              Cancel
-            </Button>
-            <Button type="submit" disabled={!name.trim() || !model || create.isPending}>
-              Create
-            </Button>
-          </DialogFooter>
-        </form>
+        <DialogHeader className="gap-0.5">
+          <DialogTitle>{ready ? ready.job : "New bot"}</DialogTitle>
+          <DialogDescription>
+            {ready?.role ?? "A teammate with its own memory, tools and way of working."}
+          </DialogDescription>
+        </DialogHeader>
+        <PlainForms value={true}>
+          <Form
+            start={false}
+            save={create}
+            submit="Create"
+            problem={
+              create.isError && errorText(create.error, "Could not create the bot. Try again.")
+            }
+            onSubmit={() => create.mutate(undefined)}
+            onCancel={onCancel}
+          >
+            <FormPart>
+              <div className="settings-card rounded-xl bg-menu p-4">
+                <div className="flex justify-center pb-4">
+                  {/* The key makes a newly picked character pop up. */}
+                  <BotAvatar key={look.kind} look={look} size={96} />
+                </div>
+                <LookPicker value={look} onChange={setLook} />
+              </div>
+              <FormField
+                label="Name"
+                help="You can change all of this later."
+                missing={!name.trim() && "Give your bot a name."}
+                problem={
+                  !NAME.test(name.trim()) && "Use letters, numbers, spaces and . _ ' - only."
+                }
+              >
+                {(control) => (
+                  <Input
+                    {...control}
+                    ref={input}
+                    autoComplete="off"
+                    placeholder="Name your bot"
+                    maxLength={40}
+                    value={name}
+                    onChange={(event) => setName(event.target.value)}
+                  />
+                )}
+              </FormField>
+              {choices > 1 || !PROVIDERS[engine]?.cli ? (
+                <FormField label="Thinks with" missing={!model && "Choose a model."}>
+                  <ModelPicker value={{ engine, model }} onChange={setPicked} />
+                </FormField>
+              ) : null}
+            </FormPart>
+          </Form>
+        </PlainForms>
       </DialogContent>
     </Dialog>
   );
