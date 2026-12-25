@@ -32,6 +32,8 @@ export interface Services {
   calls: Calls;
   meetings: Meetings;
   browser?: BrowserTools;
+  /** Makes our own tools known again after a backup replaced the database. */
+  addBuiltins?: () => Promise<void>;
   dataDir: string;
   /** The last lines written for whoever runs this, already without secrets and content. */
   reports: string[];

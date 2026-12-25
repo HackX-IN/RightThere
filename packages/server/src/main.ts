@@ -17,6 +17,7 @@ import { meetJoiner } from "./meet.ts";
 import { Meetings, meetingTools } from "./meetings.ts";
 import { createEngines } from "./providers.ts";
 import { Schedules, scheduleTools } from "./schedules.ts";
+import { bots } from "./schema.ts";
 import { serverOrigin } from "./server-origin.ts";
 import { SignIns } from "./sign-in.ts";
 import { Telegram } from "./telegram.ts";
@@ -71,7 +72,8 @@ const calls = new Calls({
   fromTelegram: (data) => telegram.openPage(data),
 });
 const meetings = new Meetings({ db, chat, events, ears, voices, join: meetJoiner() });
-await addBuiltins(db, toolbox, Object.keys(builtins));
+const addOwnTools = () => addBuiltins(db, toolbox, Object.keys(builtins));
+await addOwnTools();
 const reports: string[] = [];
 const report = (line: string) => {
   console.error(line);
@@ -107,6 +109,7 @@ const app = createApp({
     calls,
     meetings,
     browser,
+    addBuiltins: addOwnTools,
     dataDir,
     reports,
     origins,
@@ -119,6 +122,10 @@ const app = createApp({
 });
 const server = serve({ fetch: app.fetch, port, hostname: "127.0.0.1" }, () => {
   console.log(`RightThere is running on http://127.0.0.1:${port}. Data: ${dataDir}`);
+  const known = db.select({ id: bots.id }).from(bots).all();
+  browser
+    .keepOnly(known.map(({ id }) => id))
+    .catch(() => report("Browser data of a deleted bot could not be removed."));
   chat.resume();
   schedules.start();
   telegram.start();

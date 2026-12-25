@@ -184,7 +184,10 @@ describe("a call", () => {
 
 describe("a meeting", () => {
   const URL_ = "https://meet.google.com/abc-defg-hij";
-  async function meeting(speaks: boolean, words: string[]) {
+  const notes: Script = async function* () {
+    yield "Notes.";
+  };
+  async function meeting(speaks: boolean, words: string[], script = notes) {
     let hear: (samples: Float32Array) => void = () => {};
     let open = true;
     const spoken: number[] = [];
@@ -202,17 +205,8 @@ describe("a meeting", () => {
     };
     const hearing: Hearing = { ready: () => true, transcribe: async () => words.shift() ?? "" };
     const voices = { speak: async () => ({ pcm: Buffer.alloc(2), rate: 24_000 }) };
-    const world = start(
-      async function* () {
-        yield "Notes.";
-      },
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      { hearing, join, voices },
-    );
+    const parts = { hearing, join, voices };
+    const world = start(script, undefined, undefined, undefined, undefined, undefined, parts);
     cleanup.push(() => void world.meetings.close());
     const botId = await world.addBot("Mira");
     const voice = { kind: "elevenlabs" as const, name: "v" };
@@ -261,6 +255,28 @@ describe("a meeting", () => {
     await expect.poll(() => spoken).toEqual([24_000]);
     expect(engine.requests[0]?.tools).toBeUndefined();
     expect(JSON.stringify(engine.requests[0])).not.toContain("1234");
+  });
+
+  it("goes to the next meeting while the notes of a long one are still being written", async () => {
+    const long = "word ".repeat(9000);
+    const { talk, finish, row, api, plan } = await meeting(
+      false,
+      [long, long],
+      async function* (_, signal) {
+        yield "";
+        await untilAborted(signal);
+      },
+    );
+    talk();
+    talk();
+    await expect.poll(async () => (await row())?.transcript.length).toBe(2);
+    await finish();
+    await api.meetings.add({ ...plan, title: "Next", startsAt: Date.now() });
+    await expect
+      .poll(async () => (await api.meetings.list()).find(({ title }) => title === "Next")?.status)
+      .toBe("ended");
+    const first = (await api.meetings.list()).find(({ title }) => title === "Launch");
+    expect(first?.threadId).toBeNull();
   });
 
   it("refuses other links, and speaking without a voice for it", async () => {

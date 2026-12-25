@@ -1,0 +1,47 @@
+# RightThere behind HTTPS. See docs/hosting.md.
+name: rightthere
+
+services:
+  rightthere:
+    build:
+      context: ..
+      dockerfile: hosting/Dockerfile
+      args:
+        INSTALL_CLAUDE: ${INSTALL_CLAUDE:-false}
+    environment:
+      RIGHTTHERE_PUBLIC_URL: https://${DOMAIN:?Set DOMAIN to the name of your server}
+    volumes:
+      - data:/data
+      - claude:/home/node/.claude
+    secrets:
+      - vault-key
+    # These belong to Caddy, which shares this container's network. RightThere itself only listens on
+    # 127.0.0.1 in there.
+    ports:
+      - "80:80"
+      - "443:443"
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    stop_grace_period: 20s
+    restart: unless-stopped
+
+  caddy:
+    image: caddy:2-alpine
+    command: caddy reverse-proxy --from ${DOMAIN} --to 127.0.0.1:8786
+    network_mode: service:rightthere
+    volumes:
+      - certificates:/data
+    depends_on:
+      - rightthere
+    restart: unless-stopped
+
+secrets:
+  vault-key:
+    file: ./vault-key
+
+volumes:
+  data:
+  claude:
+  certificates:

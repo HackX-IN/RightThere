@@ -1,6 +1,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
+import { loginProgram } from "./installer.ts";
 
 export const HIDDEN = "--hidden";
 
@@ -27,7 +28,9 @@ export class Choices {
   }
 
   read() {
-    const { openAtLogin: login } = this.#app.getLoginItemSettings({ args: [HIDDEN] });
+    const { openAtLogin: login } = this.#app.getLoginItemSettings(
+      loginProgram(process.execPath, [HIDDEN]),
+    );
     // While it is not installed, the computer would start plain Electron.
     return { ...this.#saved(), login, canLogin: this.#app.isPackaged };
   }
@@ -37,7 +40,10 @@ export class Choices {
       writeFileSync(this.#file(), JSON.stringify({ ...this.#saved(), ...change }));
     }
     if (login !== undefined && this.#app.isPackaged) {
-      this.#app.setLoginItemSettings({ openAtLogin: login, args: [HIDDEN] });
+      this.#app.setLoginItemSettings({
+        openAtLogin: login,
+        ...loginProgram(process.execPath, [HIDDEN]),
+      });
     }
   }
 

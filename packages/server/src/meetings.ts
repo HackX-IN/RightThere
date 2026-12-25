@@ -50,7 +50,10 @@ export interface MeetingParts {
 export class Meetings {
   readonly #parts: MeetingParts;
   #timer: NodeJS.Timeout | undefined;
-  #active: { id: string; stop: AbortController; done: Promise<void> } | undefined;
+  /** Meetings and the notes that are still being written after them. */
+  readonly #work = new Set<Promise<void>>();
+  readonly #closing = new AbortController();
+  #active: { id: string; stop: AbortController } | undefined;
 
   constructor(parts: MeetingParts) {
     this.#parts = parts;
@@ -68,8 +71,9 @@ export class Meetings {
 
   async close(): Promise<void> {
     clearInterval(this.#timer);
+    this.#closing.abort();
     this.#active?.stop.abort("closing");
-    await this.#active?.done;
+    await Promise.all(this.#work);
   }
 
   list(): Meeting[] {
@@ -129,11 +133,19 @@ export class Meetings {
     const done = this.#run(meeting, stop).catch(() => {
       this.#set(meeting.id, { status: "failed", problem: "Something went wrong." });
     });
-    this.#active = { id: meeting.id, stop, done };
+    this.#active = { id: meeting.id, stop };
+    this.#work.add(done);
     void done.finally(() => {
-      this.#active = undefined;
-      if (stop.signal.reason !== "closing") this.check();
+      this.#work.delete(done);
+      this.#release(stop);
     });
+  }
+
+  /** Makes room for the next meeting. */
+  #release(stop: AbortController): void {
+    if (this.#active?.stop !== stop) return;
+    this.#active = undefined;
+    if (!this.#closing.signal.aborted) this.check();
   }
 
   async #run(meeting: Meeting, stop: AbortController): Promise<void> {
@@ -216,6 +228,8 @@ export class Meetings {
     await Promise.all(work);
     this.#set(meeting.id, { status: "ended", problem: "" });
     if (stop.signal.reason === "closing") return;
+    // Writing the notes of a long meeting takes a while. The next meeting must not wait for it.
+    this.#release(stop);
     if (transcript.length > 0) await this.#summarise(meeting, bot, transcript);
     events.changed();
   }
@@ -240,7 +254,7 @@ export class Meetings {
     const lines = transcript.map(({ from, text }) => `${from}: ${text}`);
     let parts = inParts(lines);
     if (parts.length > 1) {
-      const signal = AbortSignal.timeout(20 * 60_000);
+      const signal = AbortSignal.any([AbortSignal.timeout(20 * 60_000), this.#closing.signal]);
       const short: string[] = [];
       for (const part of parts) {
         const notes = await chat

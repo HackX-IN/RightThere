@@ -27,8 +27,16 @@ export function Diagnostics() {
     ["Running for", `${data.uptimeMinutes} minutes`],
     ["Data folder", data.dataDir],
     ["Database", `${(data.databaseBytes / 1_048_576).toFixed(1)} MB, ${data.messages} messages`],
-    ["Models", data.engines.map(({ name, state }) => `${name}: ${state}`).join(", ")],
-    ["Tools", data.tools.map(({ kind, count }) => `${count} ${kind}`).join(", ") || "None"],
+    [
+      "Models",
+      data.engines.map(({ name, state }) => `${name}: ${state.replaceAll("_", " ")}`).join(", "),
+    ],
+    [
+      "Tools",
+      data.tools
+        .map(({ kind, count }) => `${count} ${kind === "builtin" ? "built in" : kind}`)
+        .join(", ") || "None",
+    ],
   ] as const;
   const text = [...rows.map(([name, value]) => `${name}: ${value}`), "", ...data.reports].join(
     "\n",

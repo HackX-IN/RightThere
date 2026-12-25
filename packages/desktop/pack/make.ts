@@ -1,0 +1,151 @@
+/**
+ * Builds the app people install, for the system this runs on: `pnpm package`.
+ *
+ * Node does not run TypeScript from inside an installed app's packages, so our own code is bundled
+ * into JavaScript. It keeps its place in the folders, because it finds its icons, migrations and web
+ * pages from there. Packages from npm that hold native code or data files are copied as they are.
+ */
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { createRequire } from "node:module";
+import { basename, dirname, join } from "node:path";
+import { packager } from "@electron/packager";
+import { createWindowsInstaller } from "electron-winstaller";
+import { rolldown } from "rolldown";
+
+const root = join(import.meta.dirname, "../../..");
+const out = join(import.meta.dirname, "../dist");
+const stage = join(out, "stage");
+const icons = join(import.meta.dirname, "../icons");
+const COPIED = [
+  "@napi-rs/keyring",
+  "better-sqlite3",
+  "playwright-core",
+  "pyodide",
+  "sherpa-onnx-node",
+];
+
+interface Manifest {
+  name: string;
+  version: string;
+  dependencies?: Record<string, string>;
+  optionalDependencies?: Record<string, string>;
+}
+const manifest = (folder: string): Manifest =>
+  JSON.parse(readFileSync(join(folder, "package.json"), "utf8"));
+
+/** The folder of a package as seen from another one. */
+function locate(name: string, from: string): string | undefined {
+  for (const place of createRequire(join(from, "package.json")).resolve.paths(name) ?? []) {
+    if (existsSync(join(place, name, "package.json"))) return realpathSync(join(place, name));
+  }
+  return undefined;
+}
+
+const copied = new Map<string, string>();
+function copyPackage(name: string, from: string, optional = false): void {
+  const folder = locate(name, from);
+  if (!folder) {
+    if (optional) return;
+    throw new Error(`${name} is not installed.`);
+  }
+  const { version, dependencies = {}, optionalDependencies = {} } = manifest(folder);
+  const before = copied.get(name);
+  if (before === version) return;
+  if (before) throw new Error(`Two versions of ${name}: ${before} and ${version}.`);
+  copied.set(name, version);
+  cpSync(folder, join(stage, "node_modules", name), {
+    recursive: true,
+    dereference: true,
+    filter: (path) => basename(path) !== "node_modules",
+  });
+  for (const next of Object.keys(dependencies)) {
+    copyPackage(next, folder, next in optionalDependencies);
+  }
+  for (const next of Object.keys(optionalDependencies)) copyPackage(next, folder, true);
+}
+
+async function bundle(name: "desktop" | "server"): Promise<void> {
+  const from = join(root, "packages", name);
+  const build = await rolldown({
+    input: join(from, "src/main.ts"),
+    platform: "node",
+    external: (id) =>
+      id === "electron" || COPIED.some((one) => id === one || id.startsWith(`${one}/`)),
+  });
+  await build.write({ dir: join(stage, "packages", name, "src"), format: "esm" });
+  await build.close();
+  cpSync(join(from, "package.json"), join(stage, "packages", name, "package.json"));
+}
+
+if (!existsSync(join(root, "packages/web/dist/index.html"))) {
+  throw new Error("Build the web app first: pnpm --filter @rightthere/web build");
+}
+rmSync(out, { recursive: true, force: true });
+mkdirSync(stage, { recursive: true });
+
+const { version } = manifest(join(root, "packages/desktop"));
+await Promise.all([bundle("desktop"), bundle("server")]);
+for (const path of [
+  "LICENSE",
+  "NOTICE",
+  "packages/desktop/icons",
+  "packages/desktop/src/preload.cjs",
+  "packages/server/drizzle",
+  "packages/web/dist",
+]) {
+  cpSync(join(root, path), join(stage, path), { recursive: true });
+}
+for (const name of COPIED) copyPackage(name, join(root, "packages/server"));
+writeFileSync(
+  join(stage, "package.json"),
+  JSON.stringify({
+    name: "rightthere",
+    productName: "RightThere",
+    version,
+    description: "Your personal AI teammate",
+    author: "RightThere",
+    license: "Apache-2.0",
+    type: "module",
+    main: "packages/desktop/src/main.js",
+  }),
+);
+
+const [folder = ""] = await packager({
+  dir: stage,
+  out,
+  name: "RightThere",
+  appBundleId: "app.rightthere.desktop",
+  electronVersion: manifest(
+    dirname(createRequire(import.meta.url).resolve("electron/package.json")),
+  ).version,
+  icon: join(icons, "icon"),
+  prune: false,
+  // The speech library and its DLLs, and the files for Python, cannot load from inside an archive.
+  asar: false,
+  overwrite: true,
+  win32metadata: { CompanyName: "RightThere", FileDescription: "RightThere" },
+  extendInfo: {
+    NSMicrophoneUsageDescription: "Your bots hear you during a call.",
+  },
+});
+console.log(`App: ${folder}`);
+
+if (process.platform === "win32") {
+  await createWindowsInstaller({
+    appDirectory: folder,
+    outputDirectory: join(out, "installer"),
+    exe: "RightThere.exe",
+    setupExe: `RightThere-${version}-setup.exe`,
+    setupIcon: join(icons, "icon.ico"),
+    noMsi: true,
+  });
+  console.log(`Installer: ${join(out, "installer")}`);
+}

@@ -1,4 +1,4 @@
-import { join } from "node:path";
+import { extname, join } from "node:path";
 import { type UtilityProcess, utilityProcess } from "electron";
 import { z } from "zod";
 
@@ -26,7 +26,9 @@ export class LocalServer {
 
   start(): Promise<{ origin: string; key: string }> {
     this.#stopping = false;
-    const child = utilityProcess.fork(join(import.meta.dirname, "../../server/src/main.ts"), [], {
+    // The installed app holds JavaScript instead. See pack/make.ts.
+    const file = `../../server/src/main${extname(import.meta.filename)}`;
+    const child = utilityProcess.fork(join(import.meta.dirname, file), [], {
       serviceName: "RightThere server",
       stdio: "inherit",
     });

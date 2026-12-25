@@ -73,8 +73,12 @@
   width: clamp(8px, 26%, 13px);
   aspect-ratio: 1;
   border-radius: 50%;
-  background: var(--working-dot);
+  background: var(--success);
   box-shadow: 0 0 0 2px var(--background);
+}
+/* The stage of a call says in words what the bot does. */
+.animate-stage .peeker::after {
+  display: none;
 }
 
 @media (prefers-reduced-motion: no-preference) {

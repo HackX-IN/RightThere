@@ -124,7 +124,9 @@ function Hearing() {
         }
         control={
           hearing?.ready ? (
-            <Check aria-label="Ready" className="size-4 text-success" />
+            hearing.problem ? null : (
+              <Check aria-label="Ready" className="size-4 text-success" />
+            )
           ) : hearing?.loading ? (
             <Button variant="secondary" size="sm" onClick={() => stop.mutate(undefined)}>
               Stop

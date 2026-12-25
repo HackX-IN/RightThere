@@ -1,3 +1,4 @@
+import { readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { type BrowserContext, chromium, type Locator, type Page } from "playwright-core";
 import { z } from "zod";
@@ -134,6 +135,19 @@ export class BrowserTools implements ToolSource {
     await (await this.#page(botId)).bringToFront();
   }
 
+  /** Deletes what the browsers of deleted bots saved, above all their sign-ins to sites. */
+  async keepOnly(botIds: string[]): Promise<void> {
+    for (const name of await readdir(this.#dir).catch(() => [])) {
+      if (botIds.includes(name)) continue;
+      clearTimeout(this.#idle.get(name));
+      this.#idle.delete(name);
+      const context = await this.#open.get(name)?.catch(() => undefined);
+      await context?.close().catch(() => {});
+      // Windows lets go of the files a moment after the browser has closed.
+      await rm(join(this.#dir, name), { recursive: true, force: true, maxRetries: 10 });
+    }
+  }
+
   async close(): Promise<void> {
     const open = [...this.#open.values()];
     this.#open.clear();
@@ -153,7 +167,10 @@ export class BrowserTools implements ToolSource {
       context.then((ready) => ready.once("close", forget), forget);
     }
     clearTimeout(this.#idle.get(botId));
-    const idle = setTimeout(() => void context.then((ready) => ready.close()), IDLE_MS);
+    const idle = setTimeout(() => {
+      // A browser that never started has nothing to close.
+      context.then((ready) => ready.close()).catch(() => {});
+    }, IDLE_MS);
     idle.unref();
     this.#idle.set(botId, idle);
     const ready = await context;

@@ -23,6 +23,7 @@ import {
   remoteInput,
   savedRemote,
 } from "./connection.ts";
+import { handleInstaller } from "./installer.ts";
 import { LocalServer, ServerError } from "./local-server.ts";
 
 const windowAction = z.enum(["close", "minimize", "maximize"]);
@@ -38,7 +39,13 @@ const choices = new Choices(app);
 const startedHidden = process.argv.includes(HIDDEN) && choices.read().background;
 const server = new LocalServer(() => void afterCrash());
 
-if (app.requestSingleInstanceLock()) {
+// Windows shows notifications and groups windows by this. The installer gives the shortcut the same.
+if (process.platform === "win32") app.setAppUserModelId("com.squirrel.rightthere.RightThere");
+
+const installing =
+  process.platform === "win32" &&
+  handleInstaller(process.argv[1], process.execPath, () => choices.save({ login: false }));
+if (!installing && app.requestSingleInstanceLock()) {
   app.on("second-instance", () => {
     if (window?.isMinimized()) window.restore();
     window?.show();
@@ -199,6 +206,7 @@ function createWindow(): BrowserWindow {
     minWidth: 380,
     minHeight: 480,
     show: false,
+    icon: join(import.meta.dirname, "../icons/icon.png"),
     backgroundColor: "#171717",
     title: "RightThere",
     titleBarStyle: process.platform === "darwin" ? "hiddenInset" : "hidden",

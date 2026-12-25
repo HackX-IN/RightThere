@@ -15,7 +15,8 @@
     "lint": "biome check .",
     "format": "biome check --write .",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "package": "pnpm --filter @rightthere/desktop run package"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.12",

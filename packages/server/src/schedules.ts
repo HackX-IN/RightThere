@@ -181,11 +181,19 @@ export class Schedules {
       .all();
     for (const row of due) {
       const nextAt = nextRun(row.rule, row.zone, now);
-      this.#db.transaction((tx) => {
-        tx.update(schedules).set({ nextAt }).where(eq(schedules.id, row.id)).run();
-        if (now - (row.nextAt ?? now) > TOO_LATE_MS) this.#record(row.id, "missed");
-        else this.#run(row);
-      });
+      const save = () =>
+        this.#db.update(schedules).set({ nextAt }).where(eq(schedules.id, row.id)).run();
+      try {
+        this.#db.transaction(() => {
+          save();
+          if (now - (row.nextAt ?? now) > TOO_LATE_MS) this.#record(row.id, "missed");
+          else this.#run(row);
+        });
+      } catch {
+        // One task that cannot start must not stop the others or the server.
+        save();
+        this.#record(row.id, "missed");
+      }
     }
     if (due.length > 0) this.#events.changed();
   }

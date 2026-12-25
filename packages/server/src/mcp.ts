@@ -118,7 +118,13 @@ export class McpSource implements ToolSource {
     clearTimeout(this.#idle);
     this.#busy++;
     try {
-      this.#client ??= this.#connect();
+      if (!this.#client) {
+        const opening = this.#connect(() => {
+          // An old connection that closes late must not take the new one with it.
+          if (this.#client === opening) this.#client = undefined;
+        });
+        this.#client = opening;
+      }
       const connecting = this.#client;
       let client: Client;
       try {
@@ -143,12 +149,10 @@ export class McpSource implements ToolSource {
     }
   }
 
-  async #connect(): Promise<Client> {
+  async #connect(closed: () => void): Promise<Client> {
     // No capabilities: a server may not ask us for a model, files or answers from the owner.
     const client = new Client({ name: "RightThere", version: "0.0.0" }, { capabilities: {} });
-    client.onclose = () => {
-      this.#client = undefined;
-    };
+    client.onclose = closed;
     try {
       await client.connect(this.#open(), { timeout: CONNECT_TIMEOUT_MS });
       return client;

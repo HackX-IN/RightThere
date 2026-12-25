@@ -216,10 +216,11 @@ export class CallClient {
   #hold(on: boolean): void {
     this.#held = on;
     if (on) {
-      void this.#output?.suspend();
+      this.#output?.suspend().catch(() => {});
       speechSynthesis.pause();
     } else {
-      void this.#output?.resume();
+      // Hanging up in the meantime closes the output, which is no problem.
+      this.#output?.resume().catch(() => {});
       speechSynthesis.resume();
     }
   }

@@ -196,8 +196,12 @@ class Call {
     let text = "";
     try {
       text = await this.#parts.ears.transcribe(samples);
-    } catch {
-      this.#tell({ type: "notice", text: "I could not make out what you said." });
+    } catch (error) {
+      this.#tell({
+        type: "notice",
+        text:
+          error instanceof NotStartedError ? error.message : "I could not make out what you said.",
+      });
     }
     if (this.#ended.signal.aborted) return;
     // Loudspeakers can carry the bot's own words back into the microphone.

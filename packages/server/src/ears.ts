@@ -103,7 +103,15 @@ export class Ears implements Hearing {
     if (!this.ready()) throw new NotStartedError("The speech model is not installed yet.");
     const run = this.#queue.then(async () => {
       this.#recognizer ??= this.#load();
-      const recognizer = await this.#recognizer;
+      const recognizer = await this.#recognizer.catch((error: unknown) => {
+        // The message can hold a path with the owner's name, so only the code is written down.
+        const code = (error as NodeJS.ErrnoException)?.code ?? "unknown";
+        console.error(`The speech model could not start: ${code}`);
+        this.#problem = "The speech model could not start on this computer.";
+        this.#changed();
+        throw new NotStartedError(this.#problem);
+      });
+      this.#problem = "";
       const stream = recognizer.createStream();
       stream.acceptWaveform({ samples, sampleRate: HEARING_RATE });
       return (await recognizer.decodeAsync(stream)).text.trim();

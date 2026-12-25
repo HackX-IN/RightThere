@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import { nextRun, scheduleTools } from "../src/schedules.ts";
-import { type ScheduleRule, schedules as table } from "../src/schema.ts";
+import { type ScheduleRule, schedules as table, threadBots } from "../src/schema.ts";
 import { addBuiltins } from "../src/tool-settings.ts";
 import { NotStartedError } from "../src/tool-source.ts";
 import { start, untilAborted } from "./helpers.ts";
@@ -83,6 +83,25 @@ describe("schedules", () => {
     await world.api.schedules.runNow({ id });
     const runs = await world.api.schedules.runs({ id });
     expect(runs.map(({ outcome }) => outcome)).toEqual(["busy", "ran", "missed"]);
+    world.chat.stop();
+  });
+
+  it("does not let one that cannot start stop the others", async () => {
+    const world = start(async function* () {
+      yield "Done.";
+    });
+    const [ana, mira] = [await world.addBot("Ana"), await world.addBot("Mira")];
+    const broken = await world.api.schedules.add({ ...fields, botId: ana });
+    const fine = await world.api.schedules.add({ ...fields, botId: mira });
+    await world.api.schedules.runNow({ id: broken.id });
+    const [first] = await world.api.schedules.runs({ id: broken.id });
+    await world.settled(first?.threadId ?? "");
+    world.db.delete(threadBots).where(eq(threadBots.botId, ana)).run();
+    const due = world.schedules.list()[0]?.nextAt ?? 0;
+    world.schedules.check(due);
+    expect((await world.api.schedules.runs({ id: broken.id }))[0]?.outcome).toBe("missed");
+    expect((await world.api.schedules.runs({ id: fine.id }))[0]?.outcome).toBe("ran");
+    expect(world.schedules.list()[0]?.nextAt).toBe(due + 86_400_000);
     world.chat.stop();
   });
 

@@ -209,7 +209,8 @@ export const router = {
         return { id: copyId };
       }),
     /** Its messages stay readable. Chats that would have no bot left are deleted with it. */
-    delete: base.input(z.object({ id })).handler(({ context: { db, chat, events }, input }) => {
+    delete: base.input(z.object({ id })).handler(async ({ context, input }) => {
+      const { db, chat, events, browser } = context;
       const joined = db
         .select({ threadId: threadBots.threadId })
         .from(threadBots)
@@ -225,6 +226,9 @@ export const router = {
         }
       });
       events.changed();
+      const left = db.select({ id: bots.id }).from(bots).all();
+      // What cannot be removed now is removed at the next start.
+      await browser?.keepOnly(left.map((bot) => bot.id)).catch(() => {});
     }),
   },
 
@@ -467,10 +471,13 @@ export const router = {
       }),
     restore: base
       .input(z.object({ passphrase, file: z.instanceof(File) }))
-      .handler(async ({ context: { db, vault, chat, events }, input }) => {
+      .handler(async ({ context: { db, vault, chat, events, addBuiltins }, input }) => {
         if (input.file.size > MAX_BACKUP_BYTES) throw new ORPCError("PAYLOAD_TOO_LARGE");
         const file = Buffer.from(await input.file.arrayBuffer());
-        await chat.whilePaused(() => restoreBackup(db, vault, file, input.passphrase));
+        await chat.whilePaused(async () => {
+          await restoreBackup(db, vault, file, input.passphrase);
+          await addBuiltins?.();
+        });
         events.changed();
       }),
   },
