@@ -57,6 +57,13 @@
       "when": 1798183927417,
       "tag": "0007_files_and_permission",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1798191456597,
+      "tag": "0008_steps",
+      "breakpoints": true
     }
   ]
 }

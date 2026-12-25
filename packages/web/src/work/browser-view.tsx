@@ -13,10 +13,13 @@ const OURS = new Set(["F6", "F11", "F12"]);
 export function BrowserView({
   bot,
   start,
+  searching,
 }: {
   bot: { id: string; name: string };
   /** The owner asked for it, so it opens and is theirs to use at once. */
   start: boolean;
+  /** A search needs no page yet, so there is nothing to show for a moment. */
+  searching: boolean;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const client = useRef<BrowserClient | null>(null);
@@ -227,13 +230,20 @@ export function BrowserView({
           <div className="absolute inset-0 grid place-items-center p-4 text-center">
             {phase === "closed" ? (
               <div className="grid justify-items-center gap-3">
-                <Globe aria-hidden="true" className="size-7 text-ink-tertiary" />
+                {searching ? (
+                  <Spinner className="size-6 text-ink-secondary" />
+                ) : (
+                  <Globe aria-hidden="true" className="size-7 text-ink-tertiary" />
+                )}
                 <p className="text-body-sm text-ink-secondary">
-                  {state?.problem || "The browser is closed."}
+                  {state?.problem ||
+                    (searching ? "Searching the web…" : `${bot.name}'s browser is closed.`)}
                 </p>
-                <Button variant="secondary" size="sm" onClick={open}>
-                  Open it
-                </Button>
+                {searching ? null : (
+                  <Button variant="secondary" size="sm" onClick={open}>
+                    Open it
+                  </Button>
+                )}
               </div>
             ) : phase === "lost" ? (
               <div className="grid justify-items-center gap-3">

@@ -150,6 +150,11 @@ function Palette({ bots, threads = [], openId, onDone, ...props }: Props & { onD
         <Group heading={typed ? "Chats" : "Recent chats"}>
           {(typed ? threads : threads.slice(0, RECENT)).map((thread) => {
             const { name, look, looks } = describe(thread, bots);
+            // Several chats with one bot differ only by what they are about.
+            const [title, more] =
+              name === thread.title || thread.title === "New chat"
+                ? [name, ""]
+                : [thread.title, `${name} · `];
             return (
               <Row
                 key={thread.id}
@@ -163,12 +168,8 @@ function Palette({ bots, threads = [], openId, onDone, ...props }: Props & { onD
                     <GroupAvatar members={looks} size={32} />
                   )
                 }
-                title={name}
-                about={
-                  name === thread.title || thread.title === "New chat"
-                    ? previewOf(thread)
-                    : `${thread.title} · ${previewOf(thread)}`
-                }
+                title={title}
+                about={`${more}${previewOf(thread)}`}
                 end={<span className="text-label">{rosterTime(thread.updatedAt)}</span>}
               />
             );

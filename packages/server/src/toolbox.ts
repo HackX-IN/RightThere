@@ -37,6 +37,9 @@ const MAX_WAITING = 10;
 const MAX_TOOLS_PER_BOT = 120;
 const MAX_NAME = 46;
 
+const MAX_STEPS = 20;
+const MAX_ABOUT = 200;
+
 export class ToolboxError extends Error {
   override name = "ToolboxError";
 }
@@ -192,6 +195,12 @@ export class Toolbox {
       const { status, result } = await this.#run(source.id, tool, checked, caller.bot.id, signal);
       finish(status, result);
       this.#db.update(auditLog).set({ result: status }).where(eq(auditLog.id, id)).run();
+      this.#remember(caller.messageId, {
+        source: source.name,
+        tool: name,
+        about: stepAbout(source.kind === "builtin" && source.name === "browser", checked, result),
+        status,
+      });
       return { text: outside(source.name, result), isError: status !== "done" };
     }
 
@@ -350,6 +359,20 @@ export class Toolbox {
     if (ended.changes > 0) this.#events.changed();
   }
 
+  #remember(messageId: number, step: (typeof messages.$inferSelect)["steps"][number]): void {
+    const kept = this.#db
+      .select({ steps: messages.steps })
+      .from(messages)
+      .where(eq(messages.id, messageId))
+      .get();
+    if (!kept || kept.steps.length >= MAX_STEPS) return;
+    this.#db
+      .update(messages)
+      .set({ steps: [...kept.steps, step] })
+      .where(eq(messages.id, messageId))
+      .run();
+  }
+
   /** Withdraws what a reply asked for, because the reply is starting over. */
   withdraw(messageId: number): void {
     this.#db
@@ -480,4 +503,13 @@ function nameFor({ source, tool }: { source: SourceRow; tool: ToolRow }): string
   if (safe === plain && safe.length <= MAX_NAME) return safe;
   const hash = createHash("sha256").update(plain).digest("hex").slice(0, 6);
   return `${safe.slice(0, MAX_NAME - 7)}_${hash}`;
+}
+
+/** What the bot asked for, and for its browser the page it ended on. Never what came back. */
+function stepAbout(isBrowser: boolean, input: Record<string, unknown>, result: string): string {
+  const asked = JSON.stringify(input).slice(0, MAX_ABOUT);
+  const [, address] = (isBrowser && /^Address: (\S+)/.exec(result)) || [];
+  if (!address || !URL.canParse(address)) return asked;
+  const { origin, pathname } = new URL(address);
+  return `${asked} at ${(origin + pathname).slice(0, MAX_ABOUT).replace(/[[\]]/g, encodeURIComponent)}`;
 }

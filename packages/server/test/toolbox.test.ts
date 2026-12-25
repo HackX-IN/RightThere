@@ -153,6 +153,17 @@ it("runs at once only what the owner allowed, and marks the answer as outside te
   expect((await api.audit.list({}))[0]).toMatchObject({ decision: "allowed", result: "done" });
 });
 
+it("tells the bot later which tools a reply used, but not what came back", async () => {
+  const { api, ask, id, engine, settled, threadId } = await setup("look", { to: "a" });
+  await api.tools.setRule({ id, tool: "look", rule: "allow" });
+  await ask();
+  await api.messages.send({ threadId, text: "Are you sure?" });
+  await settled(threadId);
+  const later = engine.requests.at(-1)?.prompt;
+  expect(later).toContain('[Used in this reply: "look" of "mail" with {"to":"a"}. It worked.]');
+  expect(later).not.toContain("<outside-");
+});
+
 it("always asks for a tool that says it changes things", async () => {
   const { api, id } = await setup("send", { to: "a" });
   await expect(api.tools.setRule({ id, tool: "send", rule: "allow" })).rejects.toThrow(

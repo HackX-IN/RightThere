@@ -719,6 +719,7 @@ export class Chat {
                 : `[Artifact, ${kind}: ${title}. Left out here, because a newer version follows.]`,
             ),
           ...done,
+          ...row.steps.map(describeStep),
         ];
         const end = ENDINGS[row.status];
         if (end && parts.length > 0) parts.push(end);
@@ -925,6 +926,11 @@ const OUTCOMES: Record<Approval["status"], string> = {
 function describeAction({ source, tool, input, status, result }: Approval): string {
   const what = `[Action "${tool}" of "${source}" with ${JSON.stringify(input)} ${OUTCOMES[status]}]`;
   return result ? `${what}\n${outside(source, result)}` : what;
+}
+
+function describeStep({ source, tool, about, status }: Message["steps"][number]): string {
+  const outcome = status === "done" ? "It worked." : "It did not work.";
+  return `[Used in this reply: "${tool}" of "${source}" with ${about}. ${outcome}]`;
 }
 
 /** A code the app can explain. Details of an unexpected error stay out of the chat. */

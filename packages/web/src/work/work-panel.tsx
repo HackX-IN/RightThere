@@ -33,7 +33,11 @@ const STATES = {
 };
 
 /** The first words of what the step is about, such as a search or an address. */
-function about({ input }: WorkStep): string {
+function about({ source, input, result }: WorkStep): string {
+  // The bot names a link by its mark on the page, which says nothing to a person.
+  const [, address] = (source === "browser" && /^Address: (\S+)/.exec(result)) || [];
+  if (address) return address.replace(/^https?:\/\/(www\.)?/, "");
+  if ("ref" in input) return "";
   const text = Object.values(input).find((value) => typeof value === "string" && value.trim());
   return typeof text === "string" ? (text.trim().split("\n")[0] ?? "") : "";
 }
@@ -102,6 +106,9 @@ export function WorkPanel({
   const shown =
     members.find(({ id }) => id === (askedBrowser ?? used)) ?? (opened ? first : undefined);
   const running = steps.some(({ status }) => status === "running");
+  const searching = steps.some(
+    ({ source, tool, status }) => source === "browser" && tool === "search" && status === "running",
+  );
   const open = first ? (
     <Button variant="secondary" size="sm" onClick={() => setOpened(true)}>
       <Globe />
@@ -112,7 +119,12 @@ export function WorkPanel({
     <>
       <PanelHeader title={running ? "Working on it" : "Live work"} onClose={onClose} />
       {shown ? (
-        <BrowserView key={shown.id} bot={shown} start={askedBrowser === shown.id || opened} />
+        <BrowserView
+          key={shown.id}
+          bot={shown}
+          searching={searching}
+          start={askedBrowser === shown.id || opened}
+        />
       ) : null}
       {steps.length > 0 ? (
         <ul className="mt-4 -mx-2" aria-label="Steps">

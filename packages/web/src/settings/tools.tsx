@@ -826,11 +826,11 @@ function SourcePage({ source, onBack }: { source: ToolSource; onBack: () => void
           {source.tools.map((tool) => (
             <SettingsRow
               key={tool.name}
-              label={readable(tool.name)}
+              label={readable(tool.name).replace(/^./, (letter) => letter.toUpperCase())}
               description={
                 <span className="line-clamp-2">
                   {tool.changes ? "Changes things, so it always asks. " : ""}
-                  {tool.description}
+                  {forPeople(tool.description)}
                 </span>
               }
               control={
@@ -900,4 +900,13 @@ export function BotTools({ botId, onManage }: { botId: string; onManage: () => v
       </button>
     </SettingsGroup>
   );
+}
+
+/** Services describe their tools to a model. The first sentence says enough to a person. */
+function forPeople(description: string): string {
+  const [first = ""] = description.trim().split(/(?<=[.!?])\s|\n/);
+  return first
+    .replace(/^(call|use) this (tool )?to /i, "")
+    .replaceAll("`", "")
+    .replace(/^./, (letter) => letter.toUpperCase());
 }
