@@ -1,14 +1,15 @@
-import { randomBytes } from "node:crypto";
+import { randomBytes, scryptSync } from "node:crypto";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { gzipSync } from "node:zlib";
 import { eq } from "drizzle-orm";
 import { afterAll, describe, expect, it } from "vitest";
 import { createApp } from "../src/app.ts";
 import { scheduleTools } from "../src/schedules.ts";
-import { secrets } from "../src/schema.ts";
+import { approvals, messages, secrets } from "../src/schema.ts";
 import { addBuiltins } from "../src/tool-settings.ts";
-import { Vault } from "../src/vault.ts";
+import { seal, Vault } from "../src/vault.ts";
 import { HOST, start, TOKEN } from "./helpers.ts";
 
 const quiet = async function* () {
@@ -157,6 +158,57 @@ describe("backup", () => {
     await expect(restore(passphrase, new File([bytes], "x"))).rejects.toThrow("damaged");
     await expect(restore(passphrase, new File(["hello"], "x"))).rejects.toThrow("not a RightThere");
     expect(await api.bots.list()).toHaveLength(1);
+  });
+
+  it("changes nothing when the contents do not fit this version", async () => {
+    const { api, addBot } = start(quiet);
+    await addBot("Remy");
+    const pack = async (text: string) => {
+      const salt = Buffer.alloc(16, 1);
+      const cost = { N: 2 ** 17, r: 8, p: 1, maxmem: 256 * 1024 * 1024 };
+      const magic = "RightThere backup 1\n";
+      const key = scryptSync(passphrase, salt, 32, cost);
+      const sealed = seal(key, magic, gzipSync(text));
+      return new File([new Uint8Array(Buffer.concat([Buffer.from(magic), salt, sealed]))], "x");
+    };
+    for (const [text, problem] of [
+      ["not json", "cannot be read"],
+      ['{"tables":{"bots":[{"id":"1"}]}}', "does not fit"],
+      ['{"tables":{"constructor":[]}}', "newer version"],
+      ['{"tables":{"bots":[{"fromTheFuture":1}]}}', "newer version"],
+    ] as const) {
+      const file = await pack(text);
+      await expect(api.backup.restore({ passphrase, file }), text).rejects.toThrow(problem);
+    }
+    expect(await api.bots.list()).toHaveLength(1);
+  });
+
+  it("does not say that a running action never happened", async () => {
+    const { api, db, addBot } = start(quiet);
+    const botId = await addBot("Remy");
+    const thread = await api.threads.create({ title: "Remy", botIds: [botId] });
+    const message = db
+      .insert(messages)
+      .values({
+        threadId: thread.id,
+        author: "bot",
+        authorName: "Remy",
+        botId,
+        text: "",
+        status: "done",
+      })
+      .returning()
+      .get();
+    const asked = { messageId: message.id, threadId: thread.id, botId, source: "mail", tool: "x" };
+    for (const status of ["waiting", "running"] as const) {
+      db.insert(approvals)
+        .values({ ...asked, status, fingerprint: "", input: {}, expiresAt: Date.now() + 60_000 })
+        .run();
+    }
+    const file = await api.backup.create({ passphrase, includeSecrets: false });
+    await api.backup.restore({ passphrase, file });
+    const states = db.select({ status: approvals.status }).from(approvals).all();
+    expect(states.map(({ status }) => status).sort()).toEqual(["expired", "unknown"]);
   });
 });
 

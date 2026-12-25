@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync } from "node:fs";
+import { statSync } from "node:fs";
 import { mkdir, open, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { NotStartedError } from "./tool-source.ts";
@@ -45,6 +45,10 @@ interface Recognizer {
   decodeAsync(stream: object): Promise<{ text: string }>;
 }
 
+/** A file of the wrong size was cut short, so it counts as missing and is fetched again. */
+const isWhole = (path: string, size: number) =>
+  statSync(path, { throwIfNoEntry: false })?.size === size;
+
 /** Turns speech into text on this computer. What is heard never leaves it. */
 export class Ears implements Hearing {
   readonly #dir: string;
@@ -62,7 +66,7 @@ export class Ears implements Hearing {
   }
 
   ready(): boolean {
-    return FILES.every(([name]) => existsSync(join(this.#dir, name)));
+    return FILES.every(([name, size]) => isWhole(join(this.#dir, name), size));
   }
 
   state() {
@@ -149,7 +153,7 @@ export class Ears implements Hearing {
 
   async #fetch([name, size, checksum]: (typeof FILES)[number], signal: AbortSignal) {
     const target = join(this.#dir, name);
-    if (existsSync(target)) {
+    if (isWhole(target, size)) {
       this.#done += size;
       return;
     }
@@ -172,6 +176,8 @@ export class Ears implements Hearing {
           this.#changed();
         }
       }
+      // Without this, a power cut after the rename can leave a file with holes in it.
+      await output.sync();
     } finally {
       await output.close();
     }

@@ -29,6 +29,20 @@
       "when": 1798148358048,
       "tag": "0003_settings",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1798175374167,
+      "tag": "0004_indexes",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1798175925126,
+      "tag": "0005_memory_and_usage",
+      "breakpoints": true
     }
   ]
 }

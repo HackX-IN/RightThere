@@ -13,12 +13,16 @@ import { cliEnv, findCli } from "@rightthere/llm";
 import { z } from "zod";
 import { guardedFetch, isLocalHost } from "./guarded-fetch.ts";
 import { type CallResult, NotStartedError, type ToolInfo, type ToolSource } from "./tool-source.ts";
+import { visibleText } from "./visible.ts";
 
 const CONNECT_TIMEOUT_MS = 30_000;
 const CALL_TIMEOUT_MS = 120_000;
 const IDLE_MS = 5 * 60_000;
 const MAX_TOOLS = 200;
 const MAX_TEXT = 100_000;
+/** Names and schemas go into every request to a model, so a server cannot make them endless. */
+const MAX_NAME = 128;
+const MAX_SCHEMA = 50_000;
 const SIGN_IN = "This server needs you to sign in or to give it another key.";
 
 export interface HttpServer {
@@ -39,15 +43,17 @@ type Transport = Parameters<Client["connect"]>[0];
 /** Keeps one connection to an MCP server while it is in use. */
 export class McpSource implements ToolSource {
   readonly #open: () => Transport;
+  readonly #connectMs: number;
   #client: Promise<Client> | undefined;
   #idle: NodeJS.Timeout | undefined;
   #busy = 0;
 
-  constructor(open: () => Transport) {
+  constructor(open: () => Transport, connectMs = CONNECT_TIMEOUT_MS) {
     this.#open = open;
+    this.#connectMs = connectMs;
   }
 
-  static http({ url, headers, auth }: HttpServer): McpSource {
+  static http({ url, headers, auth }: HttpServer, connectMs?: number): McpSource {
     const { origin, hostname } = new URL(url);
     // Typing a local address is the owner's choice. A public name gets no such trust, because it
     // could later point into this network.
@@ -59,6 +65,7 @@ export class McpSource implements ToolSource {
           ...(headers && { requestInit: { headers } }),
           ...(auth && { authProvider: auth }),
         }),
+      connectMs,
     );
   }
 
@@ -83,14 +90,17 @@ export class McpSource implements ToolSource {
         timeout: CONNECT_TIMEOUT_MS,
         ...(signal && { signal }),
       });
-      return tools.slice(0, MAX_TOOLS).map((tool) => ({
-        name: tool.name,
-        description: (tool.description ?? tool.title ?? "").slice(0, 4000),
-        inputSchema: tool.inputSchema as Record<string, unknown>,
-        changes:
-          tool.annotations?.readOnlyHint === false || tool.annotations?.destructiveHint === true,
-      }));
-    });
+      return tools
+        .filter(isUsable)
+        .slice(0, MAX_TOOLS)
+        .map((tool) => ({
+          name: tool.name,
+          description: (tool.description ?? tool.title ?? "").slice(0, 4000),
+          inputSchema: tool.inputSchema as Record<string, unknown>,
+          changes:
+            tool.annotations?.readOnlyHint === false || tool.annotations?.destructiveHint === true,
+        }));
+    }, signal);
   }
 
   async call(
@@ -104,7 +114,7 @@ export class McpSource implements ToolSource {
         { timeout: CALL_TIMEOUT_MS, ...(signal && { signal }) },
       );
       return { text: readContent(result), isError: result.isError === true };
-    });
+    }, signal);
   }
 
   async close(): Promise<void> {
@@ -114,7 +124,7 @@ export class McpSource implements ToolSource {
     await (await client?.catch(() => undefined))?.close().catch(() => {});
   }
 
-  async #use<T>(work: (client: Client) => Promise<T>): Promise<T> {
+  async #use<T>(work: (client: Client) => Promise<T>, signal?: AbortSignal): Promise<T> {
     clearTimeout(this.#idle);
     this.#busy++;
     try {
@@ -124,15 +134,11 @@ export class McpSource implements ToolSource {
           if (this.#client === opening) this.#client = undefined;
         });
         this.#client = opening;
+        opening.catch(() => {
+          if (this.#client === opening) this.#client = undefined;
+        });
       }
-      const connecting = this.#client;
-      let client: Client;
-      try {
-        client = await connecting;
-      } catch (error) {
-        if (this.#client === connecting) this.#client = undefined;
-        throw error;
-      }
+      const client = await orStopped(this.#client, signal);
       try {
         return await work(client);
       } catch (error) {
@@ -153,8 +159,13 @@ export class McpSource implements ToolSource {
     // No capabilities: a server may not ask us for a model, files or answers from the owner.
     const client = new Client({ name: "RightThere", version: "0.0.0" }, { capabilities: {} });
     client.onclose = closed;
+    let timer: NodeJS.Timeout | undefined;
     try {
-      await client.connect(this.#open(), { timeout: CONNECT_TIMEOUT_MS });
+      // The SDK's own limit covers only the first of the messages that open a connection.
+      const late = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error("Too slow.")), this.#connectMs);
+      });
+      await Promise.race([client.connect(this.#open(), { timeout: this.#connectMs }), late]);
       return client;
     } catch (error) {
       await client.close().catch(() => {});
@@ -162,8 +173,36 @@ export class McpSource implements ToolSource {
       throw isRefusal(error)
         ? new NotStartedError(SIGN_IN)
         : new NotStartedError("This server could not be reached.");
+    } finally {
+      clearTimeout(timer);
     }
   }
+}
+
+/** The connection, unless the owner stops the reply first. Others may still be waiting for it. */
+async function orStopped<T>(opening: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return opening;
+  let stop = () => {};
+  const stopped = new Promise<never>((_, reject) => {
+    stop = () => reject(new NotStartedError("This was stopped."));
+    signal.addEventListener("abort", stop, { once: true });
+    if (signal.aborted) stop();
+  });
+  try {
+    return await Promise.race([opening, stopped]);
+  } finally {
+    signal.removeEventListener("abort", stop);
+  }
+}
+
+/** The owner decides by the name, so it cannot hold signs that hide or rearrange it. */
+function isUsable({ name, inputSchema }: { name: string; inputSchema: unknown }): boolean {
+  return (
+    name.length <= MAX_NAME &&
+    visibleText(name) === name &&
+    !/[\n\t]/.test(name) &&
+    JSON.stringify(inputSchema).length <= MAX_SCHEMA
+  );
 }
 
 function isRefusal(error: unknown): boolean {

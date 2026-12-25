@@ -1,12 +1,17 @@
 import { parse as parseYaml } from "yaml";
 import { BlockedAddressError, guardedFetch, isLocalHost } from "./guarded-fetch.ts";
 import { type CallResult, NotStartedError, type ToolInfo, type ToolSource } from "./tool-source.ts";
+import { visibleText } from "./visible.ts";
 
 type Json = Record<string, unknown>;
 
 const METHODS = ["get", "put", "post", "delete", "patch", "head"] as const;
 const MAX_OPERATIONS = 200;
 const MAX_DEPTH = 12;
+/** A type that refers to itself several times would otherwise unfold into millions of parts. */
+const MAX_PARTS = 2000;
+const MAX_NAME = 128;
+const MAX_SCHEMA = 50_000;
 const MAX_TEXT = 100_000;
 const CALL_TIMEOUT_MS = 60_000;
 /** Codes that mean that no connection was made, so the request never left. */
@@ -81,6 +86,7 @@ function readOperation(
   operation: Json,
 ): Operation | undefined {
   const properties: Json = {};
+  const budget = { left: MAX_PARTS };
   const required: string[] = [];
   const parameters: Parameter[] = [];
   const all = [shared.parameters, operation.parameters].flatMap((list) =>
@@ -91,7 +97,7 @@ function readOperation(
     const { name, in: place } = parameter;
     if (place !== "path" && place !== "query" && place !== "header") continue;
     if (place === "header" && OWN_HEADERS.test(name)) continue;
-    const schema = plain(document, parameter.schema ?? {}) as Json;
+    const schema = plain(document, parameter.schema ?? {}, budget) as Json;
     properties[name] = {
       ...schema,
       ...(typeof parameter.description === "string" && { description: parameter.description }),
@@ -111,11 +117,22 @@ function readOperation(
       if (body.required === true) return undefined;
     } else if (!("body" in properties)) {
       hasBody = true;
-      properties.body = plain(document, json.schema ?? {});
+      const schema = plain(document, json.schema ?? {}, budget);
+      // The service itself checks a body that is too large to describe.
+      properties.body = JSON.stringify(schema).length > MAX_SCHEMA ? {} : schema;
       if (body.required === true) required.push("body");
     }
   }
+  if (JSON.stringify(properties).length > 2 * MAX_SCHEMA) return undefined;
   const fallback = `${method}_${path.replace(/[^A-Za-z0-9]+/g, "_").replace(/^_|_$/g, "")}`;
+  const { operationId } = operation;
+  // The owner decides by the name, so it cannot hold signs that hide or rearrange it.
+  const named =
+    typeof operationId === "string" &&
+    operationId.length > 0 &&
+    operationId.length <= MAX_NAME &&
+    !/[\n\t]/.test(operationId) &&
+    visibleText(operationId) === operationId;
   const text = [operation.summary, operation.description]
     .filter((part) => typeof part === "string")
     .join("\n");
@@ -125,7 +142,7 @@ function readOperation(
     parameters,
     hasBody,
     info: {
-      name: typeof operation.operationId === "string" ? operation.operationId : fallback,
+      name: named ? operationId : fallback.slice(0, MAX_NAME),
       description: `${text}\n${method.toUpperCase()} ${path}`.trim().slice(0, 4000),
       inputSchema: { type: "object", properties, required, additionalProperties: false },
       changes: method !== "get" && method !== "head",
@@ -158,10 +175,18 @@ function resolve(document: Json, value: unknown, depth = 0): unknown {
   if (!value.$ref.startsWith("#/") || depth > MAX_DEPTH) return undefined;
   let target: unknown = document;
   for (const part of value.$ref.slice(2).split("/")) {
-    const key = decodeURIComponent(part).replaceAll("~1", "/").replaceAll("~0", "~");
+    const key = decoded(part).replaceAll("~1", "/").replaceAll("~0", "~");
     target = isObject(target) && Object.hasOwn(target, key) ? target[key] : undefined;
   }
   return resolve(document, target, depth + 1);
+}
+
+function decoded(part: string): string {
+  try {
+    return decodeURIComponent(part);
+  } catch {
+    return part;
+  }
 }
 
 const KEPT = new Set(
@@ -171,10 +196,11 @@ const KEPT = new Set(
 );
 
 /** A schema without references and without what only OpenAPI knows. Deep nesting becomes "anything". */
-function plain(document: Json, value: unknown, depth = 0): unknown {
+function plain(document: Json, value: unknown, budget: { left: number }, depth = 0): unknown {
   const schema = resolve(document, value);
-  if (!isObject(schema) || depth > MAX_DEPTH) return typeof schema === "boolean" ? schema : {};
-  const next = (inner: unknown) => plain(document, inner, depth + 1);
+  if (!isObject(schema) || depth > MAX_DEPTH || budget.left-- <= 0)
+    return typeof schema === "boolean" ? schema : {};
+  const next = (inner: unknown) => plain(document, inner, budget, depth + 1);
   const result: Json = {};
   for (const [key, inner] of Object.entries(schema)) {
     if (!KEPT.has(key)) continue;
@@ -211,11 +237,18 @@ export class OpenApiSource implements ToolSource {
     const operation = this.#api.operations.find(({ info }) => info.name === tool);
     if (!operation) throw new NotStartedError("This API no longer has this action.");
     const headers = new Headers({ accept: "application/json, text/*;q=0.8" });
-    const url = this.#address(operation, input, headers);
-    if (this.#key) {
-      const { in: place, name, prefix } = this.#api.keyPlace;
-      if (place === "header") headers.set(name, prefix + this.#key);
-      else url.searchParams.set(name, this.#key);
+    let url: URL;
+    try {
+      url = this.#address(operation, input, headers);
+      if (this.#key) {
+        const { in: place, name, prefix } = this.#api.keyPlace;
+        if (place === "header") headers.set(name, prefix + this.#key);
+        else url.searchParams.set(name, this.#key);
+      }
+    } catch (error) {
+      if (error instanceof NotStartedError) throw error;
+      // The original names the value, which can be the key.
+      throw new NotStartedError("A header of this action has signs that cannot be sent.");
     }
     const body = operation.hasBody && input.body !== undefined && JSON.stringify(input.body);
     if (body) headers.set("content-type", "application/json");

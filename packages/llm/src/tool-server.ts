@@ -2,7 +2,7 @@ import { randomBytes, timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage } from "node:http";
 import type { AddressInfo } from "node:net";
 import type { Tools } from "./engine.ts";
-import { asObject, parseObject } from "./parse.ts";
+import { asObject, parseObject, TOOL_FAILED } from "./parse.ts";
 
 const MAX_BODY_BYTES = 2_000_000;
 
@@ -67,7 +67,10 @@ async function respond(message: Record<string, unknown>, tools: Tools) {
     case "tools/list":
       return { result: { tools: tools.specs } };
     case "tools/call": {
-      const { text, isError } = await tools.call(String(params?.name), params?.arguments ?? {});
+      // A rejection here would have nobody to catch it, and would end the whole server.
+      const { text, isError } = await Promise.resolve()
+        .then(() => tools.call(String(params?.name), params?.arguments ?? {}))
+        .catch(() => TOOL_FAILED);
       return { result: { content: [{ type: "text", text }], isError: isError === true } };
     }
     default:

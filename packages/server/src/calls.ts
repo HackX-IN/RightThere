@@ -69,7 +69,7 @@ export class Calls {
 
   upgrade(request: IncomingMessage, socket: Duplex, head: Buffer, allowed: Allowed): void {
     if (!isOwnPage(request, CALL_PATH, allowed)) {
-      socket.end("HTTP/1.1 403 Forbidden\r\n\r\n");
+      refuse(socket);
       return;
     }
     this.#sockets.handleUpgrade(request, socket, head, (client) => this.#greet(client));
@@ -84,9 +84,15 @@ export class Calls {
     const timer = setTimeout(() => client.close(4401), HELLO_MS);
     client.on("error", () => client.terminate());
     client.once("close", () => clearTimeout(timer));
+    keepAlive(client);
     client.once("message", (data, isBinary) => {
       clearTimeout(timer);
-      const threadId = isBinary ? undefined : this.#admit(String(data));
+      let threadId: string | undefined;
+      try {
+        threadId = isBinary ? undefined : this.#admit(String(data));
+      } catch {
+        // When the check itself fails, nobody gets in.
+      }
       if (!threadId) return client.close(4401);
       let bot: typeof bots.$inferSelect;
       try {
@@ -147,6 +153,25 @@ export function isOwnPage(request: IncomingMessage, path: string, allowed: Allow
   );
 }
 
+/** Turns a request away. The other side may be gone already, and that must not end the server. */
+export function refuse(socket: Duplex): void {
+  socket.on("error", () => socket.destroy());
+  socket.end("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");
+}
+
+/** Notices a page that is gone without a goodbye, such as a phone that lost its network. */
+export function keepAlive(client: WebSocket, everyMs = 30_000): void {
+  let missed = 0;
+  const timer = setInterval(() => {
+    if (missed++ >= 2) return client.terminate();
+    client.ping();
+  }, everyMs);
+  client.on("pong", () => {
+    missed = 0;
+  });
+  client.once("close", () => clearInterval(timer));
+}
+
 class Call {
   readonly #parts: CallParts;
   readonly #client: WebSocket;
@@ -177,7 +202,7 @@ class Call {
     // While the owner makes a sound the bot waits. Only words make it stop.
     this.#segments = new Segmenter(
       () => this.#tell({ type: "hold" }),
-      (samples) => void this.#heard(samples),
+      (samples) => void this.#heard(samples).catch(() => this.end(1011)),
     );
     const timer = setTimeout(() => this.end(4408), MAX_CALL_MS);
     client.on("message", (data, isBinary) => {
@@ -188,7 +213,7 @@ class Call {
       this.#ended.abort();
       this.#turn.abort();
     });
-    void this.#follow();
+    void this.#follow().catch(() => this.end(1011));
     const voice = bot.voice.kind === "system" ? bot.voice.name : "";
     this.#tell({ type: "ready", name: bot.name, avatar: bot.avatar, botId: bot.id, voice });
   }

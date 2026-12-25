@@ -29,5 +29,14 @@ export function isMissingFile(error: unknown): boolean {
 /** Goes between what a model writes before and after using a tool. */
 export const PARAGRAPH = "\n\n";
 
+/** For the model, when the way to a tool broke. Whether the tool ran is not known here. */
+export const TOOL_FAILED = {
+  text: "RightThere could not finish this call. Do not repeat it: tell the owner.",
+  isError: true,
+};
+
+/** Ends a reply that the model could not finish, so that it does not look complete. */
+export const CUT_OFF = "[The reply stops here because it reached the model's length limit.]";
+
 /** The rounds of tool use in one reply, in case a model never stops asking. */
 export const MAX_ROUNDS = 40;

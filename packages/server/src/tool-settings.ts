@@ -25,7 +25,8 @@ export function sourceOpener(
       return part;
     }
     if (kind === "program") {
-      const program = (await readPrograms(dataDir))[target];
+      const programs = await readPrograms(dataDir);
+      const program = Object.hasOwn(programs, target) ? programs[target] : undefined;
       if (!program)
         throw new NotStartedError(`"${target}" is not in the list of allowed programs.`);
       return McpSource.program(program);
@@ -123,7 +124,7 @@ export class ToolSettings {
   }): Promise<string> {
     const target = input.kind === "program" ? input.target : serverAddress(input.target);
     if (input.kind === "openapi") readOpenApi(input.description ?? "");
-    if (input.kind === "program" && !(target in (await readPrograms(this.#dataDir)))) {
+    if (input.kind === "program" && !Object.hasOwn(await readPrograms(this.#dataDir), target)) {
       throw new ToolboxError("This program is not in the list of allowed programs.");
     }
     const row = this.#db

@@ -19,6 +19,8 @@ export type Approval = typeof approvals.$inferSelect;
 type Audit = typeof auditLog.$inferInsert;
 
 const APPROVAL_MS = 30 * 60_000;
+/** Tools have their own limits. This one is for a tool whose limit fails. */
+const ACTION_MS = 15 * 60_000;
 const MAX_WAITING = 10;
 /** Engines refuse longer lists. */
 const MAX_TOOLS_PER_BOT = 120;
@@ -245,12 +247,7 @@ export class Toolbox {
       this.#log({ ...audit, decision: "blocked", by: "rule", result: "none" });
     } else {
       const logId = this.#log({ ...audit, decision: "approved", by, result: "started" });
-      ({ status, result } = await this.#run(
-        claimed.sourceId,
-        tool,
-        claimed.input,
-        claimed.botId ?? undefined,
-      ));
+      ({ status, result } = await this.#runInTime(claimed.sourceId, tool, claimed));
       this.#db.update(auditLog).set({ result: status }).where(eq(auditLog.id, logId)).run();
     }
     this.#db.update(approvals).set({ status, result }).where(eq(approvals.id, claimed.id)).run();
@@ -310,6 +307,24 @@ export class Toolbox {
       .all();
   }
 
+  /** After the time is over nobody knows what happened, so the action is never tried again. */
+  async #runInTime(sourceId: string, tool: ToolRow, { input, botId }: Approval) {
+    const stop = new AbortController();
+    let timer: NodeJS.Timeout | undefined;
+    const late = new Promise<{ status: "unknown"; result: string }>((resolve) => {
+      timer = setTimeout(() => {
+        resolve({ status: "unknown", result: `This took too long. ${UNCLEAR}` });
+        stop.abort();
+      }, ACTION_MS);
+    });
+    try {
+      const work = this.#run(sourceId, tool, input, botId ?? undefined, stop.signal);
+      return await Promise.race([work, late]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   async #run(
     sourceId: string,
     tool: ToolRow,
@@ -327,8 +342,7 @@ export class Toolbox {
       }
       return {
         status: "unknown",
-        result:
-          "The connection failed while this was running. It may or may not have happened. Do not repeat it: check first, or tell the owner.",
+        result: `The connection failed while this was running. ${UNCLEAR}`,
       };
     }
   }
@@ -338,9 +352,13 @@ export class Toolbox {
     if (!source) {
       const row = this.#db.select().from(toolSources).where(eq(toolSources.id, id)).get();
       if (!row) throw new NotStartedError("This tool was removed.");
-      source = this.#open(row);
-      this.#sources.set(id, source);
-      source.catch(() => this.#sources.delete(id));
+      const opening = this.#open(row);
+      source = opening;
+      this.#sources.set(id, opening);
+      opening.catch(() => {
+        // A newer one may have taken its place already.
+        if (this.#sources.get(id) === opening) this.#sources.delete(id);
+      });
     }
     return source;
   }
@@ -366,6 +384,9 @@ export class Toolbox {
     return Number(this.#db.insert(auditLog).values(entry).run().lastInsertRowid);
   }
 }
+
+const UNCLEAR =
+  "It may or may not have happened. Do not repeat it: check first, or tell the owner.";
 
 function refuse(text: string): ToolResult {
   return { text, isError: true };

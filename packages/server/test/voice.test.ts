@@ -1,8 +1,10 @@
-import { createServer } from "node:http";
+import { EventEmitter } from "node:events";
+import { createServer, type IncomingMessage } from "node:http";
 import type { AddressInfo } from "node:net";
-import { afterEach, describe, expect, it } from "vitest";
+import { PassThrough } from "node:stream";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { WebSocket } from "ws";
-import { isEcho } from "../src/calls.ts";
+import { isEcho, keepAlive } from "../src/calls.ts";
 import type { Hearing } from "../src/ears.ts";
 import type { JoinMeeting } from "../src/meet.ts";
 import { readMeetingLink } from "../src/meeting-link.ts";
@@ -183,6 +185,36 @@ describe("a call", () => {
   });
 });
 
+it("survives a visitor that is gone before it is turned away", () => {
+  const { calls, listening } = start(async function* () {});
+  for (const part of [calls, listening]) {
+    const socket = new PassThrough();
+    const request = { url: "/other", headers: {} } as IncomingMessage;
+    part.upgrade(request, socket, Buffer.alloc(0), { hosts: [], origins: [] });
+    expect(String(socket.read())).toMatch(/^HTTP\/1.1 403 /);
+    expect(() => socket.emit("error", new Error("ECONNRESET"))).not.toThrow();
+  }
+});
+
+it("ends a connection whose other side is gone, and keeps one that answers", () => {
+  vi.useFakeTimers();
+  try {
+    const client = Object.assign(new EventEmitter(), { ping: vi.fn(), terminate: vi.fn() });
+    keepAlive(client as unknown as WebSocket, 1000);
+    for (let i = 0; i < 5; i++) {
+      vi.advanceTimersByTime(1000);
+      client.emit("pong");
+    }
+    expect(client.terminate).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(3000);
+    expect(client.terminate).toHaveBeenCalledOnce();
+    client.emit("close");
+    expect(vi.getTimerCount()).toBe(0);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 describe("listening on this computer", () => {
   async function listening(words: string[]) {
     const hearing: Hearing = { ready: () => true, transcribe: async () => words.shift() ?? "" };
@@ -245,6 +277,8 @@ describe("listening on this computer", () => {
     await expect.poll(async () => (await row())?.threadId, { timeout: 3000 }).toBeTruthy();
     const messages = await settled((await row())?.threadId ?? "");
     expect(messages[0]?.text).toContain('"You" in the transcript is me');
+    // A title can come from somebody's invitation.
+    expect(messages[0]?.text).toMatch(/<outside-\w+ from="meeting title">/);
   });
 
   it("leaves out what the microphone hears from the loudspeakers", async () => {

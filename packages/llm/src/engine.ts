@@ -69,10 +69,13 @@ export type EngineErrorCode =
 
 export class EngineError extends Error {
   readonly code: EngineErrorCode;
+  /** True when the message is in our own words and says more than the code. */
+  readonly forOwner: boolean;
 
-  constructor(code: EngineErrorCode, message: string) {
+  constructor(code: EngineErrorCode, message: string, forOwner = false) {
     super(message);
     this.name = "EngineError";
     this.code = code;
+    this.forOwner = forOwner;
   }
 }

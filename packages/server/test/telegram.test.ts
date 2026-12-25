@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { EngineError } from "@rightthere/llm";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { split } from "../src/telegram.ts";
 import { type TelegramCall, TelegramError } from "../src/telegram-api.ts";
 import type { ToolSource } from "../src/tool-source.ts";
@@ -13,7 +14,11 @@ type Sent = { method: string; body: Record<string, any> };
 class FakeTelegram {
   readonly sent: Sent[] = [];
   updates: { update_id: number }[] = [];
+  /** Telegram does this when it has started to count from another number. */
+  ignoresOffset = false;
   failNext = "";
+  /** What Telegram refuses for good. */
+  refuse: (body: Record<string, unknown>) => TelegramError | undefined = () => undefined;
   #wake = () => {};
   #next = 1;
 
@@ -22,7 +27,9 @@ class FakeTelegram {
     if (method === "getMe") return { username: "my_bot" };
     if (method === "getWebhookInfo") return { url: "" };
     if (method === "getUpdates") {
-      this.updates = this.updates.filter((one) => one.update_id >= Number(body.offset));
+      const offset = Number(body.offset);
+      const waiting = this.updates.filter((one) => one.update_id >= offset);
+      if (!this.ignoresOffset || offset < 6000) this.updates = waiting;
       if (this.updates.length === 0) {
         await Promise.race([
           new Promise<void>((resolve) => {
@@ -37,10 +44,15 @@ class FakeTelegram {
       this.failNext = "";
       throw new TelegramError(0, "Telegram could not be reached.");
     }
+    const refused = this.refuse(body);
+    if (refused) throw refused;
     this.sent.push({ method, body });
     return { message_id: 1000 + this.sent.length };
   };
 
+  countFrom(next: number): void {
+    this.#next = next;
+  }
   #push(part: object): void {
     this.updates.push({ update_id: this.#next++, ...part });
     this.#wake();
@@ -78,7 +90,7 @@ async function connect(script: Script, shared = false, open?: () => Promise<Tool
 }
 
 const echo: Script = async function* ({ prompt }) {
-  yield `**Heard** ${/hello|again/.exec(prompt)?.[0] ?? "something"}`;
+  yield `**Heard** ${prompt.match(/hello|again/g)?.at(-1) ?? "something"}`;
 };
 
 describe("a bot at Telegram", () => {
@@ -115,6 +127,90 @@ describe("a bot at Telegram", () => {
     fake.write("again");
     await expect.poll(() => fake.texts()).toHaveLength(2);
     expect(engine.requests).toHaveLength(2);
+  });
+
+  it("goes on when Telegram counts from a lower number after a quiet week", async () => {
+    const { fake } = await connect(echo);
+    fake.countFrom(900_000);
+    fake.write("hello");
+    await expect.poll(() => fake.texts()).toHaveLength(1);
+    fake.ignoresOffset = true;
+    fake.countFrom(5000);
+    fake.write("again");
+    await expect.poll(() => fake.texts()).toEqual(["Heard hello", "Heard again"]);
+  });
+
+  it("is not held up by a reply that Telegram refuses, or by somebody who blocked it", async () => {
+    const { fake, api } = await connect(echo);
+    await api.telegram.allow({ userId: 43, name: "Second phone" });
+    fake.refuse = (body) =>
+      body.chat_id === OWNER ? new TelegramError(403, "blocked by the user") : undefined;
+    fake.write("hello");
+    fake.write("again", 43);
+    await expect.poll(() => fake.texts()).toContain("Heard again");
+
+    fake.refuse = (body) =>
+      String(body.text).includes("hello") ? new TelegramError(400, "text is empty") : undefined;
+    fake.write("hello", 43);
+    await wait();
+    fake.refuse = () => undefined;
+    fake.write("again", 43);
+    const second = () =>
+      fake.sent.filter(({ body }) => body.chat_id === 43 && body.text === "Heard again");
+    await expect.poll(() => second().length).toBe(2);
+  });
+
+  it("says in Settings who blocked it, until they write again", async () => {
+    const { fake, api } = await connect(echo);
+    const problem = async () => (await api.telegram.state()).connections[0]?.problem;
+    fake.refuse = () => new TelegramError(403, "Forbidden: bot was blocked by the user");
+    fake.write("hello");
+    await expect.poll(problem).toMatch(/do not reach Me\. Open @my_bot/);
+    // The refused reply is not tried again and again.
+    const tried = vi.fn(() => undefined);
+    fake.refuse = tried;
+    await api.owner.save({ name: "x", about: "" });
+    await wait();
+    expect(tried).not.toHaveBeenCalled();
+    fake.write("again");
+    await expect.poll(() => fake.texts()).toEqual(["Heard again"]);
+    expect(await problem()).toBe("");
+  });
+
+  it("says that a reply broke off, and sends what an artifact holds", async () => {
+    const { fake, engine } = await connect(async function* () {
+      yield "Half a";
+      throw new EngineError("failed", "x");
+    });
+    fake.write("hello");
+    await expect
+      .poll(() => fake.texts())
+      .toEqual(["Half a\n\nThis reply broke off. The app shows why."]);
+    for (const [kind, text] of [
+      ["document", "Plan\n\nStep one"],
+      ["html", '"Plan" is ready in the app.'],
+    ]) {
+      engine.script = async function* () {
+        yield `<artifact kind="${kind}" title="Plan"># Step one</artifact>`;
+      };
+      fake.write("again");
+      await expect.poll(() => fake.texts().at(-1)).toBe(text);
+    }
+  });
+
+  it("sends nothing while Telegram asks it to wait", async () => {
+    const { fake, events } = await connect(echo);
+    let tries = 0;
+    fake.refuse = (body) => {
+      if (!body.text) return undefined;
+      tries++;
+      return new TelegramError(429, "Too many requests", 30_000);
+    };
+    fake.write("hello");
+    await expect.poll(() => tries).toBe(1);
+    for (let i = 0; i < 5; i++) events.changed();
+    await wait();
+    expect(tries).toBe(1);
   });
 
   it("marks a forwarded message as somebody else's text", async () => {
@@ -184,6 +280,7 @@ describe("approving at Telegram", () => {
     await expect.poll(find).toBeGreaterThan(0);
     const [deny, allow] = world.fake.sent[find()]?.body.reply_markup.inline_keyboard[0] ?? [];
     expect(world.fake.sent[find()]?.body.text).toContain('"to": "ana"');
+    expect(world.fake.sent[find()]?.body.text).toMatch(/Please answer before \d\d:\d\d\.$/);
     return { ...world, calls, deny, allow, messageId: 1000 + find() + 1 };
   }
 

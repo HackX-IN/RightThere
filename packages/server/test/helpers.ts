@@ -5,6 +5,7 @@ import { RPCLink } from "@orpc/client/fetch";
 import type { RouterClient } from "@orpc/server";
 import type { Engine, EngineEvent, EngineRequest } from "@rightthere/llm";
 import { createApp } from "../src/app.ts";
+import { Apps, type AskApps } from "../src/apps.ts";
 import { Calls } from "../src/calls.ts";
 import { Chat } from "../src/chat.ts";
 import { openDatabase } from "../src/db.ts";
@@ -69,6 +70,7 @@ export function start(
     join?: JoinMeeting;
     voices?: MeetingParts["voices"];
     addBuiltins?: () => Promise<void>;
+    askApps?: AskApps;
   } = {},
 ) {
   const db = openDatabase(path);
@@ -94,7 +96,9 @@ export function start(
   const calls = new Calls({ ...shared, fromTelegram: (data) => telegram.openPage(data) });
   const noRoom: JoinMeeting = () => Promise.reject(new Error("No browser in tests."));
   const listening = new Listening();
+  const apps = new Apps(db, parts.askApps, async () => {});
   const services = {
+    apps,
     db,
     vault,
     chat,

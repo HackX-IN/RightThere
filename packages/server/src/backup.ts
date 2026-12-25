@@ -1,7 +1,7 @@
 import { randomBytes, scrypt } from "node:crypto";
 import { promisify } from "node:util";
 import { gunzip, gzip } from "node:zlib";
-import { getTableColumns, inArray } from "drizzle-orm";
+import { eq, getTableColumns, inArray } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "./db.ts";
 import {
@@ -11,6 +11,7 @@ import {
   botSkills,
   bots,
   botToolSources,
+  extraUsage,
   meetings,
   memories,
   messages,
@@ -32,6 +33,7 @@ import { open, seal, type Vault } from "./vault.ts";
 const MAGIC = Buffer.from("RightThere backup 1\n");
 const SALT_BYTES = 16;
 const MAX_UNPACKED_BYTES = 512 * 1024 * 1024;
+export const MAX_BACKUP_BYTES = 256 * 1024 * 1024;
 
 // Parents come before the tables that refer to them.
 const TABLES = {
@@ -40,6 +42,7 @@ const TABLES = {
   threads,
   threadBots,
   messages,
+  extraUsage,
   memories,
   skills,
   botSkills,
@@ -83,8 +86,24 @@ export async function createBackup(
   }));
   const salt = randomBytes(SALT_BYTES);
   const key = await deriveKey(options.passphrase, salt);
-  const packed = await promisify(gzip)(JSON.stringify(contents));
-  return Buffer.concat([MAGIC, salt, seal(key, MAGIC.toString(), packed)]);
+  const json = stringify(contents);
+  const packed = await promisify(gzip)(json);
+  const file = Buffer.concat([MAGIC, salt, seal(key, MAGIC.toString(), packed)]);
+  // Better no backup than one that turns out to be useless on the day it is needed.
+  if (Buffer.byteLength(json) > MAX_UNPACKED_BYTES || file.length > MAX_BACKUP_BYTES) {
+    throw new BackupError(TOO_LARGE);
+  }
+  return file;
+}
+
+const TOO_LARGE = "There is too much data for one backup. Delete old chats first.";
+
+function stringify(contents: unknown): string {
+  try {
+    return JSON.stringify(contents);
+  } catch {
+    throw new BackupError(TOO_LARGE);
+  }
 }
 
 /** Replaces everything with the backup, or changes nothing. Secrets stay if the backup has none. */
@@ -105,16 +124,34 @@ export async function restoreBackup(
   } catch {
     throw new BackupError("The passphrase is wrong or the file is damaged.");
   }
-  const json = await promisify(gunzip)(packed, { maxOutputLength: MAX_UNPACKED_BYTES });
-  const contents = contentsSchema.parse(JSON.parse(json.toString()));
+  const contents = await unpack(packed);
   for (const [name, rows] of Object.entries(contents.tables)) {
-    const table = TABLES[name as keyof typeof TABLES];
+    const table = Object.hasOwn(TABLES, name) ? TABLES[name as keyof typeof TABLES] : undefined;
     const columns = table && getTableColumns(table);
     if (!columns || rows.some((row) => Object.keys(row).some((column) => !(column in columns)))) {
       throw new BackupError("This backup was made by a newer version of RightThere.");
     }
   }
 
+  try {
+    replaceAll(db, vault, contents);
+  } catch (error) {
+    const code = String((error as { code?: unknown } | undefined)?.code);
+    if (!code.startsWith("SQLITE_CONSTRAINT") && !(error instanceof TypeError)) throw error;
+    throw new BackupError("This backup does not fit this version of RightThere.");
+  }
+}
+
+async function unpack(packed: Buffer): Promise<z.infer<typeof contentsSchema>> {
+  try {
+    const json = await promisify(gunzip)(packed, { maxOutputLength: MAX_UNPACKED_BYTES });
+    return contentsSchema.parse(JSON.parse(json.toString()));
+  } catch {
+    throw new BackupError("This backup cannot be read.");
+  }
+}
+
+function replaceAll(db: Db, vault: Vault, contents: z.infer<typeof contentsSchema>): void {
   db.transaction((tx) => {
     for (const table of Object.values(TABLES).reverse()) tx.delete(table).run();
     for (const [name, table] of Object.entries(TABLES)) {
@@ -128,10 +165,10 @@ export async function restoreBackup(
       .set({ status: "stopped" })
       .where(inArray(messages.status, ["queued", "running"]))
       .run();
-    tx.update(approvals)
-      .set({ status: "expired" })
-      .where(inArray(approvals.status, ["waiting", "running"]))
-      .run();
+    tx.update(approvals).set({ status: "expired" }).where(eq(approvals.status, "waiting")).run();
+    // What was running then may have happened.
+    tx.update(approvals).set({ status: "unknown" }).where(eq(approvals.status, "running")).run();
+    tx.update(auditLog).set({ result: "unknown" }).where(eq(auditLog.result, "started")).run();
     tx.update(meetings)
       .set({ status: "failed", problem: "A backup was restored." })
       .where(inArray(meetings.status, ["joining", "waiting", "live"]))

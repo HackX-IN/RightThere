@@ -13,7 +13,15 @@ import {
   type ModelInfo,
   type Tools,
 } from "./engine.ts";
-import { asObject, count, isMissingFile, PARAGRAPH, parseObject, withoutEmails } from "./parse.ts";
+import {
+  asObject,
+  count,
+  isMissingFile,
+  PARAGRAPH,
+  parseObject,
+  TOOL_FAILED,
+  withoutEmails,
+} from "./parse.ts";
 import { EmailRedactor, withoutAccount } from "./redact.ts";
 
 const CALL_TIMEOUT_MS = 20_000;
@@ -226,7 +234,7 @@ class AppServer {
     createInterface({ input: child.stdout }).on("line", (line) => this.#receive(line));
     const onAbort = () => {
       this.#end(signal?.reason instanceof Error ? signal.reason : new Error("Stopped."));
-      stopCli(child);
+      void stopCli(child);
     };
     signal?.addEventListener("abort", onAbort, { once: true });
     this.#removeAbort = () => signal?.removeEventListener("abort", onAbort);
@@ -299,7 +307,7 @@ class AppServer {
 
   async close(): Promise<void> {
     this.#removeAbort();
-    stopCli(this.#child);
+    await stopCli(this.#child);
     // Windows can hold the working folder briefly after the process ends.
     await rm(this.cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }).catch(
       () => {},
@@ -328,7 +336,9 @@ class AppServer {
       return;
     }
     this.#calls++;
-    const { text, isError } = await this.answer(tool, input);
+    const { text, isError } = await Promise.resolve()
+      .then(() => this.answer?.(tool, input) ?? TOOL_FAILED)
+      .catch(() => TOOL_FAILED);
     this.#calls--;
     this.#wake?.();
     this.#send({

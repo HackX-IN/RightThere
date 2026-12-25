@@ -155,11 +155,11 @@ export class ClaudeCliEngine implements Engine {
         if (calls > 0 || running.exitCode !== null) return;
         idleTimer = setTimeout(() => {
           timedOut = true;
-          stopCli(running);
+          void stopCli(running);
         }, this.#options.idleTimeoutMs ?? DEFAULT_IDLE_TIMEOUT_MS);
       };
       restartIdleTimer();
-      onAbort = () => stopCli(running);
+      onAbort = () => void stopCli(running);
       signal?.addEventListener("abort", onAbort, { once: true });
 
       let stderr = "";
@@ -210,8 +210,8 @@ export class ClaudeCliEngine implements Engine {
     } finally {
       clearTimeout(idleTimer);
       if (onAbort) signal?.removeEventListener("abort", onAbort);
-      if (child) stopCli(child);
       toolServer?.close();
+      if (child) await stopCli(child);
       // Windows can hold the working folder briefly after the process ends.
       await rm(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }).catch(
         () => {},

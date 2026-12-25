@@ -1,6 +1,8 @@
 import { z } from "zod";
 
 const CALL_MS = 20_000;
+/** A timer cannot wait longer than 24 days, and starts at once when it should. */
+const MAX_RETRY_SECONDS = 86_400;
 const MAX_ANSWER_BYTES = 5_000_000;
 /** How long Telegram keeps a request for new messages open. */
 export const POLL_SECONDS = 50;
@@ -54,7 +56,7 @@ export const callTelegram: TelegramCall = async (token, method, body, signal) =>
   if (!parsed.success) throw new TelegramError(0, "Telegram sent an answer that makes no sense.");
   const { ok, result, error_code: code = 0, description = "", parameters } = parsed.data;
   if (ok) return result;
-  const retry = (parameters?.retry_after ?? 0) * 1000;
+  const retry = Math.min(parameters?.retry_after ?? 0, MAX_RETRY_SECONDS) * 1000;
   throw new TelegramError(code, description.replaceAll(token, "").slice(0, 200), retry);
 };
 

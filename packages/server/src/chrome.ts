@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { createServer, request, type Server } from "node:http";
 import { type AddressInfo, connect, isIP } from "node:net";
 import type { Duplex } from "node:stream";
-import { type BrowserType, chromium } from "playwright-core";
+import type { BrowserType } from "playwright-core";
 import { isPublicAddress, publicLookup } from "./guarded-fetch.ts";
 import { NotStartedError } from "./tool-source.ts";
 
@@ -11,13 +11,16 @@ const CHANNELS = ["chrome", "msedge"] as const;
 
 type Launch = Parameters<BrowserType["launch"]>[0];
 
+/** Without this, Playwright turns off the wall between a page and the computer. */
+const SANDBOX = { chromiumSandbox: true };
+
 /** Starts the first browser that is installed, or the program named for a server without one. */
 export async function withInstalledBrowser<T>(start: (options: Launch) => Promise<T>): Promise<T> {
   const executablePath = process.env.RIGHTTHERE_BROWSER;
-  if (executablePath) return start({ executablePath });
+  if (executablePath) return start({ ...SANDBOX, executablePath });
   for (const channel of CHANNELS) {
     try {
-      return await start({ channel });
+      return await start({ ...SANDBOX, channel });
     } catch (error) {
       if (!(error instanceof Error) || !/is not found at|not supported on/.test(error.message)) {
         throw error;
@@ -27,8 +30,13 @@ export async function withInstalledBrowser<T>(start: (options: Launch) => Promis
   throw new NotStartedError("Install Google Chrome or Microsoft Edge first.");
 }
 
-export const launchBrowser = (options: Launch) =>
-  withInstalledBrowser((found) => chromium.launch({ ...options, ...found }));
+/** Loaded on first use: it needs 50 MB of memory, and most people never open a bot's browser. */
+export const browserEngine = async () => (await import("playwright-core")).chromium;
+
+export const launchBrowser = async (options: Launch) => {
+  const chromium = await browserEngine();
+  return withInstalledBrowser((found) => chromium.launch({ ...options, ...found }));
+};
 
 /**
  * Everything a bot's browser loads goes through here, so a page cannot reach this computer or the
@@ -62,6 +70,8 @@ export class PublicProxy {
         answer.headersSent ? answer.destroy() : answer.writeHead(502).end(),
       );
       incoming.pipe(onward);
+      // The browser went on to another page, so nobody waits for the rest.
+      answer.on("close", () => onward.destroy());
     });
     this.#server.on("connect", (incoming, socket: Duplex, head) => {
       socket.on("error", () => {});

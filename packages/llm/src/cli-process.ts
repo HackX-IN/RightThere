@@ -1,5 +1,5 @@
 // Adapted from Rakazo (Apache-2.0) and changed. See NOTICE.
-import { type ChildProcessWithoutNullStreams, spawn, spawnSync } from "node:child_process";
+import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
 import { accessSync, constants, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, isAbsolute, join } from "node:path";
@@ -97,11 +97,21 @@ export function startCli(
   });
 }
 
-/** Stops the CLI and everything it started. */
-export function stopCli(child: ChildProcessWithoutNullStreams): void {
+/** Stops the CLI and everything it started. Never blocks: other bots may be talking. */
+export async function stopCli(child: ChildProcessWithoutNullStreams): Promise<void> {
   if (child.pid === undefined || child.exitCode !== null || child.signalCode !== null) return;
   if (process.platform === "win32") {
-    spawnSync("taskkill", ["/pid", String(child.pid), "/t", "/f"], { windowsHide: true });
+    const killer = spawn("taskkill", ["/pid", String(child.pid), "/t", "/f"], {
+      windowsHide: true,
+      stdio: "ignore",
+    });
+    await new Promise<void>((resolve) => {
+      killer.once("close", () => resolve());
+      killer.once("error", () => {
+        child.kill();
+        resolve();
+      });
+    });
     return;
   }
   try {
@@ -129,7 +139,7 @@ export function captureCli(
     const child = startCli(cli, args, options);
     let stdout = "";
     const stop = (reason: unknown) => {
-      stopCli(child);
+      void stopCli(child);
       reject(reason);
     };
     const onAbort = () => stop(options.signal?.reason);

@@ -25,8 +25,9 @@ import {
 } from "./connection.ts";
 import { handleInstaller } from "./installer.ts";
 import { LocalServer, ServerError } from "./local-server.ts";
+import { Restarts } from "./restarts.ts";
 
-const windowAction = z.enum(["close", "minimize", "maximize"]);
+const windowAction = z.enum(["close", "minimize", "maximize", "show"]);
 const PERMISSIONS = ["clipboard-sanitized-write", "notifications"];
 const CHECK_TIMEOUT_MS = 10_000;
 
@@ -63,7 +64,7 @@ if (!installing && app.requestSingleInstanceLock()) {
   app.on("web-contents-created", (_event, contents) => {
     contents.on("will-attach-webview", (event) => event.preventDefault());
     contents.setWindowOpenHandler(({ url }) => {
-      if (opensInBrowser(url)) void shell.openExternal(url);
+      if (opensInBrowser(url)) shell.openExternal(url).catch(() => {});
       return { action: "deny" };
     });
     // Both cover the frames in the page too.
@@ -126,9 +127,18 @@ async function start(): Promise<void> {
     setImmediate(() => void server.stop().then(() => open(next)));
     return null;
   });
+  let switching = false;
   handle("use-this-computer", async () => {
+    if (switching) return null;
+    switching = true;
     await rm(remoteFile(), { force: true });
-    setImmediate(() => void openLocal());
+    setImmediate(() => {
+      openLocal()
+        .catch(() => app.quit())
+        .finally(() => {
+          switching = false;
+        });
+    });
     return null;
   });
   handle("save-key", async (from, input) => {
@@ -143,7 +153,11 @@ async function start(): Promise<void> {
   handle("window", (_from, input) => {
     const action = windowAction.parse(input);
     if (action === "close") window?.close();
-    else if (action === "minimize") window?.minimize();
+    else if (action === "show") {
+      if (window?.isMinimized()) window.restore();
+      window?.show();
+      window?.focus();
+    } else if (action === "minimize") window?.minimize();
     else if (window?.isMaximized()) window.unmaximize();
     else window?.maximize();
     return null;
@@ -274,8 +288,17 @@ function showTray(): void {
   if (process.platform !== "darwin") tray.on("click", show);
 }
 
+const restarts = new Restarts();
+
 async function afterCrash(): Promise<void> {
   if (quitting) return;
+  // Schedules and Telegram must go on while nobody looks at this computer.
+  const delay = restarts.next();
+  if (delay !== undefined) {
+    await new Promise((resolve) => setTimeout(resolve, delay));
+    if (!quitting) await openLocal();
+    return;
+  }
   if (await ask("RightThere stopped unexpectedly. Your chats are saved.", "Start again", "Quit")) {
     await openLocal();
   } else app.quit();

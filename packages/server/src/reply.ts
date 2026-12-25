@@ -56,8 +56,13 @@ function toPart(block: string, close: string): ReplyPart {
   if (block.startsWith("<remember>")) {
     return { type: "remember", text: block.slice("<remember>".length).trim() };
   }
-  const match = /^<artifact kind="([a-z]+)" title="([^"\n]{1,120})">([\s\S]*)$/.exec(block);
-  const kind = ARTIFACT_KINDS.find((known) => known === match?.[1]);
-  if (!match || !kind) return { type: "text", text: block + close };
-  return { type: "artifact", kind, title: match[2] ?? "", content: (match[3] ?? "").trim() };
+  const match = /^<artifact ((?:\s*[a-z]+="[^"\n]*")+)\s*>([\s\S]*)$/.exec(block);
+  // Models do not always keep the order of the two.
+  const attributes = new Map(
+    [...(match?.[1] ?? "").matchAll(/([a-z]+)="([^"]*)"/g)].map(([, key, value]) => [key, value]),
+  );
+  const kind = ARTIFACT_KINDS.find((known) => known === attributes.get("kind"));
+  const title = attributes.get("title")?.trim().slice(0, 120);
+  if (!match || !kind || !title) return { type: "text", text: block + close };
+  return { type: "artifact", kind, title, content: (match[2] ?? "").trim() };
 }

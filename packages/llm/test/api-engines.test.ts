@@ -178,3 +178,53 @@ test("Anthropic errors never repeat the key", async () => {
   expect(await engine.status()).toEqual({ state: "signed_out" });
   expect(await anthropic(() => events("end_turn"), "").status()).toEqual({ state: "signed_out" });
 });
+
+test("asks again when the provider is overloaded, but not after other failures", async () => {
+  for (const [status, tries, wanted] of [
+    [503, 2, "Hi"],
+    [500, 1, "failed"],
+    [429, 1, "failed"],
+  ] as const) {
+    let asked = 0;
+    const engine = openAi(
+      () =>
+        ++asked === 1
+          ? new Response("", { status })
+          : stream({ choices: [{ delta: { content: "Hi" }, finish_reason: "stop" }] }),
+      { retryMs: [1, 1] },
+    );
+    const result = await all(engine.run(request)).then(
+      ([first]) => (first?.type === "text" ? first.text : ""),
+      () => "failed",
+    );
+    expect([result, asked]).toEqual([wanted, tries]);
+  }
+});
+
+test("says so when a reply reached the length limit", async () => {
+  const cut = openAi(() =>
+    stream({ choices: [{ delta: { content: "Half" }, finish_reason: "length" }] }),
+  );
+  for (const engine of [cut, anthropic(() => events("max_tokens"))]) {
+    const text = (await all(engine.run(request)))
+      .map((event) => (event.type === "text" ? event.text : ""))
+      .join("");
+    expect(text).toMatch(/^(Half|Hello)\n\n\[The reply stops here/);
+  }
+});
+
+test("a provider that says it is still working is not quiet", async () => {
+  const body = new ReadableStream<Uint8Array>({
+    async start(controller) {
+      const send = (text: string) => controller.enqueue(new TextEncoder().encode(text));
+      for (let i = 0; i < 8; i++) {
+        send(": PROCESSING\n\n");
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      send('data: {"choices":[{"delta":{"content":"Hi"},"finish_reason":"stop"}]}\n\n');
+      controller.close();
+    },
+  });
+  const engine = openAi(() => new Response(body), { idleTimeoutMs: 250 });
+  expect((await all(engine.run(request)))[0]).toEqual({ type: "text", text: "Hi" });
+});

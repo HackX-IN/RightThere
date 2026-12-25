@@ -36,6 +36,23 @@ export class NotStartedError extends Error {
   override name = "NotStartedError";
 }
 
+/**
+ * A pattern comes from the source, and a cruel one can keep the whole process busy for hours. The
+ * source checks its own patterns. An argument may be called "pattern", so only text counts.
+ */
+function withoutPatterns(schema: unknown): unknown {
+  if (Array.isArray(schema)) return schema.map(withoutPatterns);
+  if (typeof schema !== "object" || schema === null) return schema;
+  const named = "patternProperties" in schema;
+  return Object.fromEntries(
+    Object.entries(schema)
+      .filter(([key, value]) => !(key === "pattern" && typeof value === "string"))
+      // Without the patterns for names, any other name has to be let through too.
+      .filter(([key]) => !named || !["patternProperties", "additionalProperties"].includes(key))
+      .map(([key, value]) => [key, withoutPatterns(value)]),
+  );
+}
+
 /** Says what is wrong with the arguments, or nothing. A schema we cannot read lets nothing through. */
 export function findInputError(
   schema: Record<string, unknown>,
@@ -43,7 +60,7 @@ export function findInputError(
 ): string | undefined {
   let checker: z.ZodType;
   try {
-    checker = z.fromJSONSchema(schema as Parameters<typeof z.fromJSONSchema>[0]);
+    checker = z.fromJSONSchema(withoutPatterns(schema) as Parameters<typeof z.fromJSONSchema>[0]);
   } catch {
     return "RightThere cannot check this tool's arguments, so it cannot be used.";
   }

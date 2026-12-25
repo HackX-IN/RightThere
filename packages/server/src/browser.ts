@@ -1,8 +1,8 @@
 import { readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
-import { type BrowserContext, chromium, type Locator, type Page } from "playwright-core";
+import type { BrowserContext, Locator, Page } from "playwright-core";
 import { z } from "zod";
-import { PublicProxy, withInstalledBrowser } from "./chrome.ts";
+import { browserEngine, PublicProxy, withInstalledBrowser } from "./chrome.ts";
 import { type CallResult, NotStartedError, type ToolSource } from "./tool-source.ts";
 
 const IDLE_MS = 30 * 60_000;
@@ -119,6 +119,7 @@ export class BrowserTools implements ToolSource {
           "Only the owner types passwords, codes and card details. Ask them to do it in your browser window.",
         );
       }
+      await checkField(target, wanted.field);
       const isList = await target.evaluate((node) => node.nodeName === "SELECT");
       if (isList) await target.selectOption({ label: wanted.text }, { timeout: ACT_MS });
       else await target.fill(wanted.text, { timeout: ACT_MS });
@@ -184,6 +185,7 @@ export class BrowserTools implements ToolSource {
       return { proxy, server: await proxy.start() };
     })();
     const { proxy, server } = await this.#proxy;
+    const chromium = await browserEngine();
     return withInstalledBrowser((found) =>
       chromium.launchPersistentContext(join(this.#dir, botId), {
         ...found,
@@ -243,6 +245,15 @@ async function find(current: Page, id: string, address?: string): Promise<Locato
   return target;
 }
 
+/** The owner approves the name of the field, so it has to be the one that gets the text. */
+export async function checkField(target: Locator, field: string): Promise<void> {
+  const names = await target.evaluate(namesOf);
+  if (names.length === 0) names.push(NO_NAME);
+  if (!names.map(plain).includes(plain(field))) {
+    throw new NotStartedError(`This field is called "${names[0]}", not "${field}".`);
+  }
+}
+
 async function describe(current: Page): Promise<string> {
   const content = await current.ariaSnapshot({ mode: "ai", timeout: LOAD_MS });
   const cut =
@@ -252,14 +263,21 @@ async function describe(current: Page): Promise<string> {
   return `Address: ${current.url()}\nTitle: ${await current.title()}\n\n${cut}`;
 }
 
+const NO_NAME = "field without a name";
 const plain = (text: string) => text.replace(/\s+/g, " ").trim().toLowerCase();
 
 // The two functions below run in the page. They need the text as people see it, without hidden parts.
 function namesOf(node: Element): string[] {
   const labels = "labels" in node ? [...((node as HTMLInputElement).labels ?? [])] : [];
+  const labelled = (node.getAttribute("aria-labelledby") ?? "").split(/\s+/).filter(Boolean);
+  for (const id of labelled) {
+    const label = document.getElementById(id);
+    if (label) labels.push(label as HTMLLabelElement);
+  }
   return [
+    // The text of a list is all of its options.
     // biome-ignore lint/performance/useDomNodeTextContent: only what can be seen
-    (node as HTMLElement).innerText,
+    node.nodeName === "SELECT" ? null : (node as HTMLElement).innerText,
     node.getAttribute("aria-label"),
     "value" in node && /^(submit|button|reset)$/.test((node as HTMLInputElement).type)
       ? (node as HTMLInputElement).value
@@ -267,6 +285,7 @@ function namesOf(node: Element): string[] {
     // biome-ignore lint/performance/useDomNodeTextContent: only what can be seen
     ...labels.map((label) => label.innerText),
     node.getAttribute("title"),
+    node.getAttribute("placeholder"),
     node.querySelector("img[alt]")?.getAttribute("alt"),
   ].filter((text): text is string => Boolean(text?.trim()));
 }

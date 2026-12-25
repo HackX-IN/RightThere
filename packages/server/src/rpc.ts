@@ -1,6 +1,7 @@
 import { ORPCError, os } from "@orpc/server";
 import type { Engine } from "@rightthere/llm";
 import { z } from "zod";
+import type { Apps } from "./apps.ts";
 import { BackupError } from "./backup.ts";
 import type { BrowserTools } from "./browser.ts";
 import type { Calls } from "./calls.ts";
@@ -32,6 +33,8 @@ export interface Services {
   calls: Calls;
   meetings: Meetings;
   browser?: BrowserTools;
+  /** Only on Windows and macOS. */
+  apps?: Apps;
   /** Makes our own tools known again after a backup replaced the database. */
   addBuiltins?: () => Promise<void>;
   dataDir: string;

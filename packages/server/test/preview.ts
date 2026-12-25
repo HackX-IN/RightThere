@@ -1,12 +1,14 @@
 /**
  * Runs the built app with made-up bots and scripted replies, to look at the screens without using
  * anyone's plan: `node packages/server/test/preview.ts`. Everything is in memory.
- * `--empty` shows the first run, and `--new` the app right after it.
+ * `--empty` shows the first run, and `--new` the app right after it. `--long` adds names, chats and
+ * code that test the layout. `--dist=<folder>` serves another build than `packages/web/dist`.
  */
 import type { IncomingMessage } from "node:http";
 import { join } from "node:path";
 import type { Duplex } from "node:stream";
 import { serve } from "@hono/node-server";
+import { and, asc, eq } from "drizzle-orm";
 import { createApp } from "../src/app.ts";
 import { BrowserTools } from "../src/browser.ts";
 import { CodeRunner } from "../src/code-runner.ts";
@@ -53,8 +55,21 @@ const world = start(
   (row) => sourceOpener(world.vault, world.signIns, "", builtins)(row),
   undefined,
   undefined,
-  { hearing: { ready: () => true, transcribe: async () => "Which train should I take?" } },
+  {
+    askApps: async () => ({
+      windows: (process.platform === "darwin"
+        ? ["/System/Applications/Notes.app", "/System/Applications/Calendar.app"]
+        : [
+            "C:\\Windows\\System32\\notepad.exe",
+            "C:\\Windows\\explorer.exe",
+            "C:\\Program Files\\A Company With A Long Name\\Its Product 2026\\Bin\\Accounting.exe",
+          ]
+      ).map((path, index) => ({ id: String(index), title: "A window", path })),
+    }),
+    hearing: { ready: () => true, transcribe: async () => "Which train should I take?" },
+  },
 );
+const dist = process.argv.find((arg) => arg.startsWith("--dist="))?.slice("--dist=".length);
 const isNew = process.argv.includes("--new");
 if (!isNew) {
   Object.assign(world.services.ears, {
@@ -65,6 +80,7 @@ const builtins = {
   schedules: scheduleTools(world.db, () => world.schedules),
   browser: new BrowserTools(join(import.meta.dirname, "../../../node_modules/.preview-browser")),
   code: new CodeRunner(),
+  apps: world.services.apps,
 };
 const { services, api, db, vault, engine, engines } = world;
 // The helper names its engine "fake"; the app expects a real name.
@@ -223,7 +239,7 @@ if (isNew) {
         input: {
           to: "ana@example.com",
           subject: "Friday",
-          body: "Hi Ana,\n\nI arrive at 11:58 with the IC 512. See you at the station!",
+          body: `Hi Ana,\n\nI arrive at 11:58 with the IC 512. See you at the station!${process.argv.includes("--long") ? "\n\nHere is a line that makes this email long.".repeat(12) : ""}`,
         },
       },
     ])
@@ -284,13 +300,79 @@ if (isNew) {
     ])
     .run();
   await addBuiltins(db, services.toolbox, Object.keys(builtins));
-  await api.memories.add({ botId: mira, text: "Prefers to arrive before noon." });
+  const { id: noon } = await api.memories.add({
+    botId: mira,
+    text: "Prefers to arrive before noon.",
+  });
   await api.memories.add({ botId: mira, text: "Travels with hand luggage only." });
+  // What bots noted while they wrote: one line, and in the group enough of them to fold.
+  const note = (author: string, noted: { id: string | null; text: string }[]) => {
+    const first = db
+      .select({ id: messages.id })
+      .from(messages)
+      .where(and(eq(messages.botId, author), eq(messages.status, "done")))
+      .orderBy(asc(messages.createdAt))
+      .get();
+    if (first) db.update(messages).set({ memories: noted }).where(eq(messages.id, first.id)).run();
+  };
+  note(mira, [
+    { id: noon, text: "Prefers to arrive before noon." },
+    { id: "deleted-since", text: "Likes window seats." },
+  ]);
+  const facts = ["The trip may cost 600 euros.", "Pays by card.", "Counts food separately."];
+  const kept: { id: string | null; text: string }[] = [];
+  for (const text of facts) {
+    kept.push({ id: (await api.memories.add({ botId: otto, text })).id, text });
+  }
+  note(otto, [...kept, { id: null, text: "Wants a receipt for everything." }]);
   await api.skills.save({
     name: "Weekly report",
     description: "When asked for a summary of the week",
     body: "Three points, most important first.",
   });
+  if (process.argv.includes("--long")) {
+    const max = await bot(
+      "Maximiliane von Habsburg-Lothringen Jr.",
+      "owl:#1faa6b",
+      "You answer in full detail. ".repeat(12),
+    );
+    const code = [
+      "Here is every kind of text at once.",
+      "# Heading one\n\n## Heading two\n\n### Heading three",
+      "A paragraph with `inline code`, a ~~crossed out~~ word, **bold** and *italic*, long enough to wrap over more than one line in a bubble.",
+      "> A quote that somebody said a long time ago, and that is long enough to wrap.",
+      "```ts\nexport async function find(query: string, limit = 20): Promise<readonly Train[]> { return await db.select().from(trains).where(like(trains.name, query)).limit(limit); }\n\nconst short = 1;\n```",
+      "1. First\n   - Nested one\n   - Nested two\n2. Second\n\n- [x] Done\n- [ ] Not done",
+      "| Train | Leaves | Arrives | Platform | Operator | Seats | Price |\n| --- | --- | --- | --- | --- | --- | ---: |\n| IC 512 | 09:12 | 11:58 | 4 | Comboios de Portugal | 120 | 24.00 |\n| AP 121 | 10:12 | 12:40 | 11 | Comboios de Portugal | 8 | 31.50 |",
+      "---",
+      "https://example.com/a/very/long/address/without/any/spaces/that/has/to/break/somewhere/or/it/pushes/the/bubble/out?query=1234567890",
+    ].join("\n\n");
+    const long = await api.threads.create({ title: "Maximiliane", botIds: [max] });
+    const rows: [string | null, string, string?][] = [];
+    for (let turn = 0; turn < 30; turn += 1) {
+      rows.push([null, `Question ${turn + 1}`], [max, `Answer ${turn + 1}.`]);
+    }
+    await say(long.id, [
+      ...rows,
+      [null, "Ok"],
+      [max, code],
+      [null, `${"A long question that wraps over a few lines. ".repeat(6)}\n\n${"x".repeat(140)}`],
+      [max, "This one stopped halfway", "stopped"],
+      [null, "And again?"],
+      [max, "", "failed"],
+    ]);
+    const crowd = await api.threads.create({
+      title: "The whole family plans the summer holiday",
+      botIds: [max, mira, otto, june],
+    });
+    await say(crowd.id, [
+      [null, "@Mira what do you think?"],
+      [max, "I would go by train."],
+      [max, "Two messages in a row from the same bot."],
+      [mira, "The night train is cheaper."],
+      [otto, code],
+    ]);
+  }
 }
 
 const hosts = [`127.0.0.1:${port}`];
@@ -299,7 +381,7 @@ const app = createApp({
   token,
   hosts,
   origins: hosts.map((host) => `http://${host}`),
-  webDir: join(import.meta.dirname, "../../web/dist"),
+  webDir: dist ?? join(import.meta.dirname, "../../web/dist"),
   report: (line) => console.error(line),
 });
 const server = serve({ fetch: app.fetch, port, hostname: "127.0.0.1" }, () =>

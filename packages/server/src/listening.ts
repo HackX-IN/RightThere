@@ -1,9 +1,9 @@
-import { randomBytes } from "node:crypto";
+import { randomBytes, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
 import { type WebSocket, WebSocketServer } from "ws";
 import { z } from "zod";
-import { type Allowed, isOwnPage, toFloats } from "./calls.ts";
+import { type Allowed, isOwnPage, keepAlive, refuse, toFloats } from "./calls.ts";
 import type { JoinMeeting } from "./meet.ts";
 import { NotStartedError } from "./tool-source.ts";
 
@@ -81,17 +81,18 @@ export class Listening {
 
   upgrade(request: IncomingMessage, socket: Duplex, head: Buffer, allowed: Allowed): void {
     if (!isOwnPage(request, LISTEN_PATH, allowed)) {
-      socket.end("HTTP/1.1 403 Forbidden\r\n\r\n");
+      refuse(socket);
       return;
     }
     this.#sockets.handleUpgrade(request, socket, head, (client) => {
       const timer = setTimeout(() => client.close(4401), HELLO_MS);
       client.on("error", () => client.terminate());
       client.once("close", () => clearTimeout(timer));
+      keepAlive(client);
       client.once("message", (data, isBinary) => {
         clearTimeout(timer);
         const expected = this.#expected;
-        if (isBinary || !expected || ticketIn(String(data)) !== expected.ticket) {
+        if (isBinary || !expected || !isSame(ticketIn(String(data)), expected.ticket)) {
           return client.close(4401);
         }
         expected.opened(client);
@@ -103,6 +104,11 @@ export class Listening {
     for (const client of this.#sockets.clients) client.terminate();
     this.#sockets.close();
   }
+}
+
+function isSame(given: string | undefined, ticket: string): boolean {
+  const [a, b] = [Buffer.from(given ?? ""), Buffer.from(ticket)];
+  return a.length === b.length && timingSafeEqual(a, b);
 }
 
 function ticketIn(text: string): string | undefined {

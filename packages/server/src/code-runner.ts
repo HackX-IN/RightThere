@@ -84,6 +84,7 @@ export class CodeRunner implements ToolSource {
     signal?: AbortSignal,
   ): Promise<CallResult> {
     const job = input.parse(args);
+    signal?.throwIfAborted();
     this.#browser ??= launchBrowser({
       headless: true,
       // Nothing listens there. What is not answered below has nowhere to go.
@@ -95,11 +96,13 @@ export class CodeRunner implements ToolSource {
       this.#browser = undefined;
     });
     const browser = await starting;
+    signal?.throwIfAborted();
     browser.once("disconnected", () => {
       if (this.#browser === starting) this.#browser = undefined;
     });
     const context = await browser.newContext({ acceptDownloads: false });
     const stop = () => void context.close().catch(() => {});
+    if (signal?.aborted) stop();
     signal?.addEventListener("abort", stop, { once: true });
     let timer: NodeJS.Timeout | undefined;
     try {

@@ -1,8 +1,8 @@
-import { eq, gte } from "drizzle-orm";
+import { desc, eq, gte } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "./db.ts";
 import { base } from "./rpc.ts";
-import { messages, settings } from "./schema.ts";
+import { extraUsage, messages, schedules, settings } from "./schema.ts";
 
 const DAY_MS = 86_400_000;
 
@@ -18,6 +18,30 @@ export function readOwner(db: Db): Owner {
   return row ? ownerFields.parse(JSON.parse(row.value)) : { name: "", about: "" };
 }
 
+export const zone = z.string().refine((value) => {
+  try {
+    return Boolean(new Intl.DateTimeFormat("en", { timeZone: value }));
+  } catch {
+    return false;
+  }
+}, "Unknown time zone.");
+
+/**
+ * The zone that the app reported last, because this program may run on a server elsewhere. Before
+ * that, the zone of the newest schedule.
+ */
+export function ownerZone(db: Db): string {
+  const saved = db.select().from(settings).where(eq(settings.name, "zone")).get();
+  if (saved) return saved.value;
+  const last = db
+    .select({ zone: schedules.zone })
+    .from(schedules)
+    .orderBy(desc(schedules.createdAt))
+    .limit(1)
+    .get();
+  return last?.zone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+}
+
 export const ownerRoutes = {
   get: base.handler(({ context: { db } }) => readOwner(db)),
   save: base.input(ownerFields).handler(({ context: { db, events }, input }) => {
@@ -28,10 +52,19 @@ export const ownerRoutes = {
       .run();
     events.changed();
   }),
+  /** The app sends the zone of its device when it opens. */
+  setZone: base
+    .input(z.object({ zone: zone.max(64) }))
+    .handler(({ context: { db }, input: { zone: value } }) => {
+      db.insert(settings)
+        .values({ name: "zone", value })
+        .onConflictDoUpdate({ target: settings.name, set: { value } })
+        .run();
+    }),
 };
 
 export const usageRoutes = {
-  /** Replies and tokens by bot and by day, newest day last. Days follow the owner's clock. */
+  /** Replies and tokens by bot and by day, newest day last. Summaries and meetings count as tokens. Days follow the owner's clock. */
   get: base
     .input(
       z.object({
@@ -70,6 +103,12 @@ export const usageRoutes = {
           replies: known.replies + 1,
           tokens: known.tokens + tokens,
         });
+      }
+      const extra = db.select().from(extraUsage).where(gte(extraUsage.createdAt, from)).all();
+      for (const { botId, botName, inputTokens, outputTokens } of extra) {
+        const key = botId ?? botName;
+        const known = byBot.get(key) ?? { name: botName, replies: 0, tokens: 0 };
+        byBot.set(key, { ...known, tokens: known.tokens + inputTokens + outputTokens });
       }
       return {
         byDay,

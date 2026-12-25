@@ -8,7 +8,7 @@ import {
   type ModelInfo,
 } from "./engine.ts";
 import { httpError } from "./openai-api.ts";
-import { MAX_ROUNDS, PARAGRAPH } from "./parse.ts";
+import { CUT_OFF, MAX_ROUNDS, PARAGRAPH } from "./parse.ts";
 
 const CHECK_TIMEOUT_MS = 15_000;
 const DEFAULT_IDLE_TIMEOUT_MS = 120_000;
@@ -95,7 +95,7 @@ export class AnthropicApiEngine implements Engine {
         }
         const { content, usage, stop_reason } = await stream.finalMessage();
         if (stop_reason === "refusal") {
-          throw new EngineError("failed", "Claude declined to answer this.");
+          throw new EngineError("failed", "Claude declined to answer this.", true);
         }
         total.inputTokens +=
           usage.input_tokens +
@@ -104,6 +104,9 @@ export class AnthropicApiEngine implements Engine {
         total.outputTokens += usage.output_tokens;
         // Only this reason says that the arguments are complete.
         if (!tools || stop_reason !== "tool_use") {
+          if (stop_reason === "max_tokens" || stop_reason === "model_context_window_exceeded") {
+            yield { type: "text", text: (wrote ? PARAGRAPH : "") + CUT_OFF };
+          }
           yield { type: "done", ...total };
           return;
         }
@@ -122,7 +125,7 @@ export class AnthropicApiEngine implements Engine {
         }
         messages.push({ role: "assistant", content }, { role: "user", content: results });
       }
-      throw new EngineError("failed", "The bot used tools without coming to an answer.");
+      throw new EngineError("failed", "The bot used tools without coming to an answer.", true);
     } catch (error) {
       signal?.throwIfAborted();
       if (idle.signal.aborted) throw new EngineError("timeout", "Anthropic stopped responding.");
@@ -149,7 +152,7 @@ export class AnthropicApiEngine implements Engine {
 function toEngineError(error: unknown): EngineError {
   if (error instanceof EngineError) return error;
   if (error instanceof Anthropic.APIConnectionError) {
-    return new EngineError("failed", "Anthropic could not be reached.");
+    return new EngineError("failed", "Anthropic could not be reached.", true);
   }
   if (error instanceof Anthropic.APIError) return httpError(error.status);
   return new EngineError("failed", "Anthropic could not reply.");

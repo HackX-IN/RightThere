@@ -86,6 +86,54 @@ describe("schedules", () => {
     world.chat.stop();
   });
 
+  it("runs a single task late rather than never, and says that it is late", async () => {
+    const world = start(async function* () {
+      yield "Call Kim.";
+    });
+    const botId = await world.addBot("Mira");
+    const rule: ScheduleRule = { repeat: "once", date: "2099-01-05", time: "09:00" };
+    const { id } = await world.api.schedules.add({ ...fields, botId, rule });
+    const due = world.schedules.list()[0]?.nextAt ?? 0;
+    world.schedules.check(due + 20 * 3_600_000);
+    const [run] = await world.api.schedules.runs({ id });
+    expect(run?.outcome).toBe("ran");
+    const [task] = await world.settled(run?.threadId ?? "");
+    expect(task?.text).toMatch(/^Summarise my inbox\.[\s\S]*due at Monday.* 09:00, UTC/);
+    expect(world.schedules.list()[0]?.nextAt).toBeNull();
+  });
+
+  it("does not queue a second run while one is open, however often it is asked", async () => {
+    const world = start(async function* (_request, signal) {
+      yield "";
+      await untilAborted(signal);
+    });
+    const botId = await world.addBot("Mira");
+    const { id } = await world.api.schedules.add({ ...fields, botId });
+    for (let i = 0; i < 4; i++) await world.api.schedules.runNow({ id });
+    const runs = await world.api.schedules.runs({ id });
+    expect(runs.map(({ outcome }) => outcome)).toEqual(["busy", "busy", "busy", "ran"]);
+    world.chat.stop();
+  });
+
+  it("stays paused when it is edited, but a finished single task can be used again", async () => {
+    const world = start(async function* () {
+      yield "ok";
+    });
+    const botId = await world.addBot("Mira");
+    const { id } = await world.api.schedules.add({ ...fields, botId });
+    const nextAt = () => world.schedules.list()[0]?.nextAt;
+    world.schedules.setOn(id, false);
+    await world.api.schedules.update({ id, ...fields, botId, title: "New" });
+    expect(world.schedules.list()[0]).toMatchObject({ title: "New", nextAt: null });
+    const once = (date: string): ScheduleRule => ({ repeat: "once", date, time: "09:00" });
+    world.db
+      .update(table)
+      .set({ rule: once("2020-01-05") })
+      .run();
+    await world.api.schedules.update({ id, ...fields, botId, rule: once("2099-01-05") });
+    expect(nextAt()).toBe(at("2099-01-05T09:00:00Z"));
+  });
+
   it("does not let one that cannot start stop the others", async () => {
     const world = start(async function* () {
       yield "Done.";
@@ -158,6 +206,17 @@ describe("our own tools", () => {
     await world.api.approvals.approve({ id: action?.id ?? "" });
     expect((await world.api.schedules.list())[0]).toMatchObject({ botId: late, title: "Inbox" });
     world.chat.stop();
+  });
+
+  it("says that nothing was saved when the time is over, so the bot can correct it", async () => {
+    const world = start(async function* () {});
+    const botId = await world.addBot("Mira");
+    const tools = scheduleTools(world.db, () => world.schedules);
+    const plan = { title: "Kim", task: "Call Kim.", rule: { repeat: "once", time: "09:00" } };
+    const add = (date: string) =>
+      tools.call("add", { ...plan, rule: { ...plan.rule, date } }, undefined, botId);
+    await expect(add("2020-01-05")).rejects.toThrow(NotStartedError);
+    expect((await add("2099-01-05")).text).toMatch(/next at Monday.* 09:00/);
   });
 
   it("refuses to remove a schedule of another bot", async () => {

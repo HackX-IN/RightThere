@@ -5,7 +5,9 @@ import type { Db } from "./db.ts";
 import type { Events } from "./events.ts";
 import { findMentions } from "./mentions.ts";
 import { outside } from "./outside.ts";
+import { ownerZone } from "./owner.ts";
 import {
+  artifacts,
   bots,
   messages,
   telegramBots,
@@ -27,13 +29,18 @@ import {
 import { verifyPageData } from "./telegram-page.ts";
 import { type Approval, type Toolbox, ToolboxError } from "./toolbox.ts";
 import type { Vault } from "./vault.ts";
+import { visible, visibleText } from "./visible.ts";
 
 /** Telegram allows 4096. */
 const MAX_TEXT = 4000;
+/** A longer artifact would fill the phone. It waits in the app. */
+const MAX_ARTIFACT = 6000;
 const MAX_WAIT_MS = 60_000;
 /** Older replies are left out, so that a long break does not end in a flood. */
 const DELIVER_MS = 2 * 86_400_000;
 const MAX_STRANGERS = 5;
+/** After a quiet week Telegram counts on from a random number, which can be far lower. */
+const RECOUNT = 1000;
 const OWNER = "owner, in Telegram";
 const COMMANDS = [
   { command: "bots", description: "Choose who answers" },
@@ -43,6 +50,7 @@ const COMMANDS = [
 ];
 
 type Connection = typeof telegramBots.$inferSelect;
+type ArtifactRow = typeof artifacts.$inferSelect;
 type ReplyRow = typeof messages.$inferSelect;
 const tokenName = (id: string) => `telegram.${id}.token`;
 
@@ -56,9 +64,13 @@ export class Telegram {
   readonly #call: TelegramCall;
   readonly #running = new Map<string, AbortController>();
   readonly #problems = new Map<string, string>();
+  /** The people who blocked a connection, so that Settings can say why nothing arrives. */
+  readonly #blocked = new Map<string, Set<number>>();
   readonly #strangers = new Map<number, string>();
   readonly #delivering = new Map<string, { again: boolean }>();
   readonly #retries = new Map<string, NodeJS.Timeout>();
+  /** Until when Telegram asked us to send nothing, on a clock that nobody can change. */
+  readonly #quiet = new Map<string, number>();
   readonly #closing = new AbortController();
   /** Signatures that were used, until they are too old to work anyway. */
   readonly #pages = new Map<string, number>();
@@ -95,7 +107,7 @@ export class Telegram {
         id,
         botId,
         username,
-        problem: this.#problems.get(id) ?? "",
+        problem: this.#problems.get(id) || this.#blockedText(id, username),
       })),
       users: this.#db.select().from(telegramUsers).all(),
       /** People who wrote but are not allowed. Their names are their own choice and prove nothing. */
@@ -186,6 +198,7 @@ export class Telegram {
       running.abort();
       this.#running.delete(id);
       this.#problems.delete(id);
+      this.#blocked.delete(id);
       clearTimeout(this.#retries.get(id));
       this.#vault.delete(tokenName(id));
     }
@@ -201,7 +214,12 @@ export class Telegram {
   async #watch(): Promise<void> {
     for await (const event of this.#events.listen(this.#closing.signal)) {
       if (event.type !== "changed") continue;
-      this.#sync();
+      try {
+        this.#sync();
+      } catch {
+        // The database could not be read or written now. The next change tries again.
+        continue;
+      }
       for (const id of this.#running.keys()) void this.#deliver(id);
     }
   }
@@ -240,15 +258,28 @@ export class Telegram {
     const { update_id: number } = z.object({ update_id: z.int() }).parse(item);
     const parsed = update.safeParse(item);
     let after: (() => Promise<unknown>) | undefined;
-    this.#db.transaction((tx) => {
-      const connection = this.#current(id);
-      if (!connection || number < connection.offset) return;
-      tx.update(telegramBots)
+    const seen = () =>
+      this.#db
+        .update(telegramBots)
         .set({ offset: number + 1 })
         .where(eq(telegramBots.id, id))
         .run();
-      if (parsed.success) after = this.#handle(connection, token, parsed.data);
-    });
+    try {
+      this.#db.transaction(() => {
+        const connection = this.#current(id);
+        const behind = connection ? connection.offset - number : 1;
+        if (!connection || (behind > 0 && behind < RECOUNT)) return;
+        seen();
+        if (parsed.success) after = this.#handle(connection, token, parsed.data);
+      });
+    } catch {
+      // One message that cannot be handled must not hold up all the later ones.
+      seen();
+      const from = parsed.data?.message?.from;
+      if (from && parsed.data?.message?.chat.id === from.id && this.isAllowed(from.id)) {
+        after = () => this.#send(token, from.id, "Something went wrong. Please send that again.");
+      }
+    }
     after?.().catch(() => {});
   }
 
@@ -284,7 +315,7 @@ export class Telegram {
       }
       return async () => {
         try {
-          if (action === "d") this.#toolbox.decline(target, OWNER);
+          if (action === "d") this.#chat.decline(target, OWNER);
           else {
             await closeClick("Working on it");
             await this.#chat.approve(target, OWNER);
@@ -296,6 +327,8 @@ export class Telegram {
         }
       };
     }
+    // Whoever writes to us has not blocked us any more.
+    if (message) this.#setBlocked(connection.id, chat.id, false);
     const text = message?.text?.trim();
     if (!text) return say("I can only read text here.");
     const everyone = this.#db.select().from(bots).orderBy(asc(bots.createdAt)).all();
@@ -374,6 +407,7 @@ export class Telegram {
 
   /** Sends what is new. One run at a time for each connection, so nothing goes out twice. */
   async #deliver(id: string): Promise<void> {
+    if ((this.#quiet.get(id) ?? 0) > performance.now()) return;
     const busy = this.#delivering.get(id);
     if (busy) {
       busy.again = true;
@@ -393,13 +427,21 @@ export class Telegram {
           .from(telegramChats)
           .where(eq(telegramChats.telegramBotId, id))
           .all()) {
-          if (this.isAllowed(chatId)) await this.#deliverTo(connection, token, chatId);
+          if (!this.isAllowed(chatId)) continue;
+          await this.#deliverTo(connection, token, chatId);
         }
       }
     } catch (error) {
       if (this.#closing.signal.aborted) return;
-      const wait = Math.max(error instanceof TelegramError ? error.retryAfterMs : 0, 15_000);
-      const timer = setTimeout(() => void this.#deliver(id), wait);
+      const asked = error instanceof TelegramError ? error.retryAfterMs : 0;
+      if (asked > 0) this.#quiet.set(id, performance.now() + asked);
+      const timer = setTimeout(
+        () => {
+          this.#quiet.delete(id);
+          void this.#deliver(id);
+        },
+        Math.max(asked, 15_000),
+      );
       timer.unref();
       this.#retries.set(id, timer);
     } finally {
@@ -430,15 +472,33 @@ export class Telegram {
       .all()
       .filter((reply) => this.#belongs(connection, reply, done));
 
+    const made = replies.length
+      ? this.#db
+          .select()
+          .from(artifacts)
+          .where(
+            inArray(
+              artifacts.messageId,
+              replies.map((reply) => reply.id),
+            ),
+          )
+          .all()
+      : [];
     for (const reply of replies) {
       const item = `message:${reply.id}`;
       // A call is heard, not read. Only what needs an OK comes here too.
       if (done.has(item) || reply.via === "call") continue;
-      const parts = split(replyText(reply, !connection.botId || reply.via === "schedule"));
+      const parts = split(
+        replyText(
+          reply,
+          !connection.botId || reply.via === "schedule",
+          made.filter(({ messageId }) => messageId === reply.id),
+        ),
+      );
       for (const [index, part] of parts.entries()) {
         const name = `${item}:${index}`;
         if (done.has(name)) continue;
-        await this.#send(token, chatId, part);
+        await this.#sendOnce(connection.id, token, chatId, part);
         this.#markSent(connection.id, chatId, name);
       }
       this.#markSent(connection.id, chatId, item);
@@ -457,15 +517,22 @@ export class Telegram {
   ): Promise<void> {
     const item = `approval:${action.id}`;
     if (action.status === "waiting" && !done.has(item)) {
-      const text = describe(action);
+      const until = new Date(action.expiresAt).toLocaleTimeString("en-GB", {
+        timeStyle: "short",
+        timeZone: ownerZone(this.#db),
+      });
+      const text = `${describe(action)}\n\nPlease answer before ${until}.`;
       const deny = { text: "Deny", callback_data: `d:${action.id}` };
       const allow = { text: "Allow", callback_data: `a:${action.id}` };
       // The owner must see all of what they allow. A long action is answered in the app.
       const fits = text.length <= MAX_TEXT;
-      const message = await this.#send(
+      const message = await this.#sendOnce(
+        connection.id,
         token,
         chatId,
-        fits ? text : `${text.slice(0, 1000)}\n[Too long for Telegram. Allow it in the app.]`,
+        fits
+          ? text
+          : `${text.slice(0, 1000)}\n[Too long for Telegram. Allow it in the app before ${until}.]`,
         { reply_markup: { inline_keyboard: [fits ? [deny, allow] : [deny]] } },
       );
       this.#markSent(connection.id, chatId, item, message);
@@ -484,7 +551,7 @@ export class Telegram {
       });
     } catch (error) {
       // The owner may have deleted the message. That is no reason to hold up the rest.
-      if (!(error instanceof TelegramError) || error.code !== 400) throw error;
+      if (!isRefused(error)) throw error;
     }
     this.#markSent(connection.id, chatId, answered);
   }
@@ -509,6 +576,44 @@ export class Telegram {
     return sent.parse(message).message_id;
   }
 
+  /**
+   * Telegram never takes a message that it refused, so trying again would block all others. The caller
+   * marks it as dealt with, and the app still has it.
+   */
+  async #sendOnce(id: string, token: string, chatId: number, text: string, more = {}) {
+    try {
+      const message = await this.#send(token, chatId, text, more);
+      this.#setBlocked(id, chatId, false);
+      return message;
+    } catch (error) {
+      if (!isRefused(error)) throw error;
+      if (isBlocked(error)) this.#setBlocked(id, chatId, true);
+      return undefined;
+    }
+  }
+
+  #setBlocked(id: string, chatId: number, blocked: boolean): void {
+    const people = this.#blocked.get(id) ?? new Set();
+    if (people.has(chatId) === blocked) return;
+    if (blocked) people.add(chatId);
+    else people.delete(chatId);
+    this.#blocked.set(id, people);
+    this.#events.changed();
+  }
+
+  #blockedText(id: string, username: string): string {
+    const people = this.#blocked.get(id);
+    if (!people?.size) return "";
+    const names = this.#db
+      .select()
+      .from(telegramUsers)
+      .where(inArray(telegramUsers.userId, [...people]))
+      .all()
+      .map(({ name, userId }) => name || String(userId));
+    if (names.length === 0) return "";
+    return `Messages do not reach ${names.join(", ")}. Open @${username} in Telegram, unblock it and press Start.`;
+  }
+
   #sentRow(telegramBotId: string, chatId: number, item: string) {
     return this.#db
       .select()
@@ -523,7 +628,12 @@ export class Telegram {
       .get();
   }
 
-  #markSent(telegramBotId: string, chatId: number, item: string, sentId?: number): void {
+  #markSent(
+    telegramBotId: string,
+    chatId: number,
+    item: string,
+    sentId?: number | undefined,
+  ): void {
     this.#db
       .insert(telegramSent)
       .values({ telegramBotId, chatId, item, sentId })
@@ -565,11 +675,24 @@ const OUTCOME: Record<Exclude<Approval["status"], "waiting" | "running">, string
 };
 
 const describe = ({ source, tool, input }: Approval) =>
-  `May I do this?\n\n${source}: ${tool.replaceAll("_", " ")}\n${JSON.stringify(input, null, 2)}`;
+  `May I do this?\n\n${source}: ${visibleText(tool.replaceAll("_", " "))}\n${JSON.stringify(visible(input), null, 2)}`;
 
-function replyText(reply: ReplyRow, named: boolean): string {
-  const text = plainText(reply.text).trim();
-  if (reply.status === "failed" && !text) return "I could not reply. The app shows why.";
+/** Telegram cannot show an artifact. When it is all there is, a readable one goes along as text. */
+function describeArtifact({ kind, title, content }: ArtifactRow, alone: boolean): string {
+  const readable = kind === "document" || kind === "table";
+  if (!alone || !readable || content.length > MAX_ARTIFACT)
+    return `"${title}" is ready in the app.`;
+  return `${title}\n\n${plainText(content)}`;
+}
+
+function replyText(reply: ReplyRow, named: boolean, made: ArtifactRow[]): string {
+  const said = plainText(reply.text).trim();
+  if (reply.status === "failed" && !said) return "I could not reply. The app shows why.";
+  const text = [
+    ...(said ? [said] : []),
+    ...made.map((artifact) => describeArtifact(artifact, !said)),
+    ...(reply.status === "failed" ? ["This reply broke off. The app shows why."] : []),
+  ].join("\n\n");
   if (!text) return "";
   return named ? `${reply.authorName}:\n${text}` : text;
 }
@@ -600,6 +723,12 @@ export function split(text: string): string[] {
   return rest ? [...parts, rest] : parts;
 }
 
+/** 403 also stands for a person who deleted their account, and 400 for one who never pressed Start. */
+const isBlocked = (error: TelegramError) =>
+  error.code === 403 || /chat not found/i.test(error.message);
+const isRefused = (error: unknown): error is TelegramError =>
+  error instanceof TelegramError && (error.code === 400 || error.code === 403);
+
 function explain(error: unknown): string {
   if (!(error instanceof TelegramError)) return "Telegram sent something unexpected.";
   if (error.code === 401 || error.code === 404) return "Telegram does not accept this token.";
@@ -610,14 +739,12 @@ function explain(error: unknown): string {
 
 function pause(ms: number, signal: AbortSignal): Promise<void> {
   return new Promise((resolve) => {
-    const timer = setTimeout(resolve, ms);
-    signal.addEventListener(
-      "abort",
-      () => {
-        clearTimeout(timer);
-        resolve();
-      },
-      { once: true },
-    );
+    const end = () => {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", end);
+      resolve();
+    };
+    const timer = setTimeout(end, ms);
+    signal.addEventListener("abort", end);
   });
 }

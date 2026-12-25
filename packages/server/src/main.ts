@@ -1,16 +1,25 @@
 import { randomBytes } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import type { IncomingMessage } from "node:http";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import type { Duplex } from "node:stream";
 import { serve } from "@hono/node-server";
 import { createApp } from "./app.ts";
+import { Apps } from "./apps.ts";
 import { BrowserTools } from "./browser.ts";
 import { Calls } from "./calls.ts";
 import { Chat } from "./chat.ts";
 import { CodeRunner } from "./code-runner.ts";
-import { openDatabase } from "./db.ts";
+import { copyDaily, openOwnData } from "./db.ts";
 import { Ears } from "./ears.ts";
 import { Events } from "./events.ts";
 import { LISTEN_PATH, Listening } from "./listening.ts";
@@ -31,8 +40,30 @@ const dataDir = resolve(process.env.RIGHTTHERE_DATA_DIR ?? join(homedir(), ".rig
 const port = Number(process.env.RIGHTTHERE_PORT ?? 8786);
 if (!Number.isInteger(port) || port < 1 || port > 65_535) throw new Error("Bad RIGHTTHERE_PORT.");
 
+// The port comes first: a second or newer copy must not touch the database of the one that runs.
+let answer: (request: Request) => Response | Promise<Response> = () =>
+  new Response(null, { status: 503 });
+const server = serve({ fetch: (request) => answer(request), port, hostname: "127.0.0.1" });
+await new Promise<void>((resolve) => {
+  server.once("listening", resolve);
+  server.once("error", (error: NodeJS.ErrnoException) => {
+    console.error(`Could not listen on port ${port}: ${error.code}`);
+    process.exit(error.code === "EADDRINUSE" ? 98 : 1);
+  });
+});
+
+process.once("uncaughtException", (error) => {
+  console.error(error);
+  // The app shows this. Errors while starting are about files on this computer.
+  if (!started) process.parentPort?.postMessage({ type: "failed", reason: error.message });
+  process.exitCode = 1;
+  setTimeout(() => process.exit(1), 100);
+});
+let started = false;
+
 mkdirSync(dataDir, { recursive: true, mode: 0o700 });
-const db = openDatabase(join(dataDir, "rightthere.db"));
+const dataFile = join(dataDir, "rightthere.db");
+const db = await openOwnData(dataFile, () => process.parentPort?.postMessage({ type: "updating" }));
 const vault = new Vault(
   db,
   loadVaultKey(db, { keyFile: process.env.RIGHTTHERE_VAULT_KEY_FILE, account: dataDir }),
@@ -43,10 +74,13 @@ const signIns = new SignIns(vault);
 // Without a screen, as on a server, the browser runs hidden and nobody can sign in to sites with it.
 const noScreen = process.platform === "linux" && !process.env.DISPLAY;
 const browser = new BrowserTools(join(dataDir, "browser"), noScreen);
+const apps =
+  process.platform === "win32" || process.platform === "darwin" ? new Apps(db) : undefined;
 const builtins = {
   schedules: scheduleTools(db, () => schedules),
   browser,
   code: new CodeRunner(),
+  ...(apps && { apps }),
   meetings: meetingTools(() => meetings),
 };
 const toolbox = new Toolbox(db, events, sourceOpener(vault, signIns, dataDir, builtins));
@@ -119,6 +153,7 @@ const app = createApp({
     calls,
     meetings,
     browser,
+    ...(apps && { apps }),
     addBuiltins: addOwnTools,
     dataDir,
     reports,
@@ -130,29 +165,37 @@ const app = createApp({
   origins,
   report,
 });
-const server = serve({ fetch: app.fetch, port, hostname: "127.0.0.1" }, () => {
-  console.log(`RightThere is running on http://127.0.0.1:${port}. Data: ${dataDir}`);
-  const known = db.select({ id: bots.id }).from(bots).all();
-  browser
-    .keepOnly(known.map(({ id }) => id))
-    .catch(() => report("Browser data of a deleted bot could not be removed."));
-  chat.resume();
-  schedules.start();
-  telegram.start();
-  meetings.start();
-  // Only the desktop app is at the other end. It cannot trust a port that something else may hold.
-  process.parentPort?.postMessage({ type: "ready", port, token });
-});
 server.on("upgrade", (request: IncomingMessage, socket: Duplex, head: Buffer) =>
   (request.url === LISTEN_PATH ? listening : calls).upgrade(request, socket, head, {
     hosts,
     origins,
   }),
 );
-server.once("error", (error: NodeJS.ErrnoException) => {
-  console.error(`Could not listen on port ${port}: ${error.code}`);
-  process.exit(error.code === "EADDRINUSE" ? 98 : 1);
+// One forgotten failure must not end every bot. Its message may hold content, so only its place is kept.
+process.on("unhandledRejection", (reason) => {
+  const place =
+    reason instanceof Error ? reason.stack?.split("\n").find((line) => /^ +at /.test(line)) : "";
+  report(`Unhandled ${reason instanceof Error ? reason.name : typeof reason}${place ?? ""}`);
 });
+answer = (request) => app.fetch(request);
+started = true;
+console.log(`RightThere is running on http://127.0.0.1:${port}. Data: ${dataDir}`);
+browser
+  .keepOnly(
+    db
+      .select({ id: bots.id })
+      .from(bots)
+      .all()
+      .map((bot) => bot.id),
+  )
+  .catch(() => report("Browser data of a deleted bot could not be removed."));
+chat.resume();
+schedules.start();
+const stopCopies = copyDaily(db, dataFile, report);
+telegram.start();
+meetings.start();
+// Only the desktop app is at the other end. It cannot trust a port that something else may hold.
+process.parentPort?.postMessage({ type: "ready", port, token });
 
 let closing = false;
 async function close(): Promise<void> {
@@ -161,6 +204,7 @@ async function close(): Promise<void> {
   schedules.stop();
   telegram.close();
   calls.close();
+  await stopCopies();
   await meetings.close();
   listening.close();
   await chat.close();
@@ -173,8 +217,12 @@ process.once("SIGTERM", close);
 process.parentPort?.once("message", () => void close().finally(() => process.exit(0)));
 
 function loadToken(path: string): string {
-  if (!existsSync(path))
-    writeFileSync(path, randomBytes(32).toString("base64url"), { mode: 0o600 });
+  // An empty file is what a power cut can leave of the first start.
+  if (!existsSync(path) || statSync(path).size === 0) {
+    const part = `${path}.new`;
+    writeFileSync(part, randomBytes(32).toString("base64url"), { mode: 0o600, flush: true });
+    renameSync(part, path);
+  }
   if (process.platform !== "win32") chmodSync(path, 0o600);
   const token = readFileSync(path, "utf8").trim();
   if (token.length < 32) throw new Error("The access token file is damaged. Delete it.");

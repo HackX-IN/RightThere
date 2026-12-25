@@ -315,7 +315,7 @@ export class Meetings {
     chat.startTask(
       threadId,
       bot.id,
-      `The meeting "${meeting.title}" is over. Write the notes as a document artifact: a short summary, the decisions, and a list of action items with who does it and by when. ${meeting.url ? "" : `"You" in the transcript is me, "Others" are all the other people. `}The names of the speakers are not known, so name a person only when it is clear from what was said. Do not invent anything.\n\n${outside("meeting transcript", parts[0] ?? "")}`,
+      `A meeting is over. Write the notes as a document artifact: the decisions, the action items as a table with task, person and date, the open questions, and then a short overview. Write "not stated" for a person or date that nobody named. ${meeting.url ? "" : `"You" in the transcript is me, "Others" are all the other people. `}The names of the speakers are not known, so name a person only when it is clear from what was said. Do not invent anything.\n\n${outside("meeting title", meeting.title)}\n\n${outside("meeting transcript", parts[0] ?? "")}`,
       "meeting",
     );
   }

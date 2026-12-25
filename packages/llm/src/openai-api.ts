@@ -1,3 +1,4 @@
+import { setTimeout as delay } from "node:timers/promises";
 import {
   type Engine,
   EngineError,
@@ -6,11 +7,13 @@ import {
   type EngineStatus,
   type ModelInfo,
 } from "./engine.ts";
-import { asObject, count, MAX_ROUNDS, PARAGRAPH, parseObject } from "./parse.ts";
+import { asObject, CUT_OFF, count, MAX_ROUNDS, PARAGRAPH, parseObject } from "./parse.ts";
 
 const CHECK_TIMEOUT_MS = 15_000;
 const DEFAULT_IDLE_TIMEOUT_MS = 120_000;
 const MAX_LINE_CHARS = 1_000_000;
+const RETRY_MS = [1000, 4000];
+const BUSY = new Set([502, 503, 529]);
 
 export interface OpenAiApiOptions {
   id: string;
@@ -22,6 +25,8 @@ export interface OpenAiApiOptions {
   /** A free address that fails when the key is wrong. Not every provider checks it for `/models`. */
   checkPath?: string;
   idleTimeoutMs?: number;
+  /** How long to wait before each new try when the provider is overloaded. */
+  retryMs?: number[];
   fetch?: typeof fetch;
 }
 
@@ -105,6 +110,7 @@ export class OpenAiApiEngine implements Engine {
         );
         let usage: Record<string, unknown> | undefined;
         let finished = false;
+        let cutOff = false;
         let content = "";
         const calls = new Map<number, ToolCall>();
         for await (const data of serverEvents(response)) {
@@ -114,7 +120,8 @@ export class OpenAiApiEngine implements Engine {
             break;
           }
           const chunk = parseObject(data);
-          if (chunk?.error) throw new EngineError("failed", "The provider stopped with an error.");
+          if (chunk?.error)
+            throw new EngineError("failed", "The provider stopped with an error.", true);
           usage = asObject(chunk?.usage) ?? usage;
           const choice = asObject(Array.isArray(chunk?.choices) ? chunk.choices[0] : undefined);
           const delta = asObject(choice?.delta);
@@ -129,14 +136,19 @@ export class OpenAiApiEngine implements Engine {
           if (typeof choice?.finish_reason === "string") {
             finished = true;
             // The arguments may be cut off, so nothing may run.
-            if (choice.finish_reason === "length") calls.clear();
+            if (choice.finish_reason === "length") {
+              cutOff = true;
+              calls.clear();
+            }
           }
         }
         // A connection that closes early must not look like a complete answer.
-        if (!finished) throw new EngineError("failed", "The reply was cut off.");
+        if (!finished)
+          throw new EngineError("failed", "The connection to the provider broke off.", true);
         total.inputTokens += count(usage?.prompt_tokens);
         total.outputTokens += count(usage?.completion_tokens);
         if (!tools || calls.size === 0) {
+          if (cutOff) yield { type: "text", text: (wrote ? PARAGRAPH : "") + CUT_OFF };
           yield { type: "done", ...total };
           return;
         }
@@ -155,12 +167,12 @@ export class OpenAiApiEngine implements Engine {
           messages.push({ role: "tool", tool_call_id: id, content: result.text });
         }
       }
-      throw new EngineError("failed", "The bot used tools without coming to an answer.");
+      throw new EngineError("failed", "The bot used tools without coming to an answer.", true);
     } catch (error) {
       signal?.throwIfAborted();
       if (idle.signal.aborted) throw new EngineError("timeout", "The provider stopped responding.");
       if (error instanceof EngineError) throw error;
-      throw new EngineError("failed", "The provider could not be reached.");
+      throw new EngineError("failed", "The provider could not be reached.", true);
     } finally {
       clearTimeout(timer);
     }
@@ -172,17 +184,26 @@ export class OpenAiApiEngine implements Engine {
     const secret = key();
     if (!base) throw new EngineError("signed_out", "This provider has no address yet.");
     if (needsKey && !secret) throw new EngineError("signed_out", "This provider has no key yet.");
-    const response = await send(base.replace(/\/+$/, "") + path, {
-      method: body ? "POST" : "GET",
-      headers: {
-        ...(secret && { authorization: `Bearer ${secret}` }),
-        ...(body && { "content-type": "application/json" }),
-      },
-      ...(body && { body: JSON.stringify(body) }),
-      // A redirect could carry the key and the chat to somewhere else.
-      redirect: "error",
-      signal,
-    });
+    const ask = () =>
+      send(base.replace(/\/+$/, "") + path, {
+        method: body ? "POST" : "GET",
+        headers: {
+          ...(secret && { authorization: `Bearer ${secret}` }),
+          ...(body && { "content-type": "application/json" }),
+        },
+        ...(body && { body: JSON.stringify(body) }),
+        // A redirect could carry the key and the chat to somewhere else.
+        redirect: "error",
+        signal,
+      });
+    let response = await ask();
+    for (const wait of body ? (this.#options.retryMs ?? RETRY_MS) : []) {
+      // These mean that the provider did not start on it, so asking again repeats nothing.
+      if (!BUSY.has(response.status)) break;
+      await response.body?.cancel();
+      await delay(wait, undefined, { signal });
+      response = await ask();
+    }
     if (response.ok) return response;
     await response.body?.cancel();
     // Gemini answers 400 to a wrong key, and these plain reads have nothing else to get wrong.
@@ -228,8 +249,17 @@ export function httpError(status: number | undefined): EngineError {
   if (status === 402 || status === 429) {
     return new EngineError("usage_limit", "The provider's limit or credit is used up for now.");
   }
-  if (status === 404) return new EngineError("failed", "The provider does not know this model.");
-  return new EngineError("failed", `The provider answered with an error (${status ?? "none"}).`);
+  if (status === 404) {
+    return new EngineError("failed", "The provider does not know this model.", true);
+  }
+  if (status === 413) {
+    return new EngineError("failed", "This chat is too long for the model.", true);
+  }
+  if (status !== undefined && status >= 500) {
+    const problem = `The provider has a problem right now (${status}). Try again in a moment.`;
+    return new EngineError("failed", problem, true);
+  }
+  return new EngineError("failed", `The provider refused the request (${status ?? "?"}).`, true);
 }
 
 function checkSignal(signal?: AbortSignal): AbortSignal {
@@ -246,7 +276,11 @@ async function* serverEvents(response: Response): AsyncGenerator<string> {
     const lines = held.split(/\r?\n/);
     held = lines.pop() ?? "";
     if (held.length > MAX_LINE_CHARS) throw new EngineError("failed", "The reply made no sense.");
-    for (const line of lines) if (line.startsWith("data:")) yield line.slice(5).trim();
+    for (const line of lines) {
+      if (line.startsWith("data:")) yield line.slice(5).trim();
+      // A comment only says that the provider is still working, for example on a long queue.
+      else if (line.startsWith(":")) yield "";
+    }
   }
   if (held.startsWith("data:")) yield held.slice(5).trim();
 }

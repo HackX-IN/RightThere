@@ -2,7 +2,7 @@ import { ORPCError } from "@orpc/server";
 import { EngineError } from "@rightthere/llm";
 import { and, asc, desc, eq, gt, inArray, lt, max, sql } from "drizzle-orm";
 import { z } from "zod";
-import { createBackup, restoreBackup } from "./backup.ts";
+import { createBackup, MAX_BACKUP_BYTES, restoreBackup } from "./backup.ts";
 import { ownerRoutes, usageRoutes } from "./owner.ts";
 import { KEYS, LOCAL_ADDRESS, localAddress } from "./providers.ts";
 import { base, id, requireRow, type Services } from "./rpc.ts";
@@ -20,11 +20,17 @@ import {
   toolSources,
 } from "./schema.ts";
 import { approvalRoutes, auditRoutes, toolRoutes } from "./tool-router.ts";
+import { visible } from "./visible.ts";
 import { callRoutes, meetingRoutes, voiceRoutes } from "./voice-router.ts";
-import { browserRoutes, diagnosticsRoutes, scheduleRoutes, telegramRoutes } from "./work-router.ts";
+import {
+  appRoutes,
+  browserRoutes,
+  diagnosticsRoutes,
+  scheduleRoutes,
+  telegramRoutes,
+} from "./work-router.ts";
 
 const PAGE = 50;
-const MAX_BACKUP_BYTES = 256 * 1024 * 1024;
 
 const name = z
   .string()
@@ -33,8 +39,12 @@ const name = z
   .max(40)
   // Names go into prompts and mentions, so they cannot hold markup or line breaks.
   .regex(/^[\p{L}\p{N}][\p{L}\p{M}\p{N} ._'-]*$/u, "Use letters, numbers, spaces and . _ ' -");
-// Prompts call the owner "Owner", so a bot with that name could pass as them.
-const botName = name.refine((value) => value.toLowerCase() !== "owner", "This name is reserved.");
+// Prompts use these names for the owner and for notes of the app, so no bot may pass as either.
+const RESERVED = ["owner", "rightthere"];
+const botName = name.refine(
+  (value) => !RESERVED.includes(value.toLowerCase()),
+  "This name is reserved.",
+);
 const botFields = z.object({
   name: botName,
   avatar: z.string().max(200),
@@ -254,15 +264,13 @@ export const router = {
           .all()
           .map(({ threadId, ...message }) => [threadId, message]),
       );
-      const waiting = new Set(
-        db
-          .selectDistinct({ threadId: messages.threadId })
-          .from(approvals)
-          .innerJoin(messages, eq(messages.id, approvals.messageId))
-          .where(and(eq(approvals.status, "waiting"), gt(approvals.expiresAt, Date.now())))
-          .all()
-          .map(({ threadId }) => threadId),
-      );
+      const asked = db
+        .select({ id: approvals.id, threadId: messages.threadId })
+        .from(approvals)
+        .innerJoin(messages, eq(messages.id, approvals.messageId))
+        .where(and(eq(approvals.status, "waiting"), gt(approvals.expiresAt, Date.now())))
+        .all();
+      const asks = Map.groupBy(asked, ({ threadId }) => threadId);
       return db
         .select()
         .from(threads)
@@ -271,7 +279,9 @@ export const router = {
         .map(({ summarizedTo: _, ...thread }) => ({
           ...thread,
           /** An action in this chat needs the owner's answer. */
-          waiting: waiting.has(thread.id),
+          waiting: asks.has(thread.id),
+          /** Those actions, so that the app can tell a new one from one it already showed. */
+          asks: asks.get(thread.id)?.map(({ id }) => id) ?? [],
           botIds: members.filter((row) => row.threadId === thread.id).map((row) => row.botId),
           last: last.get(thread.id) ?? null,
         }));
@@ -342,16 +352,34 @@ export const router = {
           .all();
         const page = rows.slice(0, PAGE).reverse();
         const actions = toolbox.forMessages(page.map((row) => row.id));
+        const noted = page.flatMap((row) => row.memories.flatMap((one) => one.id ?? []));
+        const kept = new Set(
+          db
+            .select({ id: memories.id })
+            .from(memories)
+            .where(inArray(memories.id, noted))
+            .all()
+            .map((row) => row.id),
+        );
         return {
           messages: page.map((row) => ({
             ...row,
+            memories: row.memories.map((one) => ({
+              ...one,
+              state: !one.id
+                ? ("full" as const)
+                : kept.has(one.id)
+                  ? ("saved" as const)
+                  : ("removed" as const),
+            })),
             actions: actions
               .filter((action) => action.messageId === row.id)
               .map(({ id, source, tool, input, status, expiresAt }) => ({
                 id,
                 source,
                 tool,
-                input,
+                // Only for the eyes of the owner. What runs is the saved original.
+                input: visible(input),
                 status,
                 expiresAt,
               })),
@@ -474,11 +502,14 @@ export const router = {
       .handler(async ({ context: { db, vault, chat, events, addBuiltins }, input }) => {
         if (input.file.size > MAX_BACKUP_BYTES) throw new ORPCError("PAYLOAD_TOO_LARGE");
         const file = Buffer.from(await input.file.arrayBuffer());
-        await chat.whilePaused(async () => {
-          await restoreBackup(db, vault, file, input.passphrase);
-          await addBuiltins?.();
-        });
-        events.changed();
+        try {
+          await chat.whilePaused(async () => {
+            await restoreBackup(db, vault, file, input.passphrase);
+            await addBuiltins?.();
+          });
+        } finally {
+          events.changed();
+        }
       }),
   },
 
@@ -492,6 +523,7 @@ export const router = {
   calls: callRoutes,
   meetings: meetingRoutes,
   browser: browserRoutes,
+  apps: appRoutes,
   diagnostics: diagnosticsRoutes,
   audit: auditRoutes,
 

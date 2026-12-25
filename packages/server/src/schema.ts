@@ -72,11 +72,35 @@ export const messages = sqliteTable(
     /** How many bots in a row have replied without the owner. */
     hop: integer().notNull().default(0),
     attempts: integer().notNull().default(0),
+    /** What the bot wanted to remember. Without an id it was not saved, because the memory was full. */
+    memories: text({ mode: "json" })
+      .$type<{ id: string | null; text: string }[]>()
+      .notNull()
+      .default([]),
     inputTokens: integer().notNull().default(0),
     outputTokens: integer().notNull().default(0),
     createdAt: createdAt(),
   },
-  (table) => [index("messages_thread").on(table.threadId, table.id)],
+  (table) => [
+    index("messages_thread").on(table.threadId, table.id),
+    index("messages_status").on(table.status, table.id),
+    index("messages_created").on(table.createdAt),
+  ],
+);
+
+/** Tokens of work that is no message, such as a summary or an answer in a meeting. */
+export const extraUsage = sqliteTable(
+  "extra_usage",
+  {
+    id: integer().primaryKey({ autoIncrement: true }),
+    botId: text().references(() => bots.id, { onDelete: "set null" }),
+    /** Kept so that the usage of a deleted bot stays readable. */
+    botName: text().notNull(),
+    inputTokens: integer().notNull(),
+    outputTokens: integer().notNull(),
+    createdAt: createdAt(),
+  },
+  (table) => [index("extra_usage_created").on(table.createdAt)],
 );
 
 export const memories = sqliteTable(
@@ -134,7 +158,11 @@ export const artifacts = sqliteTable(
     content: text().notNull(),
     createdAt: createdAt(),
   },
-  (table) => [index("artifacts_thread").on(table.threadId)],
+  (table) => [
+    index("artifacts_thread").on(table.threadId),
+    // Deleting a chat looks for what belongs to each of its messages.
+    index("artifacts_message").on(table.messageId),
+  ],
 );
 
 export const secrets = sqliteTable("secrets", {
@@ -217,7 +245,11 @@ export const approvals = sqliteTable(
     expiresAt: integer().notNull(),
     createdAt: createdAt(),
   },
-  (table) => [index("approvals_message").on(table.messageId)],
+  (table) => [
+    index("approvals_message").on(table.messageId),
+    index("approvals_status").on(table.status, table.expiresAt),
+    index("approvals_thread").on(table.threadId),
+  ],
 );
 
 /** What bots did or tried to do. It holds no arguments and no content, and outlives its chat. */
@@ -272,7 +304,10 @@ export const scheduleRuns = sqliteTable(
     messageId: integer().references(() => messages.id, { onDelete: "set null" }),
     outcome: text({ enum: ["ran", "missed", "busy"] }).notNull(),
   },
-  (table) => [index("schedule_runs_schedule").on(table.scheduleId, table.id)],
+  (table) => [
+    index("schedule_runs_schedule").on(table.scheduleId, table.id),
+    index("schedule_runs_message").on(table.messageId),
+  ],
 );
 
 /** A bot at Telegram. Its token is in the vault. */

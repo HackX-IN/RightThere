@@ -3,6 +3,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { outside } from "../src/outside.ts";
 import { approvals } from "../src/schema.ts";
 import { NotStartedError, type ToolInfo, type ToolSource } from "../src/tool-source.ts";
+import { visible, visibleText } from "../src/visible.ts";
 import { type Script, start } from "./helpers.ts";
 
 const text = { type: "object", properties: { to: { type: "string" } }, required: ["to"] };
@@ -53,6 +54,7 @@ it("does nothing until the owner approves, then does it once and tells the bot",
   expect(action).toMatchObject({ status: "waiting", tool: "send", input: { to: "a" } });
   expect(answers[0]).toContain("NOT been done");
   expect(source.call).not.toHaveBeenCalled();
+  expect((await api.threads.list())[0]?.asks).toEqual([action?.id]);
 
   const id = action?.id ?? "";
   const both = await Promise.allSettled([
@@ -62,7 +64,12 @@ it("does nothing until the owner approves, then does it once and tells the bot",
   expect(both.map(({ status }) => status).sort()).toEqual(["fulfilled", "rejected"]);
   await settled(threadId);
   expect(source.call).toHaveBeenCalledTimes(1);
-  expect(source.call).toHaveBeenCalledWith("send", { to: "a" }, undefined, expect.any(String));
+  expect(source.call).toHaveBeenCalledWith(
+    "send",
+    { to: "a" },
+    expect.any(AbortSignal),
+    expect.any(String),
+  );
   expect(engine.requests.at(-1)?.prompt).toContain("It worked.");
   await expect(api.approvals.approve({ id })).rejects.toThrow("no longer waiting");
 
@@ -170,6 +177,20 @@ it("says that nothing happened when a source could not be reached", async () => 
   expect((await actions())[0]?.status).toBe("failed");
 });
 
+it("gives up on an action that never ends, and does not try it again", async () => {
+  const hangs = vi.fn(() => new Promise<never>(() => {}));
+  const { api, ask, chat, actions } = await setup("send", { to: "a" }, { call: hangs });
+  const [action] = await ask();
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const work = chat.approve(action?.id ?? "", "owner");
+  await vi.advanceTimersByTimeAsync(16 * 60_000);
+  await work;
+  vi.useRealTimers();
+  expect((await actions())[0]?.status).toBe("unknown");
+  await expect(api.approvals.approve({ id: action?.id ?? "" })).rejects.toThrow("no longer");
+  expect(hangs).toHaveBeenCalledTimes(1);
+});
+
 it("does not start an action again after a restart", async () => {
   const { ask, db, toolbox, chat, source, actions } = await setup("send", { to: "a" });
   await ask();
@@ -188,4 +209,31 @@ it("keeps outside text from closing its own block", () => {
   expect(wrapped.match(/<\/?outside-/g)).toHaveLength(2);
   expect(wrapped).not.toContain("<message-");
   expect(wrapped).toContain('from="x fromOwner"');
+});
+
+it("shows the owner what is hidden in an action, but runs it unchanged", async () => {
+  const to = "ana@example.com\u202emoc.live\u200b";
+  const { ask, api, source } = await setup("send", { to });
+  const [action] = await ask();
+  expect(action?.input).toEqual({ to: "ana@example.com[U+202E]moc.live[U+200B]" });
+  await api.approvals.approve({ id: action?.id ?? "" });
+  expect(source.call).toHaveBeenCalledWith(
+    "send",
+    { to },
+    expect.any(AbortSignal),
+    expect.anything(),
+  );
+});
+
+it("names invisible signs and counts empty space, and leaves normal writing alone", () => {
+  for (const text of ["Zoë 日本 مرحبا", "👩\u200d👩\u200d👧 ❤️ 👍🏽", "क्\u200dष", "a\n\n\tb"]) {
+    expect(visibleText(text)).toBe(text);
+  }
+  expect(visibleText("a\u200db\ufe0f\u{e0041}")).toBe("a[U+200D]b[U+FE0F][U+E0041]");
+  expect(visibleText(`a${"\n".repeat(60)}b`)).toBe("a\n[59 empty lines]\nb");
+  expect(visibleText(`a${" ".repeat(500)}b`)).toBe("a [500 spaces] b");
+  expect(visible({ "x\u2066": [{ y: "\u2069" }], n: 1 })).toEqual({
+    "x[U+2066]": [{ y: "[U+2069]" }],
+    n: 1,
+  });
 });

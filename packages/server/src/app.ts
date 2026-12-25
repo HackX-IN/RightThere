@@ -125,7 +125,19 @@ export function createApp(options: AppOptions): Hono {
       c.header("content-security-policy", APP_POLICY);
       await next();
     });
-    app.get("*", serveStatic({ root: options.webDir }));
+    app.get(
+      "*",
+      serveStatic({
+        root: options.webDir,
+        precompressed: true,
+        // The build puts a fingerprint of the content in these names, so they can be kept for good.
+        onFound: (_path, c) => {
+          if (c.req.path.startsWith("/assets/")) {
+            c.header("cache-control", "private, max-age=31536000, immutable");
+          }
+        },
+      }),
+    );
   }
   return app;
 }

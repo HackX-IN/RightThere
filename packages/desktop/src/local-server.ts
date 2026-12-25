@@ -3,9 +3,13 @@ import { type UtilityProcess, utilityProcess } from "electron";
 import { z } from "zod";
 
 const START_TIMEOUT_MS = 30_000;
+/** A new version first copies everything the owner has. */
+const UPDATE_TIMEOUT_MS = 15 * 60_000;
 const STOP_TIMEOUT_MS = 8_000;
 const PORT_IN_USE = 98;
 
+const failedMessage = z.object({ type: z.literal("failed"), reason: z.string().max(2000) });
+const updatingMessage = z.object({ type: z.literal("updating") });
 const readyMessage = z.object({
   type: z.literal("ready"),
   port: z.number().int().positive(),
@@ -35,11 +39,24 @@ export class LocalServer {
     this.#child = child;
     return new Promise((resolve, reject) => {
       let ready = false;
-      const timer = setTimeout(() => {
+      let reason = "";
+      const tooLong = () => {
         child.kill();
         reject(new ServerError("RightThere took too long to start."));
-      }, START_TIMEOUT_MS);
-      child.once("message", (message: unknown) => {
+      };
+      let timer = setTimeout(tooLong, START_TIMEOUT_MS);
+      child.on("message", (message: unknown) => {
+        if (ready) return;
+        if (updatingMessage.safeParse(message).success) {
+          clearTimeout(timer);
+          timer = setTimeout(tooLong, UPDATE_TIMEOUT_MS);
+          return;
+        }
+        const failed = failedMessage.safeParse(message);
+        if (failed.success) {
+          reason = `\n\n${failed.data.reason}`;
+          return;
+        }
         const parsed = readyMessage.safeParse(message);
         if (!parsed.success) return child.kill();
         clearTimeout(timer);
@@ -57,7 +74,7 @@ export class LocalServer {
           new ServerError(
             code === PORT_IN_USE
               ? "RightThere is already running on this computer, or another program uses its port. Close it and try again."
-              : "RightThere could not start on this computer.",
+              : `RightThere could not start on this computer.${reason}`,
           ),
         );
       });

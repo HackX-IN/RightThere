@@ -80,7 +80,7 @@ export const approvalRoutes = {
     .handler(({ context: { chat }, input }) => chat.approve(input.id, OWNER)),
   decline: base
     .input(z.object({ id }))
-    .handler(({ context: { toolbox }, input }) => toolbox.decline(input.id, OWNER)),
+    .handler(({ context: { chat }, input }) => chat.decline(input.id, OWNER)),
 };
 
 export const auditRoutes = {

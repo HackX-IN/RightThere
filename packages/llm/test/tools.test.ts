@@ -48,6 +48,16 @@ test("Claude Code reaches the tools through a server that keeps strangers out", 
   expect(calls).toEqual([["lookup", { q: "[private email]" }]]);
 });
 
+test("a tool call that breaks reaches the bot as an error and ends nothing else", async () => {
+  const { tools } = lookup();
+  const broken = { ...tools, call: () => Promise.reject(new Error("secret detail")) };
+  const claudeCode = new ClaudeCliEngine({ cli: cli("fake-claude.mjs") });
+  const env = { ...process.env, CODEX_HOME: "tool" };
+  const codex = new CodexCliEngine({ cli: cli("fake-codex.mjs"), env });
+  expect((await read(claudeCode, broken, "tool")).text).toContain("could not finish this call");
+  expect((await read(codex, broken)).text).toContain("false RightThere could not finish");
+});
+
 test("an address that is already in the chat may be used in a tool", async () => {
   const { calls, tools } = lookup();
   const engine = new ClaudeCliEngine({ cli: cli("fake-claude.mjs") });

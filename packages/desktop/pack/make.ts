@@ -15,7 +15,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { createRequire } from "node:module";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, join, relative } from "node:path";
 import { packager } from "@electron/packager";
 import { createWindowsInstaller } from "electron-winstaller";
 import { rolldown } from "rolldown";
@@ -31,6 +31,21 @@ const COPIED = [
   "pyodide",
   "sherpa-onnx-node",
 ];
+
+/** Needed only to compile, or only outside the browser tab that Python runs in. */
+const SKIPPED = ["@types/emscripten", "node-addon-api", "ws"];
+/** Help for people who write code. Licences and notices always stay. */
+const FOR_DEVELOPERS = /\.(map|d\.[cm]?ts)$|(^|\/)(README|CHANGELOG)\.md$/;
+/** Large parts that the app never runs. Paths start at the folder of the package. */
+const UNUSED: Record<string, RegExp> = {
+  // The source of SQLite, and the builds for other systems.
+  "better-sqlite3": new RegExp(
+    `^(deps|src|binding\\.gyp)(/|$)|^prebuilds/(?!${process.platform}\\w*-${process.arch}\\.node$)`,
+  ),
+  // The recorder, trace viewer, reports, installers and command line. Bots only drive a browser.
+  "playwright-core": /^(bin|types|lib\/vite|lib\/tools)(\/|$)/,
+  pyodide: /^console(-v2)?\.html$/,
+};
 
 interface Manifest {
   name: string;
@@ -64,10 +79,17 @@ function copyPackage(name: string, from: string, optional = false): void {
   cpSync(folder, join(stage, "node_modules", name), {
     recursive: true,
     dereference: true,
-    filter: (path) => basename(path) !== "node_modules",
+    filter: (path) => {
+      const inside = relative(folder, path).replaceAll("\\", "/");
+      return (
+        basename(path) !== "node_modules" &&
+        !FOR_DEVELOPERS.test(inside) &&
+        !UNUSED[name]?.test(inside)
+      );
+    },
   });
   for (const next of Object.keys(dependencies)) {
-    copyPackage(next, folder, next in optionalDependencies);
+    if (!SKIPPED.includes(next)) copyPackage(next, folder, next in optionalDependencies);
   }
   for (const next of Object.keys(optionalDependencies)) copyPackage(next, folder, true);
 }
@@ -99,6 +121,8 @@ for (const path of [
   "packages/desktop/icons",
   "packages/desktop/src/preload.cjs",
   "packages/server/drizzle",
+  "packages/server/src/apps-mac.js",
+  "packages/server/src/apps-windows.ps1",
   "packages/web/dist",
 ]) {
   cpSync(join(root, path), join(stage, path), { recursive: true });
@@ -133,6 +157,8 @@ const [folder = ""] = await packager({
   overwrite: true,
   win32metadata: { CompanyName: "RightThere", FileDescription: "RightThere" },
   extendInfo: {
+    NSAppleEventsUsageDescription:
+      "RightThere uses the apps that you allow for your bots, after you approve each action.",
     NSMicrophoneUsageDescription: "Your bots hear you during a call.",
     NSAudioCaptureUsageDescription: "A bot writes notes of a meeting when you ask it to listen.",
   },

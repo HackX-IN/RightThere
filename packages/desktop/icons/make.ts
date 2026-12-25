@@ -46,4 +46,28 @@ for (const [index, image] of images.entries()) {
   at += image.length;
 }
 save("icon.ico", Buffer.concat([header, ...images]));
+
+// The Mac's own container. The names are Apple's, the second one of a size is for sharp screens.
+const kinds: [string, number][] = [
+  ["icp4", 16],
+  ["icp5", 32],
+  ["ic11", 32],
+  ["ic12", 64],
+  ["ic07", 128],
+  ["ic08", 256],
+  ["ic13", 256],
+  ["ic09", 512],
+  ["ic14", 512],
+  ["ic10", 1024],
+];
+const chunk = (name: string, data: Buffer) => {
+  const head = Buffer.alloc(8, name, "latin1");
+  head.writeUInt32BE(8 + data.length, 4);
+  return Buffer.concat([head, data]);
+};
+const chunks: Buffer[] = [];
+for (const [name, size] of kinds) {
+  chunks.push(chunk(name, await draw(icon, size, (size * 100) / 1024)));
+}
+save("icon.icns", chunk("icns", Buffer.concat(chunks)));
 await browser.close();

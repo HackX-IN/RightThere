@@ -53,10 +53,13 @@ export function isPublicAddress(address: string): boolean {
   return false;
 }
 
+/** Where cloud servers hand out their own keys, also written as IPv6. Nobody has a tool there. */
+const METADATA = /^(169\.254\.|::ffff:a9fe:|fe80:|fd00:ec2:)/;
+
 /** True for an address that is plainly this computer or the owner's own network. */
 export function isLocalHost(hostname: string): boolean {
   const host = hostname.replace(/^\[|\]$/g, "");
-  if (isIP(host)) return !isPublicAddress(host) && !host.startsWith("169.254.");
+  if (isIP(host)) return !isPublicAddress(host) && !METADATA.test(host);
   return host === "localhost" || host.endsWith(".local");
 }
 

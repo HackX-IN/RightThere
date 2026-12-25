@@ -43,6 +43,8 @@ export function createEngines(vault: Vault): Record<string, Engine> {
       baseUrl: () => localAddress(vault.get(LOCAL_ADDRESS) ?? ""),
       key: key("local"),
       needsKey: false,
+      // A home computer can take minutes to load a model or read a long chat.
+      idleTimeoutMs: 10 * 60_000,
     }),
   };
 }

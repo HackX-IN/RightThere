@@ -1,8 +1,9 @@
-import { and, asc, desc, eq, isNotNull, lte } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, lte } from "drizzle-orm";
 import { z } from "zod";
 import type { Chat } from "./chat.ts";
 import type { Db } from "./db.ts";
 import type { Events } from "./events.ts";
+import { ownerZone, zone } from "./owner.ts";
 import { bots, messages, type ScheduleRule, scheduleRuns, schedules } from "./schema.ts";
 import { NotStartedError, type ToolSource } from "./tool-source.ts";
 import { ToolboxError } from "./toolbox.ts";
@@ -10,6 +11,8 @@ import { ToolboxError } from "./toolbox.ts";
 const CHECK_MS = 15_000;
 /** A run this late is left out: yesterday's morning briefing helps nobody. */
 const TOO_LATE_MS = 12 * 3_600_000;
+/** From here on the bot is told that it is late. */
+const LATE_MS = 30 * 60_000;
 const MAX_SCHEDULES = 100;
 const DAY_MS = 86_400_000;
 
@@ -24,13 +27,6 @@ export const scheduleRule = z.discriminatedUnion("repeat", [
   z.object({ repeat: z.literal("monthly"), day: z.int().min(1).max(31), time }),
   z.object({ repeat: z.literal("hours"), every: z.int().min(1).max(24) }),
 ]);
-export const zone = z.string().refine((value) => {
-  try {
-    return Boolean(new Intl.DateTimeFormat("en", { timeZone: value }));
-  } catch {
-    return false;
-  }
-}, "Unknown time zone.");
 export const scheduleFields = z.object({
   botId: z.uuid(),
   title: z.string().trim().min(1).max(80),
@@ -145,8 +141,11 @@ export class Schedules {
   }
 
   update(id: string, input: z.infer<typeof scheduleFields>): void {
-    const nextAt = this.#next(input.rule, input.zone);
+    const next = this.#next(input.rule, input.zone);
     const old = this.#require(id);
+    const over = nextRun(old.rule, old.zone, Date.now()) === null;
+    // A paused schedule stays paused. One that was over is changed to be used again.
+    const nextAt = old.nextAt === null && !over ? null : next;
     this.#db
       .update(schedules)
       .set({ ...input, nextAt, ...(old.botId !== input.botId && { threadId: null }) })
@@ -186,8 +185,10 @@ export class Schedules {
       try {
         this.#db.transaction(() => {
           save();
-          if (now - (row.nextAt ?? now) > TOO_LATE_MS) this.#record(row.id, "missed");
-          else this.#run(row);
+          const late = now - (row.nextAt ?? now);
+          // A single task has no next time, so it is better late than never.
+          if (late > TOO_LATE_MS && row.rule.repeat !== "once") this.#record(row.id, "missed");
+          else this.#run(row, late > LATE_MS ? row.nextAt : null);
         });
       } catch {
         // One task that cannot start must not stop the others or the server.
@@ -198,14 +199,25 @@ export class Schedules {
     if (due.length > 0) this.#events.changed();
   }
 
-  #run(row: typeof schedules.$inferSelect): void {
-    const last = this.runs(row.id)[0];
-    if (last?.status === "queued" || last?.status === "running") {
+  #run(row: typeof schedules.$inferSelect, dueAt: number | null = null): void {
+    const open = this.#db
+      .select({ id: messages.id })
+      .from(scheduleRuns)
+      .innerJoin(messages, eq(messages.id, scheduleRuns.messageId))
+      .where(
+        and(eq(scheduleRuns.scheduleId, row.id), inArray(messages.status, ["queued", "running"])),
+      )
+      .limit(1)
+      .get();
+    if (open) {
       this.#record(row.id, "busy");
       return;
     }
     const threadId = row.threadId ?? this.#chat.directThread(row.botId);
-    const reply = this.#chat.startTask(threadId, row.botId, row.task, "schedule");
+    const task = dueAt
+      ? `${row.task}\n\n(This was due at ${inZone(dueAt, row.zone)}, but RightThere was not running.)`
+      : row.task;
+    const reply = this.#chat.startTask(threadId, row.botId, task, "schedule");
     this.#db.update(schedules).set({ threadId }).where(eq(schedules.id, row.id)).run();
     this.#record(row.id, "ran", reply);
   }
@@ -227,17 +239,20 @@ export class Schedules {
   }
 }
 
+const inZone = (moment: number | null | undefined, timeZone: string) =>
+  `${new Date(moment ?? 0).toLocaleString("en-GB", { dateStyle: "full", timeStyle: "short", timeZone })}, ${timeZone}`;
+
 const planInput = scheduleFields.omit({ botId: true, zone: true });
 const removeInput = z.object({ id: z.uuid(), title: z.string().max(80) });
 
 /** Lets a bot plan its own work. Making or removing a schedule waits for the owner. */
 export function scheduleTools(db: Db, schedules: () => Schedules): ToolSource {
-  const ownZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   return {
     list: async () => [
       {
         name: "list",
-        description: "Lists your schedules: tasks that RightThere starts for you at set times.",
+        description:
+          "Lists your schedules: tasks that RightThere starts for you at set times. Returns the id, title, task, rule and next run of each. Look here before you add, change or remove one.",
         inputSchema: z.toJSONSchema(z.object({})),
         changes: false,
         safe: true,
@@ -245,13 +260,14 @@ export function scheduleTools(db: Db, schedules: () => Schedules): ToolSource {
       {
         name: "add",
         description:
-          'Adds a task that you do at set times, such as "every weekday at 8". Write the task as a complete instruction to yourself. Weekly days are 0 for Sunday to 6 for Saturday. Times are the owner\'s local time.',
+          'Plans a task that you do later, once or again and again, such as "remind me tomorrow at 9" or "every weekday at 8". Write the task as a complete instruction to yourself for that moment, without the time: "Remind the owner to call Kim", not "Every day at 9, remind…". Weekly days are 0 for Sunday to 6 for Saturday. Times are the owner\'s local time. To change a schedule, remove it and add a new one.',
         inputSchema: z.toJSONSchema(planInput),
         changes: true,
       },
       {
         name: "remove",
-        description: "Removes one of your schedules.",
+        description:
+          "Removes one of your schedules for good. Take the id and the exact title from the list.",
         inputSchema: z.toJSONSchema(removeInput),
         changes: true,
       },
@@ -268,10 +284,18 @@ export function scheduleTools(db: Db, schedules: () => Schedules): ToolSource {
         .filter((row) => row.botId === bot.id);
       if (tool === "add") {
         const fields = planInput.parse(input);
-        // The owner's last choice of zone wins: this program may run on a server elsewhere.
-        const zone = schedules().list().at(-1)?.zone ?? ownZone;
-        schedules().add({ ...fields, botId: bot.id, zone });
-        return { text: "The schedule is saved." };
+        const zone = ownerZone(db);
+        try {
+          const id = schedules().add({ ...fields, botId: bot.id, zone });
+          const next = schedules()
+            .list()
+            .find((row) => row.id === id)?.nextAt;
+          return { text: `The schedule is saved. It runs next at ${inZone(next, zone)}.` };
+        } catch (error) {
+          // Refused before anything was saved, so the bot may correct it.
+          if (error instanceof ToolboxError) throw new NotStartedError(error.message);
+          throw error;
+        }
       }
       if (tool === "remove") {
         const { id, title } = removeInput.parse(input);
@@ -283,12 +307,12 @@ export function scheduleTools(db: Db, schedules: () => Schedules): ToolSource {
       }
       return {
         text: JSON.stringify(
-          own.map(({ id, title, task, rule, nextAt }) => ({
+          own.map(({ id, title, task, rule, zone, nextAt }) => ({
             id,
             title,
             task,
             rule,
-            next: nextAt ? new Date(nextAt).toISOString() : "paused",
+            next: nextAt ? inZone(nextAt, zone) : "paused",
           })),
         ),
       };

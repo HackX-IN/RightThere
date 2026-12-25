@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
 import { loginProgram } from "./installer.ts";
@@ -37,7 +37,12 @@ export class Choices {
 
   save({ login, ...change }: z.infer<typeof changedChoices>): void {
     if (Object.keys(change).length > 0) {
-      writeFileSync(this.#file(), JSON.stringify({ ...this.#saved(), ...change }));
+      // In one step, so that a power cut leaves the old choices and not half a file.
+      const file = this.#file();
+      writeFileSync(`${file}.new`, JSON.stringify({ ...this.#saved(), ...change }), {
+        flush: true,
+      });
+      renameSync(`${file}.new`, file);
     }
     if (login !== undefined && this.#app.isPackaged) {
       this.#app.setLoginItemSettings({
