@@ -295,6 +295,7 @@ function Transcript({
   const scroller = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const following = useRef(true);
+  const lastTop = useRef(0);
   const anchor = useRef<number>(undefined);
   const [atEnd, setAtEnd] = useState(true);
   const toEnd = useCallback((behavior: ScrollBehavior) => {
@@ -302,9 +303,11 @@ function Transcript({
   }, []);
   // Follows new text only while the owner is reading the end.
   useEffect(() => {
-    if (!content.current) return;
+    if (!content.current || !scroller.current) return;
     const observer = new ResizeObserver(() => following.current && toEnd("instant"));
     observer.observe(content.current);
+    // It gets smaller when the message box grows, for example by a photo.
+    observer.observe(scroller.current);
     return () => observer.disconnect();
   }, [toEnd]);
   const firstId = messages[0]?.id;
@@ -321,8 +324,11 @@ function Transcript({
         ref={scroller}
         onScroll={({ currentTarget: box }) => {
           const end = box.scrollHeight - box.scrollTop - box.clientHeight < 48;
-          following.current = end;
-          setAtEnd(end);
+          // Something that grew, such as a photo that loaded, is no wish to stop following.
+          if (end) following.current = true;
+          else if (box.scrollTop < lastTop.current) following.current = false;
+          lastTop.current = box.scrollTop;
+          setAtEnd(end || following.current);
         }}
         className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto scroll-pt-(--chat-top-clearance) scroll-pb-7"
       >
