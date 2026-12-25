@@ -17,6 +17,20 @@ export interface ModelInfo {
   efforts?: string[];
   /** A newer version of it is in the list. */
   older?: boolean;
+  /** What it can look at besides text. Left out: the provider does not say. */
+  accepts?: Accepts[];
+}
+
+export type Accepts = "image" | "pdf";
+
+export const IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"] as const;
+export const PDF_TYPE = "application/pdf";
+
+/** A photo or a file that goes to the model beside the prompt. */
+export interface Attachment {
+  name: string;
+  type: (typeof IMAGE_TYPES)[number] | typeof PDF_TYPE;
+  data: Uint8Array;
 }
 
 /** Values go into a command line, so anything else is dropped. */
@@ -55,6 +69,8 @@ export interface EngineRequest {
   model: string;
   system: string;
   prompt: string;
+  /** In the order in which the prompt speaks of them. Only what the model `accepts`. */
+  files?: Attachment[];
   /** One of the model's `efforts`. Left out, the provider decides. */
   effort?: string;
   /**
