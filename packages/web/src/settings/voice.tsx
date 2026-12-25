@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Check, Ear, Volume2 } from "lucide-react";
 import { type FormEvent, useEffect, useId, useState } from "react";
 import { BotAvatar, readLook } from "../bots/avatar.tsx";
-import { api, type Bot, errorText, useBots, useSave } from "../lib/api.ts";
+import { api, type Bot, errorText, useBots, useSave, useVoice } from "../lib/api.ts";
 import { AppLogo } from "../ui/app-logo.tsx";
 import { Button } from "../ui/button.tsx";
 import { Field, FieldDescription, FieldLabel } from "../ui/field.tsx";
@@ -18,8 +18,6 @@ const KIND_NAME: Record<Kind, string> = {
   gemini: "Gemini",
 };
 const megabytes = (bytes: number) => Math.round(bytes / 1_000_000);
-
-export const useVoice = () => useQuery({ queryKey: ["voice"], queryFn: () => api.voice.state() });
 
 export function VoiceSettings({ onModels }: { onModels: () => void }) {
   const state = useVoice();
@@ -39,7 +37,9 @@ export function VoiceSettings({ onModels }: { onModels: () => void }) {
             label={one.name}
             onClick={() => setChoosing(one.id)}
           >
-            <span className="text-body-sm text-ink-secondary">{KIND_NAME[one.voice.kind]}</span>
+            <span className="min-w-0 shrink-[3] truncate text-body-sm text-ink-secondary">
+              {KIND_NAME[one.voice.kind]}
+            </span>
           </SettingsListRow>
         ))}
         {bots.data?.length ? null : (

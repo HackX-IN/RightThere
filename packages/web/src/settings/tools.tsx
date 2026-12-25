@@ -9,6 +9,7 @@ import {
   Code2,
   Globe,
   type LucideIcon,
+  MousePointerClick,
   Plus,
   SquareTerminal,
   Video,
@@ -95,6 +96,11 @@ const BUILTIN: Record<string, { label: string; about: string; icon: LucideIcon }
     label: "Browser",
     about: "Each bot has a browser window of its own. You can watch, take over and sign in there.",
     icon: AppWindow,
+  },
+  apps: {
+    label: "Programs",
+    about: "Reads and uses the programs you choose on this computer. Every click asks you first.",
+    icon: MousePointerClick,
   },
   code: {
     label: "Code runner",
@@ -234,7 +240,7 @@ function Tile({
       <AppLogo id={logo} {...(icon && { fallback: icon })} />
       <span className="min-w-0 flex-1">
         <span className="block truncate text-body font-medium">{name}</span>
-        <span className="block truncate text-body-sm text-ink-secondary">{about}</span>
+        <span className="block text-body-sm text-pretty text-ink-secondary">{about}</span>
       </span>
       <Button variant="secondary" size="sm" aria-label={`Connect ${name}`} onClick={onAdd}>
         Connect
@@ -476,6 +482,66 @@ const RULES = [
   { value: "off", label: "Off" },
 ] as const;
 
+/** The programs that bots may use: those chosen before, and those that are open now. */
+function Programs() {
+  const programs = useQuery({
+    queryKey: ["open-programs"],
+    queryFn: ({ signal }) => api.apps.list(undefined, { signal }),
+    retry: false,
+  });
+  const allow = useSave(
+    (next: { path: string; on: boolean }) => api.apps.allow(next),
+    () => programs.refetch(),
+  );
+  const problem = allow.error ?? programs.error;
+  return (
+    <section className="space-y-3">
+      <SettingsGroup
+        title="Programs that bots may use"
+        action={
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={programs.isFetching}
+            onClick={() => programs.refetch()}
+          >
+            {programs.isFetching ? "Looking…" : "Look again"}
+          </Button>
+        }
+      >
+        {programs.data?.map(({ path, name, on }) => (
+          <SettingsSwitchRow
+            key={path}
+            label={name.charAt(0).toUpperCase() + name.slice(1)}
+            description={<span className="wrap-anywhere">{path}</span>}
+            checked={on}
+            disabled={allow.isPending}
+            onCheckedChange={(next) => allow.mutate({ path, on: next })}
+          />
+        ))}
+        {programs.data?.length ? null : (
+          <SettingsRow
+            label={
+              <span className="text-ink-secondary">
+                {programs.isPending ? "Looking for open programs…" : "None is open"}
+              </span>
+            }
+          />
+        )}
+      </SettingsGroup>
+      {problem ? (
+        <p role="alert" className="px-4 text-body-sm text-danger">
+          {errorText(problem, "RightThere could not look at the open programs.")}
+        </p>
+      ) : null}
+      <p className="px-4 text-body-sm text-ink-secondary">
+        Open a program to see it here. Browsers, terminals, password managers and system settings
+        are never offered.
+      </p>
+    </section>
+  );
+}
+
 function SourcePage({ source, onBack }: { source: ToolSource; onBack: () => void }) {
   const bots = useBots();
   const keyId = useId();
@@ -522,6 +588,7 @@ function SourcePage({ source, onBack }: { source: ToolSource; onBack: () => void
           {errorText(problem, "That did not work.")}
         </p>
       ) : null}
+      {source.target === "apps" && source.kind === "builtin" ? <Programs /> : null}
       <SettingsGroup>
         {source.target === "browser" && source.kind === "builtin"
           ? bots.data?.map((bot) => (

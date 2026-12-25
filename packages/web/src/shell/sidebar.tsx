@@ -22,7 +22,7 @@ import { desktop } from "../lib/desktop.ts";
 import { setPreference, usePreference } from "../lib/preferences.ts";
 import { rosterTime } from "../lib/time.ts";
 import { cn } from "../lib/utils.ts";
-import { type SettingsSection, settingsPages } from "../settings/settings-dialog.tsx";
+import { type SettingsSection, settingsPages } from "../settings/sections.ts";
 import { AppLogo } from "../ui/app-logo.tsx";
 import { Button } from "../ui/button.tsx";
 import {
@@ -76,6 +76,8 @@ interface Props {
 
 const MINI = 84;
 const PINS = "pinned-chats";
+/** An icon in here lines up with the characters in the same list. */
+const SLOT = "flex size-[22px] shrink-0 items-center justify-center";
 
 export function Sidebar(props: Props) {
   const { threads, bots, drawer, onCloseDrawer } = props;
@@ -209,7 +211,7 @@ export function Sidebar(props: Props) {
             localStorage.setItem("sidebar", collapsed ? "full" : "mini");
             setCollapsed(!collapsed);
           }}
-          className="absolute top-3.5 -end-3.5 z-50 hidden h-8 w-3.5 place-items-center rounded-e-md border-[0.5px] border-s-0 border-edge bg-panel text-ink-tertiary outline-none hover:text-ink focus-visible:text-ink focus-visible:outline-2 focus-visible:outline-focus md:grid"
+          className="absolute top-3.5 -end-3.5 z-50 hidden h-8 w-3.5 after:absolute after:-inset-y-1 after:start-0 after:-end-2.5 place-items-center rounded-e-md border-[0.5px] border-s-0 border-edge bg-panel text-ink-tertiary outline-none hover:text-ink focus-visible:text-ink focus-visible:outline-2 focus-visible:outline-focus md:grid"
         >
           <ChevronLeft className={`size-3 ${mini ? "rotate-180" : ""}`} aria-hidden="true" />
         </button>
@@ -221,7 +223,7 @@ export function Sidebar(props: Props) {
             <CommandEmpty>Nothing found</CommandEmpty>
             <CommandGroup heading="Chats">
               {threads?.map((thread) => {
-                const { name, look } = describe(thread, bots);
+                const { name, look, looks } = describe(thread, bots);
                 return (
                   <CommandItem
                     key={thread.id}
@@ -231,7 +233,11 @@ export function Sidebar(props: Props) {
                       props.onOpen(thread.id);
                     }}
                   >
-                    {look ? <BotAvatar look={look} size={22} /> : <Users />}
+                    {look ? (
+                      <BotAvatar look={look} size={22} />
+                    ) : (
+                      <GroupAvatar members={looks} size={22} />
+                    )}
                     <span className="truncate">{name}</span>
                     {name === thread.title ? null : (
                       <span className="truncate text-ink-tertiary">{thread.title}</span>
@@ -249,7 +255,9 @@ export function Sidebar(props: Props) {
                     props.onSettings(id);
                   }}
                 >
-                  <Icon />
+                  <span className={SLOT}>
+                    <Icon />
+                  </span>
                   {label}
                 </CommandItem>
               ))}
@@ -313,11 +321,17 @@ function readPins(): string[] {
   }
 }
 
+const looksOf = ({ botIds }: Thread, bots: Bot[]) =>
+  botIds.flatMap((id) => {
+    const bot = bots.find((other) => other.id === id);
+    return bot ? readLook(bot.avatar, bot.id) : [];
+  });
+
 function describe(thread: Thread, bots: Bot[]) {
   const bot = thread.kind === "direct" ? bots.find(({ id }) => id === thread.botIds[0]) : undefined;
   return bot
-    ? { name: bot.name, look: readLook(bot.avatar, bot.id) }
-    : { name: thread.title, look: undefined };
+    ? { name: bot.name, look: readLook(bot.avatar, bot.id), looks: [] }
+    : { name: thread.title, look: undefined, looks: looksOf(thread, bots) };
 }
 
 export function moodOf(thread: Thread, connected: boolean): Mood {
@@ -431,11 +445,11 @@ function Row({
       {shape === "row" ? (
         <span className="block min-w-0 flex-1">
           <span className="flex items-center gap-1.5">
-            <span dir="auto" className="shrink-0 max-w-full truncate text-body font-medium">
+            <span dir="auto" className="min-w-0 truncate text-body font-medium">
               {name}
             </span>
             {titled ? (
-              <span className="min-w-0 truncate text-body-sm text-ink-secondary">
+              <span className="min-w-0 shrink-[4] truncate text-body-sm text-ink-secondary">
                 {thread.title}
               </span>
             ) : null}
@@ -560,7 +574,6 @@ function CreateMenu({
     setOpen(false);
     action();
   };
-  const slot = "flex size-[22px] shrink-0 items-center justify-center";
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <IconTooltip label="Create" side={mini ? "right" : "top"}>
@@ -578,7 +591,7 @@ function CreateMenu({
             <CommandEmpty>No bots match</CommandEmpty>
             <CommandGroup>
               <CommandItem className="gap-2" onSelect={run(onCreateBot)}>
-                <span className={slot}>
+                <span className={SLOT}>
                   <Plus size={16} strokeWidth={1.8} aria-hidden="true" />
                 </span>
                 New bot
@@ -588,7 +601,7 @@ function CreateMenu({
                 disabled={bots.length < 2}
                 onSelect={run(onCreateGroup)}
               >
-                <span className={slot}>
+                <span className={SLOT}>
                   <Users size={16} strokeWidth={1.8} aria-hidden="true" />
                 </span>
                 New group chat

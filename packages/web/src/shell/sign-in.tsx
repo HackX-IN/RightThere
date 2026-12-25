@@ -37,14 +37,13 @@ export function SignIn({ onDone, expired = false }: { onDone: () => void; expire
             ? "This key no longer works. Enter the current one."
             : "Your bots are on this computer. Enter your access key to open them."}
         </p>
-        <Label htmlFor="access-key" className="mt-6 self-start">
+        <Label htmlFor="access-key" className="mt-6 mb-2 self-start">
           Access key
         </Label>
         <Input
           id="access-key"
           type="password"
           size="lg"
-          className="mt-2"
           autoFocus
           autoComplete="off"
           value={key}

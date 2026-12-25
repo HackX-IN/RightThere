@@ -13,6 +13,7 @@ export type Memory = Awaited<ReturnType<Api["memories"]["list"]>>[number];
 export type Skill = Awaited<ReturnType<Api["skills"]["list"]>>[number];
 export type Artifact = Awaited<ReturnType<Api["artifacts"]["list"]>>[number];
 export type ToolSource = Awaited<ReturnType<Api["tools"]["list"]>>[number];
+export type Meeting = Awaited<ReturnType<Api["meetings"]["list"]>>[number];
 export type EngineInfo = Awaited<ReturnType<Api["engines"]["status"]>>[number];
 
 const KEY = "access-key";
@@ -76,6 +77,12 @@ export const useMemories = (botId: string) =>
   useQuery({ queryKey: ["memories", botId], queryFn: () => api.memories.list({ botId }) });
 export const useArtifacts = (threadId: string) =>
   useQuery({ queryKey: ["artifacts", threadId], queryFn: () => api.artifacts.list({ threadId }) });
+
+export const useVoice = () => useQuery({ queryKey: ["voice"], queryFn: () => api.voice.state() });
+export const useMeetings = () =>
+  useQuery({ queryKey: ["meetings"], queryFn: () => api.meetings.list() });
+export const isLive = ({ status }: Meeting) =>
+  status === "joining" || status === "waiting" || status === "live";
 
 /** Runs a change, then loads what it may have altered again. */
 export function useSave<Input, Output>(

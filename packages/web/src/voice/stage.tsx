@@ -66,7 +66,7 @@ export function Tile({
       style={style}
       className={cn(
         "relative flex min-h-0 min-w-0 items-center justify-center overflow-hidden rounded-xl transition-shadow duration-150",
-        active && "inset-ring-2 inset-ring-success",
+        active ? "inset-ring-2 inset-ring-success" : "inset-ring inset-ring-ink/[0.07]",
       )}
     >
       <div className="flex -translate-y-1 items-center justify-center">{children}</div>

@@ -95,7 +95,7 @@ export function ScheduleSettings({ onOpen }: { onOpen: (threadId: string) => voi
                   className="min-w-0 flex-1 rounded-lg text-start outline-none focus-visible:outline-2 focus-visible:outline-focus"
                 >
                   <span className="block truncate text-body">{schedule.title}</span>
-                  <span className="block truncate text-body-sm text-ink-secondary">
+                  <span className="block text-body-sm text-ink-secondary">
                     {describeRule(schedule.rule)}
                     {schedule.nextAt
                       ? ` · Next ${new Date(schedule.nextAt).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" })}`

@@ -1,6 +1,6 @@
 // Adapted from Rakazo (https://github.com/elie222/rakazo), commit a167bc0, and OpenMausBot (https://github.com/milind-soni/openmausbot), commit 5998f3b, both Apache-2.0. Changed for RightThere; see NOTICE.
 import { Check, ChevronDown, Copy, FileText, RotateCcw } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { BotAvatar, readLook } from "../bots/avatar.tsx";
 import { type Artifact, api, type Bot, type Message, useSave } from "../lib/api.ts";
 import { dropDraft, useDraft } from "../lib/live.ts";
@@ -12,6 +12,8 @@ import { Actions } from "./actions.tsx";
 import { ArtifactCard } from "./artifact.tsx";
 import { ownParts } from "./file-blocks.ts";
 import { Markdown } from "./markdown.tsx";
+import { Remembered } from "./remembered.tsx";
+import { useCopy } from "./use-copy.ts";
 
 /** How the owner's message came in. */
 const VIA = {
@@ -30,6 +32,7 @@ export function MessageView({
   artifacts = [],
   latest,
   onOpenModels,
+  onOpenMemory,
 }: {
   message: Message;
   /** Missing for the owner and for a deleted bot. */
@@ -41,6 +44,7 @@ export function MessageView({
   artifacts?: Artifact[] | undefined;
   latest: boolean;
   onOpenModels: () => void;
+  onOpenMemory: () => void;
 }) {
   const own = message.author === "owner";
   const working = message.status === "queued" || message.status === "running";
@@ -71,7 +75,7 @@ export function MessageView({
     >
       {named ? (
         <div dir="auto" className="mb-1.5 flex items-center gap-2 text-body-sm font-medium">
-          <BotAvatar look={look} size={22} />
+          <BotAvatar look={look} size={22} mood={working && !text ? "thinking" : "idle"} />
           {message.authorName}
         </div>
       ) : null}
@@ -106,8 +110,10 @@ export function MessageView({
       ) : null}
       {working && !text && !waiting ? (
         <div role="status" className="flex items-center gap-2.5 py-1">
-          <BotAvatar look={look} size={32} mood="thinking" />
-          <span className="text-body text-ink-secondary">{message.authorName} is thinking…</span>
+          {named ? null : <BotAvatar look={look} size={32} mood="thinking" />}
+          <span className="text-body text-ink-secondary">
+            {named ? "Thinking…" : `${message.authorName} is thinking…`}
+          </span>
         </div>
       ) : null}
       <Actions message={message} />
@@ -118,6 +124,7 @@ export function MessageView({
           ))}
         </div>
       ) : null}
+      <Remembered memories={message.memories} onOpenMemory={onOpenMemory} />
       {message.status === "failed" ? (
         <Failure message={message} canRetry={latest} onOpenModels={onOpenModels} />
       ) : null}
@@ -207,21 +214,6 @@ function Failure({
       </div>
     </div>
   );
-}
-
-export function useCopy() {
-  const [copied, setCopied] = useState(false);
-  useEffect(() => {
-    if (!copied) return;
-    const timer = setTimeout(() => setCopied(false), 1500);
-    return () => clearTimeout(timer);
-  }, [copied]);
-  const copy = (text: string) =>
-    void navigator.clipboard.writeText(text).then(
-      () => setCopied(true),
-      () => setCopied(false),
-    );
-  return [copied, copy] as const;
 }
 
 function CopyButton({ message }: { message: Message }) {

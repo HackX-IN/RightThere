@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { fileBlock, ownParts } from "../src/chat/file-blocks.ts";
 import { insertMention, mentionQuery } from "../src/chat/mentions.ts";
+import { withAddresses } from "../src/chat/paste-links.ts";
 import { axisTicks, parseChart } from "../src/lib/chart-data.ts";
 import { parseCsv } from "../src/lib/csv.ts";
 import { needsSeparator, rosterTime, separatorTime } from "../src/lib/time.ts";
@@ -106,5 +107,37 @@ describe("files in a message", () => {
 
   it("leave ordinary messages alone", () => {
     expect(ownParts("one\n\ntwo")).toEqual([{ text: "one\n\ntwo" }]);
+  });
+});
+
+describe("pasted links", () => {
+  const link = { text: "the timetable", address: "https://example.com/a?b=1" };
+  it("writes the address behind the words", () => {
+    expect(withAddresses("See the\ntimetable now.", [link])).toBe(
+      "See the\ntimetable (https://example.com/a?b=1) now.",
+    );
+  });
+  it("tells links with the same words apart", () => {
+    const links = ["https://a.example", "https://b.example"].map((address) => ({
+      text: "here",
+      address,
+    }));
+    expect(withAddresses("here and here", links)).toBe(
+      "here (https://a.example) and here (https://b.example)",
+    );
+  });
+  it("leaves a text alone that already shows the address", () => {
+    const plain = "the timetable: https://example.com/a?b=1";
+    expect(withAddresses(plain, [link])).toBe(plain);
+    expect(
+      withAddresses("https://a.example", [
+        { text: "https://a.example", address: "https://a.example/" },
+      ]),
+    ).toBe("https://a.example");
+  });
+  it("skips words that the plain copy does not hold", () => {
+    expect(withAddresses("Nothing (here)", [{ text: "a+(b", address: "https://a.example" }])).toBe(
+      "Nothing (here)",
+    );
   });
 });

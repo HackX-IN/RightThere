@@ -72,7 +72,9 @@ export function TelegramSettings() {
                 key={connection.id}
                 leading={
                   bot ? (
-                    <BotAvatar look={readLook(bot.avatar, bot.id)} size={32} />
+                    <span className="grid size-9 shrink-0 place-items-center">
+                      <BotAvatar look={readLook(bot.avatar, bot.id)} size={32} />
+                    </span>
                   ) : (
                     <AppLogo id="telegram" />
                   )
@@ -89,6 +91,7 @@ export function TelegramSettings() {
                   <Button
                     variant="destructive-ghost"
                     size="sm"
+                    className="-me-3"
                     onClick={() => setRemoving(connection)}
                   >
                     Disconnect
@@ -110,6 +113,7 @@ export function TelegramSettings() {
               <Button
                 variant="destructive-ghost"
                 size="sm"
+                className="-me-3"
                 disabled={forbid.isPending}
                 onClick={() => forbid.mutate(user.userId)}
               >

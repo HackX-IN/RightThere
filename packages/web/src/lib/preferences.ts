@@ -6,7 +6,15 @@ interface Preferences {
   theme: "system" | "light" | "dark";
   motion: "system" | "off";
   send: "enter" | "ctrl-enter";
+  /** Notifications of the system, while the window is away. */
   notify: "on" | "off";
+  /** Leaves out what bots and other people wrote, because a locked screen can show it. */
+  discreet: "on" | "off";
+  "tell-approval": "on" | "off";
+  "tell-reply": "on" | "off";
+  "tell-task": "on" | "off";
+  "tell-meeting": "on" | "off";
+  "tell-problem": "on" | "off";
   sound: "on" | "off";
   suggestions: "on" | "off";
 }
@@ -17,6 +25,12 @@ const DEFAULTS: Preferences = {
   send: "enter",
   // The installed app may show these at once. A browser asks first, so there the owner starts it.
   notify: desktop ? "on" : "off",
+  discreet: "off",
+  "tell-approval": "on",
+  "tell-reply": "on",
+  "tell-task": "on",
+  "tell-meeting": "on",
+  "tell-problem": "on",
   sound: "off",
   suggestions: "on",
 };

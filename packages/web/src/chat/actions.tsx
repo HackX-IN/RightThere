@@ -1,8 +1,9 @@
 // Adapted from OpenMausBot (https://github.com/milind-soni/openmausbot), commit 5998f3b, Apache-2.0. Changed for RightThere; see NOTICE.
 import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, ShieldCheck } from "lucide-react";
-import { useState } from "react";
+import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import { api, errorText, type Message, useSave, useTools } from "../lib/api.ts";
+import { clock } from "../lib/time.ts";
 import { Button } from "../ui/button.tsx";
 
 type Action = Message["actions"][number];
@@ -33,6 +34,46 @@ function Input({ input }: { input: Action["input"] }) {
         </div>
       ))}
     </dl>
+  );
+}
+
+/** Says so when there is more to read, because the owner allows all of it. */
+function Whole({ children }: { children: ReactNode }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [tall, setTall] = useState(false);
+  const [more, setMore] = useState(false);
+  useLayoutEffect(() => {
+    const element = box.current;
+    if (!element) return;
+    const look = () => setMore(element.scrollHeight - element.scrollTop - element.clientHeight > 4);
+    look();
+    const observer = new ResizeObserver(look);
+    observer.observe(element);
+    element.addEventListener("scroll", look, { passive: true });
+    return () => {
+      observer.disconnect();
+      element.removeEventListener("scroll", look);
+    };
+  }, []);
+  return (
+    <div className="mt-2.5 rounded-xl bg-ink/[0.045] font-mono text-label">
+      <div
+        ref={box}
+        className={`thin-scroll overflow-y-auto px-3 py-2 ${tall ? "max-h-[50dvh]" : "max-h-52"} ${more ? "[mask-image:linear-gradient(to_bottom,black_calc(100%-3rem),transparent)]" : ""}`}
+      >
+        {children}
+      </div>
+      {more ? (
+        <div className="flex items-center gap-3 px-3 pt-1 pb-2 font-sans">
+          <span className="text-ink-secondary">There is more below</span>
+          {tall ? null : (
+            <Button variant="link" className="h-auto p-0 text-label" onClick={() => setTall(true)}>
+              Show all
+            </Button>
+          )}
+        </div>
+      ) : null}
+    </div>
   );
 }
 
@@ -109,7 +150,10 @@ export function ApprovalBar({ waiting }: { waiting: ReturnType<typeof useWaiting
         <span className="min-w-0 flex-1">
           <span className="block text-body-sm text-ink-secondary">
             {readable(action.source)}
-            {waiting.length > 1 ? ` · 1 of ${waiting.length}` : ""}
+            {waiting.length > 1 ? ` · 1 of ${waiting.length}` : ""} · Expires at{" "}
+            <time dateTime={new Date(action.expiresAt).toISOString()} className="tabular-nums">
+              {clock(action.expiresAt)}
+            </time>
           </span>
           <span className="block text-body-lg font-medium wrap-anywhere">
             {action.bot} wants to {readable(action.tool)}
@@ -121,9 +165,9 @@ export function ApprovalBar({ waiting }: { waiting: ReturnType<typeof useWaiting
         />
       </button>
       {open ? (
-        <div className="thin-scroll mt-2.5 max-h-52 overflow-y-auto rounded-xl bg-ink/[0.045] px-3 py-2 font-mono text-label">
+        <Whole>
           <Input input={action.input} />
-        </div>
+        </Whole>
       ) : null}
       {problem ? (
         <p role="alert" className="mt-2 text-body-sm text-danger">

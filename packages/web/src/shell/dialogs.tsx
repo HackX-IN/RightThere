@@ -13,6 +13,7 @@ import {
 import { Button } from "../ui/button.tsx";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../ui/dialog.tsx";
 import { Input } from "../ui/input.tsx";
+import { Textarea } from "../ui/textarea.tsx";
 
 export function ConfirmDialog({
   title,
@@ -57,12 +58,15 @@ export function ConfirmDialog({
 export function RenameDialog({
   title,
   value,
+  long,
   maxLength,
   onClose,
   onSave,
 }: {
   title: string;
   value: string;
+  /** A box for a few sentences instead of one line. */
+  long?: boolean;
   maxLength: number;
   onClose: () => void;
   onSave: (value: string) => Promise<unknown>;
@@ -82,16 +86,27 @@ export function RenameDialog({
           <DialogHeader>
             <DialogTitle>{title}</DialogTitle>
           </DialogHeader>
-          <Input
-            autoFocus
-            aria-label="Name"
-            maxLength={maxLength}
-            value={draft}
-            onChange={(event) => setDraft(event.target.value)}
-          />
+          {long ? (
+            <Textarea
+              autoFocus
+              aria-label={title}
+              className="field-sizing-content max-h-60 min-h-24 resize-none"
+              maxLength={maxLength}
+              value={draft}
+              onChange={(event) => setDraft(event.target.value)}
+            />
+          ) : (
+            <Input
+              autoFocus
+              aria-label="Name"
+              maxLength={maxLength}
+              value={draft}
+              onChange={(event) => setDraft(event.target.value)}
+            />
+          )}
           {save.isError ? (
             <p role="alert" className="text-body-sm text-destructive">
-              {errorText(save.error, "Could not save that name.")}
+              {errorText(save.error, "Could not save that.")}
             </p>
           ) : null}
           <DialogFooter>

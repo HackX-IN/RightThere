@@ -1,4 +1,5 @@
-import { memo, useState } from "react";
+import { Check, Copy } from "lucide-react";
+import { memo, type ReactNode, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import {
@@ -10,10 +11,32 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "../ui/alert-dialog.tsx";
-import { buttonVariants } from "../ui/button.tsx";
+import { Button, buttonVariants } from "../ui/button.tsx";
+import { useCopy } from "./use-copy.ts";
 
 export function isWebAddress(href: string): boolean {
   return URL.canParse(href) && ["https:", "http:"].includes(new URL(href).protocol);
+}
+
+function CodeBlock({ children }: { children: ReactNode }) {
+  const code = useRef<HTMLPreElement>(null);
+  const [copied, copy] = useCopy();
+  return (
+    <div className="code-block group/code">
+      <pre ref={code} className="thin-scroll">
+        {children}
+      </pre>
+      <Button
+        variant="floating"
+        size="icon-xs"
+        aria-label={copied ? "Copied" : "Copy code"}
+        className={`absolute end-2 top-1.5 focus-visible:opacity-100 [@media(hover:none)]:hidden ${copied ? "" : "opacity-0 group-hover/code:opacity-100"}`}
+        onClick={() => copy(code.current?.textContent?.trimEnd() ?? "")}
+      >
+        {copied ? <Check /> : <Copy />}
+      </Button>
+    </div>
+  );
 }
 
 /**
@@ -48,11 +71,7 @@ export const Markdown = memo(function Markdown({ text }: { text: string }) {
               <table>{children}</table>
             </div>
           ),
-          pre: ({ children }) => (
-            <div className="code-block">
-              <pre className="thin-scroll">{children}</pre>
-            </div>
-          ),
+          pre: ({ children }) => <CodeBlock>{children}</CodeBlock>,
           // Loading a remote picture would already send its address out.
           img: ({ alt, src }) => <span>[Picture: {alt || src || "no description"}]</span>,
         }}

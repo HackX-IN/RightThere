@@ -23,7 +23,7 @@ export interface Desktop {
   saveKey: (key: string) => Promise<null>;
   /** Reads what the owner chose for the app, after changing it when something is given. */
   choices: (change?: Partial<Omit<Choices, "canLogin">>) => Promise<Choices>;
-  window: (action: "close" | "minimize" | "maximize") => Promise<null>;
+  window: (action: "close" | "minimize" | "maximize" | "show") => Promise<null>;
 }
 
 declare global {

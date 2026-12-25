@@ -1,8 +1,17 @@
-import { useQuery } from "@tanstack/react-query";
 import { NotebookPen, Plus, Video } from "lucide-react";
 import { type FormEvent, useId, useState } from "react";
 import { BotAvatar, readLook } from "../bots/avatar.tsx";
-import { api, type Bot, errorText, useBots, useSave } from "../lib/api.ts";
+import {
+  api,
+  type Bot,
+  errorText,
+  isLive,
+  type Meeting,
+  useBots,
+  useMeetings,
+  useSave,
+  useVoice,
+} from "../lib/api.ts";
 import { AppLogo } from "../ui/app-logo.tsx";
 import { Button } from "../ui/button.tsx";
 import { Field, FieldDescription, FieldLabel } from "../ui/field.tsx";
@@ -19,15 +28,8 @@ import {
   SettingsSwitchRow,
 } from "./rows.tsx";
 import { FormActions, FormCard, Subpage } from "./subpage.tsx";
-import { useVoice } from "./voice.tsx";
 
-export type Meeting = Awaited<ReturnType<typeof api.meetings.list>>[number];
-
-export const useMeetings = () =>
-  useQuery({ queryKey: ["meetings"], queryFn: () => api.meetings.list() });
-
-export const isLive = ({ status }: Meeting) =>
-  status === "joining" || status === "waiting" || status === "live";
+export type { Meeting } from "../lib/api.ts";
 
 export const MEETING_STATUS: Record<Meeting["status"], string> = {
   planned: "Planned",
@@ -183,14 +185,15 @@ function PlanPage({
   onBack: () => void;
 }) {
   const ids = { how: useId(), url: useId(), title: useId(), bot: useId(), date: useId() };
-  const now = new Date();
+  // The next full hour, which late in the evening is tomorrow.
+  const next = new Date(Date.now() + 3_600_000);
   const [how, setHow] = useState<"guest" | "listen">("guest");
   const [url, setUrl] = useState("");
   const [title, setTitle] = useState("");
   const [botId, setBotId] = useState(bots[0]?.id ?? "");
   const [when, setWhen] = useState<"now" | "later">("now");
-  const [date, setDate] = useState(now.toLocaleDateString("en-CA"));
-  const [time, setTime] = useState(`${twoDigits((now.getHours() + 1) % 24)}:00`);
+  const [date, setDate] = useState(next.toLocaleDateString("en-CA"));
+  const [time, setTime] = useState(`${twoDigits(next.getHours())}:00`);
   const [speaks, setSpeaks] = useState(false);
   const bot = bots.find(({ id }) => id === botId);
   const mute = bot?.voice.kind === "system";

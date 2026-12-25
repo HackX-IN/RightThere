@@ -26,7 +26,7 @@ export function Onboarding() {
             <BotAvatar key={look.kind} look={look} size={64} />
           ))}
         </div>
-        <h1 className="text-center text-heading3 font-semibold">
+        <h1 className="text-center text-balance text-heading3 font-semibold">
           Choose what your bots think with
         </h1>
         <p className="mx-auto mt-1.5 max-w-sm text-center text-body-sm text-pretty text-ink-secondary">

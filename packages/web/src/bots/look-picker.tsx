@@ -26,7 +26,11 @@ export function LookPicker({ value, onChange }: { value: Look; onChange: (look: 
         ))}
       </div>
       {/* biome-ignore lint/a11y/useSemanticElements: a fieldset brings form styling along. */}
-      <div role="group" aria-label="Colour" className="flex flex-wrap justify-center gap-3">
+      <div
+        role="group"
+        aria-label="Colour"
+        className="grid grid-cols-10 items-center justify-items-center"
+      >
         {COLORS.map((color, index) => (
           <button
             key={color}
@@ -34,7 +38,7 @@ export function LookPicker({ value, onChange }: { value: Look; onChange: (look: 
             aria-label={`Colour ${index + 1}`}
             aria-pressed={color === value.color}
             onClick={() => onChange({ ...value, color })}
-            className={`size-6 ${ring}`}
+            className={`size-[22px] ${ring}`}
             style={{ backgroundColor: color }}
           />
         ))}

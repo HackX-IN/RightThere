@@ -106,7 +106,7 @@ export function SettingsRow({
     <div data-slot="settings-row" className="px-4 py-2.5">
       <div className="flex min-h-7 flex-wrap items-center gap-x-3 gap-y-2">
         {leading ?? (icon ? <IconTile>{icon}</IconTile> : null)}
-        <div className="min-w-0 flex-1 basis-32">
+        <div className={cn("min-w-0 flex-1", description ? "basis-32" : "basis-20")}>
           {labelFor ? (
             <Label
               data-setting-label
@@ -205,12 +205,12 @@ export function SettingsListRow({
       disabled={disabled}
       onClick={onClick}
       className={cn(
-        "flex min-h-[52px] w-full items-center gap-3 px-4 py-2 text-start outline-none first:rounded-t-xl last:rounded-b-xl hover:bg-ink/[0.03] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus",
+        "flex min-h-[52px] w-full items-center gap-3 px-4 py-2 text-start whitespace-nowrap outline-none first:rounded-t-xl last:rounded-b-xl hover:bg-ink/[0.03] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus",
         className,
       )}
     >
       {leading}
-      <span data-testid={labelTestId} className="min-w-0 flex-1 truncate text-body text-ink">
+      <span data-testid={labelTestId} className="min-w-0 flex-auto truncate text-body text-ink">
         {label}
       </span>
       {children}

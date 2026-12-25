@@ -1,0 +1,116 @@
+import { join } from "node:path";
+import { expect, it } from "vitest";
+import {
+  asked,
+  composer,
+  folder,
+  log,
+  type Options,
+  openApp,
+  openPage,
+  say,
+  serveWorld,
+  untilAborted,
+} from "./world.ts";
+
+/** Lets a test decide when a reply goes on. */
+function gate() {
+  let open = () => {};
+  const opened = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  return { open, opened };
+}
+
+it("a reply appears while it is written, and can be stopped", async () => {
+  const next = gate();
+  const { page } = await openApp({
+    reply: async function* (_request, signal) {
+      yield "The first half";
+      await next.opened;
+      yield ", and a bit more";
+      await untilAborted(signal);
+    },
+  });
+  await say(page, "Tell me a long story");
+  await log(page).getByText("The first half", { exact: true }).waitFor();
+  next.open();
+  await log(page).getByText("The first half, and a bit more", { exact: true }).waitFor();
+  await page.getByRole("button", { name: "Stop", exact: true }).click();
+  await log(page).getByText("Stopped").waitFor();
+  expect(await log(page).getByText("The first half, and a bit more").count()).toBe(1);
+  expect(await page.getByRole("button", { name: "Stop", exact: true }).count()).toBe(0);
+});
+
+it("a failed reply says so and works on the second try", async () => {
+  let tries = 0;
+  const { page, engine } = await openApp({
+    reply: async function* () {
+      tries += 1;
+      if (tries === 1) {
+        yield "Half of the first";
+        throw new Error("secret detail");
+      }
+      yield "All of the second";
+    },
+  });
+  await say(page, "Please try");
+  const problem = log(page).getByRole("alert");
+  await problem.getByText(/could not reply/).waitFor();
+  expect(await page.getByText("secret detail").count()).toBe(0);
+  await problem.getByRole("button", { name: "Try again" }).click();
+  await log(page).getByText("All of the second").waitFor();
+  expect(await log(page).getByText("Half of the first").count()).toBe(0);
+  expect(engine.requests).toHaveLength(2);
+});
+
+it("only the bots that were named answer in a group", async () => {
+  const { page } = await openApp({
+    bots: ["Kit", "Mira", "Otto"],
+    reply: async function* ({ prompt }) {
+      yield `${asked(prompt).bot} is here`;
+    },
+  });
+  await page.getByRole("button", { name: "Create", exact: true }).click();
+  await page.getByRole("option", { name: "New group chat" }).click();
+  const panel = page.getByRole("complementary", { name: "Details" });
+  await panel.getByRole("textbox", { name: "Name" }).fill("The team");
+  for (const name of ["Kit", "Mira", "Otto"]) await panel.getByRole("checkbox", { name }).click();
+  await panel.getByRole("button", { name: "Create group" }).click();
+
+  const box = page.getByRole("combobox", { name: "Message The team" });
+  await box.click();
+  await page.keyboard.type("@Mi");
+  await page.getByRole("option", { name: /Mira/ }).waitFor();
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("what do you think?");
+  await page.keyboard.press("Enter");
+  await log(page).getByText("Mira is here").waitFor();
+  await expect.poll(() => page.getByRole("button", { name: "Stop", exact: true }).count()).toBe(0);
+  expect(
+    await log(page)
+      .getByText(/(Kit|Otto) is here/)
+      .count(),
+  ).toBe(0);
+});
+
+it("the page comes back by itself after the server restarts", async () => {
+  const options: Options = { path: join(await folder(), "data.db") };
+  const { page, port, close } = await openApp(options, /ERR_|Failed to (load|fetch)/);
+  await say(page, "Before");
+  await log(page).getByText("Hello from the bot.").waitFor();
+  await close();
+  await page.getByText("Reconnecting…").waitFor();
+  const second = await serveWorld(options, port);
+  try {
+    await expect.poll(() => page.getByText("Reconnecting…").count(), { timeout: 15_000 }).toBe(0);
+    await say(page, "After");
+    await expect.poll(() => log(page).getByText("Hello from the bot.").count()).toBe(2);
+    // A second window sees the same chat.
+    const other = await openPage(second, options, /ERR_/);
+    await log(other).getByText("After", { exact: true }).waitFor();
+    await composer(other).waitFor();
+  } finally {
+    await second.close();
+  }
+});

@@ -1,52 +1,219 @@
+import { Toast } from "@base-ui/react/toast";
+import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
-import type { Bot, Thread } from "./api.ts";
+import {
+  askNotice,
+  meetingNotice,
+  type Notice,
+  type NoticeTarget,
+  replyNotice,
+  telegramNotice,
+} from "../notices/compose.ts";
+import { facePicture } from "../notices/face.tsx";
+import { changes, type News, type World } from "../notices/watch.ts";
+import type { Meeting } from "../settings/meetings.tsx";
+import { api, type Bot, type Thread } from "./api.ts";
+import { desktop } from "./desktop.ts";
 import { preference } from "./preferences.ts";
 
-const working = (thread: Thread) =>
-  thread.last?.status === "queued" || thread.last?.status === "running";
+/** The cards inside the app. `notices/cards.tsx` draws them. */
+export const cards = Toast.createToastManager<Notice>();
 
-/** Tells the owner that a bot finished or needs them, while they look at something else. */
-export function useNotices(
-  threads: Thread[] | undefined,
-  bots: Bot[],
-  onOpen: (id: string) => void,
-): void {
-  const before = useRef<Map<string, Thread>>(undefined);
-  const open = useRef(onOpen);
-  open.current = onOpen;
+/** What the owner has in front of them. */
+export interface Looking {
+  thread?: string | undefined;
+  meeting?: string | undefined;
+  settings?: string | undefined;
+}
+
+interface Facts {
+  threads: Thread[] | undefined;
+  meetings: Meeting[] | undefined;
+  bots: Bot[];
+  looking: Looking;
+  onOpen: (target: NoticeTarget) => void;
+}
+
+const isHere = () => document.hasFocus() && !document.hidden;
+
+export function isSeen(notice: Notice, looking: Looking): boolean {
+  const { target, threadId } = notice;
+  if (threadId !== undefined && looking.thread === threadId) return true;
+  if ("meeting" in target) return looking.meeting === target.meeting;
+  return "settings" in target && looking.settings === target.settings;
+}
+
+/** Tells the owner what they are waiting for or have to do, unless they are looking at it. */
+export function useNotices(facts: Facts): void {
+  const { threads, meetings, looking } = facts;
+  const telegram = useQuery({ queryKey: ["telegram"], queryFn: () => api.telegram.state() });
+  const lines = telegram.data?.connections;
+  const latest = useRef(facts);
+  latest.current = facts;
+  const before = useRef<World>({});
+  const teller = useRef<Teller>(undefined);
+  teller.current ??= new Teller(latest);
+
   useEffect(() => {
-    if (!threads) return;
-    const known = before.current;
-    before.current = new Map(threads.map((thread) => [thread.id, thread]));
-    // What was there when the page opened is not news.
-    if (!known || document.hasFocus()) return;
-    for (const thread of threads) {
-      const old = known.get(thread.id);
-      const { last } = thread;
-      if (last?.author !== "bot" || working(thread)) continue;
-      const asks = thread.waiting && !old?.waiting;
-      if (!asks && old?.last?.id === last.id && !working(old)) continue;
-      const name = bots.find(({ id }) => id === thread.botIds[0])?.name ?? last.authorName;
-      chime();
-      if (preference("notify") === "off" || Notification.permission !== "granted") continue;
-      // No words of the chat: these can stay on a locked screen.
-      const text = asks
-        ? "Needs your OK"
-        : last.status === "failed"
-          ? "Could not reply"
-          : "Replied";
-      const notice = new Notification(thread.kind === "group" ? thread.title : name, {
-        body: text,
-        icon: "/icon.svg",
-        tag: thread.id,
-        silent: true,
-      });
-      notice.onclick = () => {
-        window.focus();
-        open.current(thread.id);
-      };
+    const now: World = {
+      threads: threads ?? before.current.threads,
+      meetings: meetings ?? before.current.meetings,
+      telegram: lines ?? before.current.telegram,
+    };
+    const { news, over } = changes(before.current, now);
+    before.current = now;
+    for (const key of over) teller.current?.clear(key);
+    if (news.length > 0) void teller.current?.tell(news);
+  }, [threads, meetings, lines]);
+
+  const { thread, meeting, settings } = looking;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs again when the owner looks elsewhere.
+  useEffect(() => {
+    const look = () => teller.current?.clearSeen();
+    look();
+    addEventListener("focus", look);
+    return () => removeEventListener("focus", look);
+  }, [thread, meeting, settings]);
+
+  // After signing out, nothing of the owner's may stay on the screen.
+  useEffect(() => () => teller.current?.clearAll(), []);
+}
+
+class Teller {
+  readonly #facts: { current: Facts };
+  /** What the owner was told and has not looked at yet. */
+  readonly #told = new Map<string, Notice>();
+  readonly #system = new Map<string, Notification>();
+  /** The newest message of a chat before the first reply that the owner did not see. */
+  readonly #since = new Map<string, number>();
+
+  constructor(facts: { current: Facts }) {
+    this.#facts = facts;
+  }
+
+  async tell(news: News[]): Promise<void> {
+    const made = await Promise.all(news.map((item) => this.#compose(item).catch(() => undefined)));
+    let told = false;
+    for (const notice of made) {
+      if (!notice || preference(`tell-${notice.kind}`) === "off") continue;
+      if (isHere() && isSeen(notice, this.#facts.current.looking)) {
+        if (notice.threadId) this.#since.delete(notice.threadId);
+        continue;
+      }
+      this.#show(notice);
+      told = true;
     }
-  }, [threads, bots]);
+    if (told) chime();
+  }
+
+  async #compose(news: News): Promise<Notice | undefined> {
+    const { threads = [], meetings = [], bots } = this.#facts.current;
+    if (news.type === "telegram") return telegramNotice(news.line);
+    if (news.type === "meeting") return meetingNotice(news.meeting, bots);
+    if (news.type === "reply" && !this.#since.has(news.threadId)) {
+      this.#since.set(news.threadId, news.since);
+    }
+    const { messages } = await api.messages.list({ threadId: news.threadId });
+    const thread = this.#facts.current.threads?.find(({ id }) => id === news.threadId);
+    if (!thread) return;
+    if (news.type === "asks") return askNotice(thread, bots, messages);
+
+    const at = messages.findIndex(({ id }) => id === news.messageId);
+    const message = messages[at];
+    if (!message || thread.asks.length > 0) return;
+    const since = this.#since.get(thread.id) ?? 0;
+    const count = messages.filter(
+      ({ id, author, status }) => author === "bot" && status === "done" && id > since,
+    ).length;
+    const asked = messages.slice(0, at).findLast(({ author }) => author === "owner");
+    const schedules = message.via === "schedule" ? await api.schedules.list() : [];
+    const task =
+      message.via === "schedule"
+        ? (schedules.find((row) => row.botId === message.botId && row.task === asked?.text)
+            ?.title ?? "Scheduled task")
+        : undefined;
+    const meeting =
+      message.via === "meeting"
+        ? meetings.find(({ threadId }) => threadId === thread.id)
+        : undefined;
+    const artifacts =
+      meeting || !message.text.trim() ? await api.artifacts.list({ threadId: thread.id }) : [];
+    return replyNotice({
+      thread: threads.find(({ id }) => id === thread.id) ?? thread,
+      message,
+      bots,
+      count,
+      task,
+      meeting,
+      artifacts: artifacts.filter(({ messageId }) => messageId === message.id),
+    });
+  }
+
+  #show(notice: Notice): void {
+    const { key } = notice;
+    this.#told.set(key, notice);
+    const away = !isHere();
+    const system = away && preference("notify") === "on" && Notification.permission === "granted";
+    if (system) void this.#showSystem(notice);
+    // An action keeps waiting, so its card is there when the owner comes back. For the rest, the
+    // mark in the chat list is enough.
+    if (system && notice.kind !== "approval") {
+      cards.close(key);
+      return;
+    }
+    cards.add({
+      id: key,
+      title: notice.title,
+      description: notice.body,
+      type: notice.kind,
+      priority: notice.kind === "approval" || notice.bad ? "high" : "low",
+      timeout: notice.kind === "approval" ? 0 : notice.bad ? 14_000 : 8000,
+      data: notice,
+    });
+  }
+
+  async #showSystem(notice: Notice): Promise<void> {
+    const icon = await facePicture(notice.bot);
+    // It may have been read or replaced while the face was drawn.
+    if (this.#told.get(notice.key) !== notice) return;
+    const { title, body } = preference("discreet") === "on" ? notice.discreet : notice;
+    this.#system.get(notice.key)?.close();
+    const shown = new Notification(title, {
+      body,
+      icon: icon ?? "/icon.svg",
+      tag: notice.key,
+      silent: true,
+      requireInteraction: notice.kind === "approval",
+    });
+    this.#system.set(notice.key, shown);
+    shown.onclick = () => {
+      window.focus();
+      // Only the app can bring back a window that is hidden.
+      desktop?.window("show").catch(() => {});
+      this.clear(notice.key);
+      this.#facts.current.onOpen(notice.target);
+    };
+  }
+
+  clear(key: string): void {
+    const threadId = this.#told.get(key)?.threadId;
+    if (threadId) this.#since.delete(threadId);
+    this.#told.delete(key);
+    this.#system.get(key)?.close();
+    this.#system.delete(key);
+    cards.close(key);
+  }
+
+  clearSeen(): void {
+    if (!isHere()) return;
+    const { looking } = this.#facts.current;
+    if (looking.thread) this.#since.delete(looking.thread);
+    for (const [key, notice] of this.#told) if (isSeen(notice, looking)) this.clear(key);
+  }
+
+  clearAll(): void {
+    for (const key of this.#told.keys()) this.clear(key);
+  }
 }
 
 /** Two short, soft notes. */

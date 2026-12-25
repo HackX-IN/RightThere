@@ -57,6 +57,7 @@ interface Props {
   onOpenDrawer: () => void;
   onTogglePanel: () => void;
   onOpenModels: () => void;
+  onOpenMemory: () => void;
   onOpenSkills: () => void;
   onNewChat: () => void;
   onCall: () => void;
@@ -120,7 +121,7 @@ export function ChatColumn(props: Props) {
           ) : (
             <div />
           )}
-          <div className="flex min-w-0 items-center justify-end gap-1.5">
+          <div className="flex items-center justify-end gap-1.5">
             {direct && bot ? (
               <>
                 <IconTooltip label="Call" side="bottom">
@@ -247,6 +248,7 @@ function Transcript({
   bots,
   connected,
   onOpenModels,
+  onOpenMemory,
 }: Props & { thread: Thread }) {
   const { recent, messages, hasMore, loadOlder } = useMessages(thread.id);
   const artifacts = useArtifacts(thread.id);
@@ -363,6 +365,7 @@ function Transcript({
                   artifacts={byMessage.get(message.id)}
                   latest={index === messages.length - 1}
                   onOpenModels={onOpenModels}
+                  onOpenMemory={onOpenMemory}
                 />
               </div>
             );

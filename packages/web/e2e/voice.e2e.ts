@@ -1,0 +1,62 @@
+import { expect, it } from "vitest";
+import { openApp, openSettings } from "./world.ts";
+
+/** Stands in for the speech model, which is a large download. */
+const hearing = { ready: () => true, transcribe: async () => "Which train should I take?" };
+const ready = { ready: true, loading: false, problem: "", done: 1, total: 1 };
+
+const withEars = async () => {
+  const app = await openApp({ parts: { hearing } });
+  Object.assign(app.ears, { state: () => ready });
+  await app.page.reload();
+  return app;
+};
+
+it("a call hears the owner, answers, and ends in the chat", async () => {
+  const { page, api, ids } = await withEars();
+  await page.getByRole("button", { name: "Call Kit" }).click();
+  const call = page.getByRole("dialog", { name: "Call with Kit" });
+  const words = call.getByRole("log", { name: "Transcript" });
+  if (!(await words.isVisible())) await call.getByRole("button", { name: "Transcript" }).click();
+  await words.getByText("Which train should I take?").first().waitFor({ timeout: 15_000 });
+  await words.getByText("Hello from the bot.").first().waitFor({ timeout: 15_000 });
+  await call.getByRole("button", { name: "Hang up" }).click();
+  await expect.poll(() => page.getByRole("button", { name: "Hang up" }).count()).toBe(0);
+  const { messages } = await api.messages.list({ threadId: ids.Kit?.threadId ?? "" });
+  expect(messages[0]).toMatchObject({ author: "owner", text: "Which train should I take?" });
+});
+
+it("a call without the speech model leads to the page that sets it up", async () => {
+  const { page } = await openApp();
+  await page.getByRole("button", { name: "Call Kit" }).click();
+  await page.getByRole("dialog", { name: "Voice" }).getByText("Speech model").waitFor();
+});
+
+it("a meeting is planned for tomorrow and can be cancelled", async () => {
+  const { page, api } = await withEars();
+  const settings = await openSettings(page, "Meetings");
+  await settings.getByRole("button", { name: "Send a bot" }).click();
+  await settings.getByRole("textbox", { name: "Meeting link" }).fill("https://example.com/room");
+  await settings.getByRole("textbox", { name: "Name" }).fill("Weekly planning");
+  await settings.getByRole("combobox", { name: "When" }).click();
+  await page.getByRole("option", { name: "Later" }).click();
+  const tomorrow = new Date(Date.now() + 86_400_000).toLocaleDateString("en-CA");
+  await settings.locator('input[type="date"]').fill(tomorrow);
+  await settings.getByLabel("Time", { exact: true }).fill("10:30");
+  const save = settings.locator('button[type="submit"]');
+  expect(await save.isDisabled()).toBe(true);
+  await settings
+    .getByRole("textbox", { name: "Meeting link" })
+    .fill("https://meet.google.com/abc-defg-hij");
+  await save.click();
+  await settings.getByRole("button", { name: /Weekly planning/ }).waitFor();
+  const [planned] = await api.meetings.list();
+  expect(planned).toMatchObject({
+    status: "planned",
+    startsAt: new Date(`${tomorrow}T10:30`).getTime(),
+  });
+  await settings.getByRole("button", { name: /Weekly planning/ }).click();
+  await settings.getByRole("button", { name: "Cancel this meeting" }).click();
+  await settings.getByRole("heading", { name: "No meetings yet" }).waitFor();
+  expect(await api.meetings.list()).toEqual([]);
+});

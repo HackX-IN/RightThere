@@ -1,27 +1,7 @@
 // Adapted from Rakazo (https://github.com/elie222/rakazo), commit a167bc0, and OpenMausBot (https://github.com/milind-soni/openmausbot), commit 5998f3b, both Apache-2.0. Changed for RightThere; see NOTICE.
 
 import { useQueries, useQuery } from "@tanstack/react-query";
-import {
-  Blocks,
-  Brain,
-  CalendarClock,
-  ChartNoAxesColumn,
-  Cpu,
-  Database,
-  History,
-  Info,
-  Keyboard,
-  KeyRound,
-  type LucideIcon,
-  Search,
-  Send,
-  Settings,
-  Stethoscope,
-  Trash2,
-  Video,
-  Volume2,
-  XIcon,
-} from "lucide-react";
+import { Brain, KeyRound, Search, Trash2, XIcon } from "lucide-react";
 import { type ReactNode, useId, useMemo, useRef, useState } from "react";
 import { BotAvatar, readLook } from "../bots/avatar.tsx";
 import { api, errorText, useBots, useMemories, useSave } from "../lib/api.ts";
@@ -51,29 +31,13 @@ import {
   SettingsSwitchRow,
 } from "./rows.tsx";
 import { ScheduleSettings } from "./schedules.tsx";
+import { SECTIONS, SETTINGS_GROUPS, type SettingsSection } from "./sections.ts";
 import { Shortcuts } from "./shortcuts.tsx";
 import { FormActions, FormCard, SubpageHost } from "./subpage.tsx";
 import { TelegramSettings } from "./telegram.tsx";
 import { ToolSettings } from "./tools.tsx";
 import { Usage } from "./usage.tsx";
 import { VoiceSettings } from "./voice.tsx";
-
-export type SettingsSection =
-  | "general"
-  | "usage"
-  | "shortcuts"
-  | "models"
-  | "tools"
-  | "voice"
-  | "meetings"
-  | "schedules"
-  | "telegram"
-  | "memory"
-  | "vault"
-  | "backup"
-  | "activity"
-  | "diagnostics"
-  | "about";
 
 interface PageProps {
   onSection: (section: SettingsSection) => void;
@@ -83,126 +47,38 @@ interface PageProps {
   onMeeting: (id: string) => void;
 }
 
-const GROUPS: { title: string; sections: SettingsSection[] }[] = [
-  { title: "You", sections: ["general", "usage", "shortcuts"] },
-  { title: "Bots", sections: ["models", "tools", "voice", "meetings", "schedules", "telegram"] },
-  { title: "What they know", sections: ["memory", "vault", "backup"] },
-  { title: "Trust and help", sections: ["activity", "diagnostics", "about"] },
-];
-
-const SECTIONS: Record<
-  SettingsSection,
-  {
-    label: string;
-    icon: LucideIcon;
-    description?: string;
-    content: (props: PageProps) => ReactNode;
-  }
-> = {
-  general: {
-    label: "General",
-    icon: Settings,
-    content: () => <General />,
-  },
-  usage: {
-    label: "Usage",
-    icon: ChartNoAxesColumn,
-    description: "What your bots did, by day and by bot.",
-    content: () => <Usage />,
-  },
-  shortcuts: {
-    label: "Shortcuts",
-    icon: Keyboard,
-    description: "Faster with the keyboard.",
-    content: () => <Shortcuts />,
-  },
-  models: {
-    label: "Models",
-    icon: Cpu,
-    description: "The AI your bots think with.",
-    content: () => <EngineRows />,
-  },
-  tools: {
-    label: "Apps and tools",
-    icon: Blocks,
-    description: "What your bots can use. Anything that changes something asks you first.",
-    content: () => <ToolSettings />,
-  },
-  voice: {
-    label: "Voice",
-    icon: Volume2,
-    description: "How your bots hear and sound in calls and meetings.",
-    content: ({ onSection }) => <VoiceSettings onModels={() => onSection("models")} />,
-  },
-  meetings: {
-    label: "Meetings",
-    icon: Video,
-    description: "A bot listens in and writes the notes.",
-    content: ({ onSection, onOpen, onMeeting }) => (
-      <MeetingSettings onVoice={() => onSection("voice")} onOpen={onOpen} onStage={onMeeting} />
-    ),
-  },
-  schedules: {
-    label: "Schedules",
-    icon: CalendarClock,
-    description: "Work your bots start by themselves.",
-    content: ({ onOpen }) => <ScheduleSettings onOpen={onOpen} />,
-  },
-  telegram: {
-    label: "Telegram",
-    icon: Send,
-    description: "Talk to your bots from your phone.",
-    content: () => <TelegramSettings />,
-  },
-  memory: {
-    label: "Memory",
-    icon: Brain,
-    description: "What your bots remember between chats.",
-    content: () => <MemoryOverview />,
-  },
-  vault: {
-    label: "Vault",
-    icon: KeyRound,
-    description: "Keys your bots can use. They are encrypted, and nobody can read them back here.",
-    content: () => <VaultSettings />,
-  },
-  backup: {
-    label: "Backup",
-    icon: Database,
-    description: "One encrypted file with your bots, chats and memory.",
-    content: () => <Backup />,
-  },
-  activity: {
-    label: "Activity",
-    icon: History,
-    description: "Every action a bot asked for, and what became of it.",
-    content: () => <ActivityLog />,
-  },
-  diagnostics: {
-    label: "Diagnostics",
-    icon: Stethoscope,
-    description: "For finding out what is wrong. It holds no messages, names or keys.",
-    content: () => <Diagnostics />,
-  },
-  about: {
-    label: "About",
-    icon: Info,
-    content: () => <About />,
-  },
+const CONTENT: Record<SettingsSection, (props: PageProps) => ReactNode> = {
+  general: () => <General />,
+  usage: () => <Usage />,
+  shortcuts: () => <Shortcuts />,
+  models: () => <EngineRows />,
+  tools: () => <ToolSettings />,
+  voice: ({ onSection }) => <VoiceSettings onModels={() => onSection("models")} />,
+  meetings: ({ onSection, onOpen, onMeeting }) => (
+    <MeetingSettings onVoice={() => onSection("voice")} onOpen={onOpen} onStage={onMeeting} />
+  ),
+  schedules: ({ onOpen }) => <ScheduleSettings onOpen={onOpen} />,
+  telegram: () => <TelegramSettings />,
+  memory: () => <MemoryOverview />,
+  vault: () => <VaultSettings />,
+  backup: () => <Backup />,
+  activity: () => <ActivityLog />,
+  diagnostics: () => <Diagnostics />,
+  about: () => <About />,
 };
 
-export const settingsPages = GROUPS.flatMap(({ sections }) => sections).map((id) => ({
-  id,
-  label: SECTIONS[id].label,
-  icon: SECTIONS[id].icon,
-}));
+/** On a phone the pages are a row that scrolls sideways. */
+const showTab = (tab: HTMLElement | null) =>
+  // While the dialog opens, its row has no width yet.
+  void requestAnimationFrame(() => tab?.scrollIntoView({ block: "nearest", inline: "nearest" }));
 
 export function SettingsDialog({
   section,
   onClose,
   ...pages
 }: PageProps & { section: SettingsSection; onClose: () => void }) {
-  const { label, description, content } = SECTIONS[section];
+  const { label, description } = SECTIONS[section];
+  const content = CONTENT[section];
   const [query, setQuery] = useState("");
   const needle = query.trim().toLowerCase();
   // A page of a page is drawn here by the section it belongs to. See `Subpage`.
@@ -224,7 +100,7 @@ export function SettingsDialog({
       >
         <nav
           aria-label="Settings"
-          className="thin-scroll flex shrink-0 gap-0.5 overflow-x-auto border-edge bg-panel p-3 pe-16 max-md:bg-app max-md:[mask-image:linear-gradient(to_left,transparent_3.5rem,black_5rem)] md:w-[216px] md:flex-col md:overflow-y-auto md:border-e-[0.5px] md:pe-3"
+          className="thin-scroll flex shrink-0 gap-0.5 overflow-x-auto border-edge bg-panel p-4 pe-20 max-md:scroll-ps-4 max-md:scroll-pe-20 max-md:bg-app max-md:[mask-image:linear-gradient(to_left,transparent_3.5rem,black_5rem)] md:p-3 md:w-[216px] md:flex-col md:overflow-y-auto md:border-e-[0.5px] md:pe-3"
         >
           <label className="mb-2 hidden h-9 shrink-0 items-center gap-2 rounded-full bg-ink/[0.06] ps-3 pe-2 text-body-sm md:flex">
             <Search aria-hidden="true" className="size-4 shrink-0 text-ink-secondary" />
@@ -236,7 +112,7 @@ export function SettingsDialog({
               className="min-w-0 flex-1 bg-transparent outline-none placeholder:text-ink-secondary"
             />
           </label>
-          {GROUPS.map(({ title, sections }) => {
+          {SETTINGS_GROUPS.map(({ title, sections }) => {
             const shown = sections.filter((id) =>
               SECTIONS[id].label.toLowerCase().includes(needle),
             );
@@ -251,6 +127,7 @@ export function SettingsDialog({
                     <button
                       key={id}
                       type="button"
+                      ref={id === section ? showTab : undefined}
                       aria-current={id === section ? "page" : undefined}
                       onClick={() => {
                         if (id === section) back.current?.();

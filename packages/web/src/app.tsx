@@ -1,12 +1,14 @@
 import { useState } from "react";
 import { accessKey, isSignedOut, queryClient, useBots } from "./lib/api.ts";
 import { onThisComputer } from "./lib/desktop.ts";
-import { Onboarding } from "./shell/onboarding.tsx";
+import { Lazy, lazyPart } from "./lib/lazy-part.tsx";
 import { Shell } from "./shell/shell.tsx";
 import { SignIn } from "./shell/sign-in.tsx";
 import { WindowStrip } from "./shell/window-buttons.tsx";
 import { Button } from "./ui/button.tsx";
 import { Spinner } from "./ui/spinner.tsx";
+
+const Onboarding = lazyPart(async () => (await import("./shell/onboarding.tsx")).Onboarding);
 
 export function App() {
   const [signedIn, setSignedIn] = useState(() => accessKey.get() !== null);
@@ -26,7 +28,11 @@ function Main({ onSignedOut }: { onSignedOut: () => void }) {
   };
   if (isSignedOut(bots.error)) return <SignIn onDone={() => void bots.refetch()} expired />;
   if (bots.data) {
-    return bots.data.length === 0 ? <Onboarding /> : <Shell bots={bots.data} onSignOut={signOut} />;
+    return bots.data.length === 0 ? (
+      <Lazy part={Onboarding} />
+    ) : (
+      <Shell bots={bots.data} onSignOut={signOut} />
+    );
   }
   return (
     <main className="grid h-full place-items-center p-6 text-center">

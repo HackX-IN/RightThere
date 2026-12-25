@@ -1,0 +1,121 @@
+import { readFile } from "node:fs/promises";
+import { expect, it } from "vitest";
+import { log, openApp, openSettings, say } from "./world.ts";
+
+it("every page of the settings opens without an error", async () => {
+  const { page } = await openApp();
+  const settings = await openSettings(page);
+  const names = await settings
+    .getByRole("navigation", { name: "Settings" })
+    .getByRole("button")
+    .allTextContents();
+  expect(names.length).toBeGreaterThan(12);
+  for (const name of names) {
+    await settings.getByRole("button", { name, exact: true }).click();
+    await page
+      .getByRole("dialog", { name })
+      .getByRole("heading", { name, level: 2 })
+      .first()
+      .waitFor();
+    expect(await settings.getByText(/Could not load/).count()).toBe(0);
+  }
+});
+
+it("the owner adds and removes a memory, and the bot knows it in between", async () => {
+  const { page, engine, api, ids } = await openApp();
+  await page.getByRole("button", { name: "Bot details" }).click();
+  const panel = page.getByRole("complementary", { name: "Details" });
+  await panel.getByRole("tab", { name: "Memory" }).click();
+  await panel.getByRole("button", { name: "Add a memory" }).click();
+  await page.getByRole("dialog").getByRole("textbox").fill("Drinks tea, never coffee");
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: /Save|Add/ })
+    .click();
+  await panel.getByText("Drinks tea, never coffee").waitFor();
+  await say(page, "Order me a drink");
+  await expect.poll(() => engine.requests.at(-1)?.system).toContain("Drinks tea, never coffee");
+  await panel.getByRole("button", { name: "Forget: Drinks tea, never coffee" }).click();
+  await expect.poll(() => panel.getByText("Drinks tea, never coffee").count()).toBe(0);
+  expect(await api.memories.list({ botId: ids.Kit?.botId ?? "" })).toEqual([]);
+});
+
+it("a new skill is off until the owner turns it on for a bot", async () => {
+  const { page, engine } = await openApp();
+  await page.getByRole("button", { name: "Skills", exact: true }).click();
+  const skills = page.getByRole("dialog", { name: "Skills" });
+  await skills.getByRole("button", { name: "New skill" }).click();
+  await skills.getByRole("textbox", { name: "Name" }).fill("Weekly report");
+  await skills.getByRole("textbox", { name: "When to use it" }).fill("For a summary of the week");
+  await skills.getByRole("textbox", { name: "Instructions" }).fill("Three points, best first.");
+  await skills.getByRole("button", { name: "Save" }).click();
+  await skills.getByText("Weekly report").first().waitFor();
+  await skills.getByRole("button", { name: "Close skills" }).click();
+  await say(page, "First");
+  await expect.poll(() => engine.requests.length).toBe(1);
+  expect(engine.requests[0]?.system).not.toContain("Three points, best first.");
+
+  await page.getByRole("button", { name: "Bot details" }).click();
+  await page.getByRole("switch", { name: "Weekly report" }).click();
+  await expect
+    .poll(() => page.getByRole("switch", { name: "Weekly report" }).isChecked())
+    .toBe(true);
+  await say(page, "Second");
+  await expect.poll(() => engine.requests.at(-1)?.system).toContain("Three points, best first.");
+});
+
+it("a schedule is made, paused and started again", async () => {
+  const { page, api } = await openApp();
+  const settings = await openSettings(page, "Schedules");
+  await settings.getByRole("button", { name: "New schedule" }).click();
+  await settings.getByRole("textbox", { name: "Name" }).fill("Morning inbox");
+  await settings.getByRole("textbox", { name: "What to do" }).fill("Sum up my emails.");
+  await settings.getByRole("button", { name: "Sat" }).click();
+  await settings.getByRole("button", { name: "Save" }).click();
+  const on = settings.getByRole("switch", { name: "Morning inbox is on" });
+  await on.waitFor();
+  const [made] = await api.schedules.list();
+  expect(made).toMatchObject({ task: "Sum up my emails.", rule: { days: [1, 2, 3, 4, 5, 6] } });
+  expect(made?.nextAt).toBeGreaterThan(Date.now());
+  await on.click();
+  await expect.poll(async () => (await api.schedules.list())[0]?.nextAt).toBeNull();
+  await on.click();
+  await expect.poll(async () => (await api.schedules.list())[0]?.nextAt).not.toBeNull();
+});
+
+it("a backup is downloaded and brings everything back on another server", async () => {
+  const passphrase = "a long enough passphrase";
+  const first = await openApp({ bots: ["Kit"] });
+  await say(first.page, "Remember this chat");
+  await log(first.page).getByText("Hello from the bot.").waitFor();
+  const settings = await openSettings(first.page, "Backup");
+  await settings.getByLabel("Passphrase", { exact: true }).fill(passphrase);
+  const [download] = await Promise.all([
+    first.page.waitForEvent("download"),
+    settings.getByRole("button", { name: "Download backup" }).click(),
+  ]);
+  expect(download.suggestedFilename()).toMatch(/^rightthere-.*\.backup$/);
+  const file = { name: "my.backup", mimeType: "", buffer: await readFile(await download.path()) };
+  expect(file.buffer.includes("Remember this chat")).toBe(false);
+
+  const second = await openApp({ bots: ["Otto"] }, /409/);
+  const other = await openSettings(second.page, "Backup");
+  await other.locator('input[type="file"]').setInputFiles(file);
+  const restore = async (words: string) => {
+    await other.getByLabel("Its passphrase", { exact: true }).fill(words);
+    await other.getByRole("button", { name: "Restore", exact: true }).click();
+    await second.page
+      .getByRole("alertdialog")
+      .getByRole("button", { name: /Replace|Restore/ })
+      .click();
+  };
+  await restore("not the right passphrase");
+  await other.getByRole("alert").waitFor();
+  expect((await second.api.bots.list()).map(({ name }) => name)).toEqual(["Otto"]);
+  await restore(passphrase);
+  await expect
+    .poll(async () => (await second.api.bots.list()).map(({ name }) => name))
+    .toEqual(["Kit"]);
+  // The page starts again by itself with what was brought back.
+  await log(second.page).getByText("Remember this chat").waitFor();
+});

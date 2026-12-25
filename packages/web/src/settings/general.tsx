@@ -200,8 +200,17 @@ function Profile() {
   );
 }
 
+const TELL = [
+  { name: "tell-approval", label: "Needs your OK", text: "Before a bot sends, changes or buys." },
+  { name: "tell-reply", label: "Replies", text: "From chats you are not looking at." },
+  { name: "tell-task", label: "Scheduled tasks", text: "When one is done or did not work." },
+  { name: "tell-meeting", label: "Meetings", text: "Waiting to be let in, trouble, and notes." },
+  { name: "tell-problem", label: "Problems", text: "A bot could not reply or lost its sign-in." },
+] as const;
+
 function Notifications() {
   const notify = usePreference("notify");
+  const discreet = usePreference("discreet");
   const sound = usePreference("sound");
   const [refused, setRefused] = useState(false);
   const turn = async (on: boolean) => {
@@ -212,25 +221,52 @@ function Notifications() {
     setPreference("notify", on ? "on" : "off");
   };
   return (
-    <SettingsGroup title="Notifications">
-      <SettingsSwitchRow
-        label="Tell me when a bot answers or needs my OK"
-        description={
-          refused
-            ? "Your browser does not allow it. Change that in the settings of this page."
-            : "Only while you are looking at something else."
-        }
-        checked={notify === "on"}
-        onCheckedChange={(on) => void turn(on)}
-      />
-      <SettingsSwitchRow
-        label="Play a sound"
-        checked={sound === "on"}
-        onCheckedChange={(on) => {
-          setPreference("sound", on ? "on" : "off");
-          if (on) chime();
-        }}
-      />
-    </SettingsGroup>
+    <>
+      <SettingsGroup title="Notifications">
+        {TELL.map((kind) => (
+          <TellRow key={kind.name} {...kind} />
+        ))}
+      </SettingsGroup>
+      <SettingsGroup title="How you are told">
+        <SettingsSwitchRow
+          label="Also outside the window"
+          description={
+            refused
+              ? "Your browser does not allow it. Change that in the settings of this page."
+              : "Uses the notifications of your computer while you work in another app."
+          }
+          checked={notify === "on"}
+          onCheckedChange={(on) => void turn(on)}
+        />
+        {notify === "on" ? (
+          <SettingsSwitchRow
+            label="Hide what they say"
+            description="Shows who needs you, but no content. Good for a shared or locked screen."
+            checked={discreet === "on"}
+            onCheckedChange={(on) => setPreference("discreet", on ? "on" : "off")}
+          />
+        ) : null}
+        <SettingsSwitchRow
+          label="Play a sound"
+          checked={sound === "on"}
+          onCheckedChange={(on) => {
+            setPreference("sound", on ? "on" : "off");
+            if (on) chime();
+          }}
+        />
+      </SettingsGroup>
+    </>
+  );
+}
+
+function TellRow({ name, label, text }: (typeof TELL)[number]) {
+  const value = usePreference(name);
+  return (
+    <SettingsSwitchRow
+      label={label}
+      description={text}
+      checked={value === "on"}
+      onCheckedChange={(on) => setPreference(name, on ? "on" : "off")}
+    />
   );
 }

@@ -124,6 +124,12 @@
   }
 }
 
+/* `outline-none` also switches off the style that `focus-visible:outline-2` draws with, which left
+   keyboard users without a ring. This turns it on again where such a ring is asked for. */
+:focus-visible {
+  --tw-outline-style: solid;
+}
+
 /* The surface of everything that floats over the chat: the head pill, menus, cards, the composer. */
 @utility elevated {
   background-color: var(--composer);
@@ -140,6 +146,12 @@
 
 .settings-card {
   box-shadow: inset 0 0 0 0.5px var(--settings-edge);
+}
+/* Half a pixel is drawn at half strength there, fainter than the lines between the rows. */
+@media (max-resolution: 1.4dppx) {
+  .settings-card {
+    box-shadow: inset 0 0 0 1px var(--settings-edge);
+  }
 }
 
 /* A main button that belongs to one bot wears its colour. */
@@ -298,7 +310,7 @@ body,
   background: linear-gradient(
     to bottom,
     var(--background) 0%,
-    color-mix(in srgb, var(--background) 60%, transparent) 35%,
+    color-mix(in srgb, var(--background) 92%, transparent) 55%,
     transparent 100%
   );
 }
@@ -461,7 +473,8 @@ body,
     outline-offset: -0.5px;
   }
   table {
-    width: 100%;
+    width: max-content;
+    min-width: 100%;
     font-size: 14px;
     line-height: 20px;
   }
@@ -473,6 +486,12 @@ body,
     padding: 10px 16px;
     text-align: start;
     vertical-align: top;
+    /* Whole words set the width, and a table that is too wide scrolls. */
+    max-width: 18rem;
+    overflow-wrap: break-word;
+  }
+  th {
+    white-space: nowrap;
   }
   tr + tr td,
   tbody tr:first-child td {

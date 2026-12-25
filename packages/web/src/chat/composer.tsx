@@ -1,5 +1,5 @@
 // Adapted from Rakazo (https://github.com/elie222/rakazo), commit a167bc0, and OpenMausBot (https://github.com/milind-soni/openmausbot), commit 5998f3b, both Apache-2.0. Changed for RightThere; see NOTICE.
-import { ArrowUp, AtSign, FileText, Plus, ScrollText, Square } from "lucide-react";
+import { ArrowUp, AtSign, FileText, Plus, Sparkles, Square } from "lucide-react";
 import {
   type RefObject,
   useEffect,
@@ -22,6 +22,7 @@ import {
 import { ApprovalBar, useWaiting } from "./actions.tsx";
 import { fileBlock } from "./file-blocks.ts";
 import { insertMention, mentionQuery } from "./mentions.ts";
+import { linksIn, withAddresses } from "./paste-links.ts";
 
 const TEXT = "thin-scroll whitespace-pre-wrap break-words px-0.5 py-0.5 text-body-lg";
 const MAX_CHARS = 32_000;
@@ -226,7 +227,7 @@ export function Composer({
               </DropdownMenuItem>
             ) : null}
             <DropdownMenuItem onClick={onOpenSkills}>
-              <ScrollText />
+              <Sparkles />
               Skills
             </DropdownMenuItem>
           </DropdownMenuContent>
@@ -250,7 +251,7 @@ export function Composer({
           dir="auto"
           name="chat-message"
           autoComplete="off"
-          placeholder={waiting.length ? "Answer the approval above to continue" : `Message ${name}`}
+          placeholder={waiting.length ? "Allow or deny it above first" : `Message ${name}`}
           aria-label={`Message ${name}`}
           role="combobox"
           aria-autocomplete="list"
@@ -263,6 +264,14 @@ export function Composer({
             update(event.target.value);
             setCaret(event.target.selectionStart);
             setActive(0);
+          }}
+          onPaste={(event) => {
+            const plain = event.clipboardData.getData("text/plain");
+            const html = event.clipboardData.getData("text/html");
+            const text = html ? withAddresses(plain, linksIn(html)) : plain;
+            if (text === plain) return;
+            // Deprecated, and still the only way to insert text that the owner can undo.
+            if (document.execCommand("insertText", false, text)) event.preventDefault();
           }}
           onSelect={(event) => setCaret(event.currentTarget.selectionStart)}
           onKeyDown={(event) => {
@@ -289,7 +298,7 @@ export function Composer({
             }
             if (event.key === "Escape" && running) stop.mutate(undefined);
           }}
-          className={`${TEXT} ${expanded ? "col-span-2 row-start-1 px-1.5" : ""} block max-h-50 min-h-[24px] w-full resize-none overflow-y-auto bg-transparent outline-none placeholder:text-ink-tertiary`}
+          className={`${TEXT} ${expanded ? "col-span-2 row-start-1 px-1.5" : ""} block max-h-50 min-h-[24px] w-full resize-none overflow-y-auto bg-transparent outline-none placeholder-shown:text-ellipsis placeholder-shown:whitespace-nowrap placeholder-shown:overflow-hidden placeholder:text-ink-tertiary`}
         />
         <div className={`flex items-center gap-2 justify-self-end ${second}`}>
           {running && draft.trim() === "" ? (

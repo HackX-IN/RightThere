@@ -7,6 +7,22 @@ const listeners = new Set<() => void>();
 const notify = () => {
   for (const listener of listeners) listener();
 };
+/**
+ * Words arrive faster than anyone reads, and each one draws the whole reply again. The longer the
+ * reply, the more that costs, so the longer it waits for more words.
+ */
+let drawing = false;
+function draw(length: number): void {
+  if (drawing) return;
+  drawing = true;
+  setTimeout(
+    () => {
+      drawing = false;
+      notify();
+    },
+    Math.min(40 + length / 100, 250),
+  );
+}
 
 /** A second try writes under the same message, so what the first one wrote has to go. */
 export function dropDraft(messageId: number): void {
@@ -23,14 +39,31 @@ export function useDraft(messageId: number): string {
   );
 }
 
+/** These ask other programs, which takes a second or more. Their screens ask when it matters. */
+const SLOW = new Set<unknown>(["engines", "programs"]);
+
 function refresh(threadId: string | undefined): void {
   if (!threadId) {
-    void queryClient.invalidateQueries({ predicate: ({ queryKey }) => queryKey[0] !== "engines" });
+    void queryClient.invalidateQueries({ predicate: ({ queryKey }) => !SLOW.has(queryKey[0]) });
     return;
   }
   for (const queryKey of [["threads"], ["messages", threadId], ["artifacts", threadId]]) {
     void queryClient.invalidateQueries({ queryKey });
   }
+}
+
+/** Refreshes at once, then puts what comes shortly after it together, such as many saved steps. */
+let gathering: Set<string | undefined> | undefined;
+function soon(threadId: string | undefined): void {
+  if (gathering) return void gathering.add(threadId);
+  const later = new Set<string | undefined>();
+  gathering = later;
+  refresh(threadId);
+  setTimeout(() => {
+    gathering = undefined;
+    if (later.has(undefined)) refresh(undefined);
+    else for (const id of later) refresh(id);
+  }, 100);
 }
 
 /** Follows the server's changes. Returns false while the connection is down. */
@@ -45,14 +78,17 @@ export function useLive(): boolean {
           const events = await api.events(undefined, { signal });
           setConnected(true);
           drafts.clear();
+          const { timeZone } = Intl.DateTimeFormat().resolvedOptions();
+          api.owner.setZone({ zone: timeZone }).catch(() => {});
           // Anything may have changed while the connection was down.
           refresh(undefined);
           wait = 500;
           for await (const event of events) {
             if (event.type === "typing") {
-              drafts.set(event.messageId, (drafts.get(event.messageId) ?? "") + event.text);
-              notify();
-            } else refresh(event.threadId);
+              const text = (drafts.get(event.messageId) ?? "") + event.text;
+              drafts.set(event.messageId, text);
+              draw(text.length);
+            } else soon(event.threadId);
           }
         } catch (error) {
           if (signal.aborted) return;

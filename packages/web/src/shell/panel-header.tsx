@@ -10,7 +10,7 @@ export function PanelHeader({
   closeLabel = "Close panel",
   onClose,
 }: {
-  /** Without a title, the panel scrolls visibly under the buttons. */
+  /** Without a title, the panel fades out under the buttons. */
   title?: ReactNode;
   actions?: ReactNode;
   closeLabel?: string;
@@ -18,7 +18,7 @@ export function PanelHeader({
 }) {
   return (
     <div
-      className={`drag sticky top-0 z-10 -mx-4 flex h-[60px] items-center px-4 ${title ? "justify-between bg-panel" : "pointer-events-none justify-end gap-2 *:pointer-events-auto"}`}
+      className={`drag sticky top-0 z-10 -mx-4 flex h-[60px] items-center px-4 ${title ? "justify-between bg-panel" : "pointer-events-none justify-end gap-2 bg-linear-to-b from-panel from-55% to-transparent *:pointer-events-auto"}`}
     >
       {title ? <span className="min-w-0 text-body-lg font-medium">{title}</span> : null}
       <div className="flex gap-2">

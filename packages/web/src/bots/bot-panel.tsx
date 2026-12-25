@@ -358,7 +358,7 @@ function Memories({ bot }: { bot: Bot }) {
           ))}
         </ul>
       ) : (
-        <p className="text-body-sm text-ink-secondary">
+        <p className="px-4 text-body-sm text-ink-secondary">
           {memories.isError
             ? "Could not load its memory."
             : `Nothing yet. ${bot.name} saves what matters as you talk.`}
@@ -368,6 +368,7 @@ function Memories({ bot }: { bot: Bot }) {
         <RenameDialog
           title={editing === "new" ? "Add a memory" : "Edit memory"}
           value={editing === "new" ? "" : editing.text}
+          long
           maxLength={500}
           onClose={() => setEditing(null)}
           onSave={(text) =>

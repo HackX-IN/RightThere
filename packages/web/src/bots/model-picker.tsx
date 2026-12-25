@@ -1,4 +1,4 @@
-import { Check, ChevronDown } from "lucide-react";
+import { ChevronDown } from "lucide-react";
 import { useId, useState } from "react";
 import { api, type Bot, errorText, useEngines, useModels, useSave } from "../lib/api.ts";
 import { providerName } from "../lib/providers.ts";
@@ -137,6 +137,7 @@ function SearchSelect({
                 <CommandItem
                   key={option.value}
                   value={option.value}
+                  data-checked={option.value === value}
                   keywords={[option.label]}
                   onSelect={() => {
                     onChange(option.value);
@@ -144,7 +145,6 @@ function SearchSelect({
                   }}
                 >
                   <span className="truncate">{option.label}</span>
-                  {option.value === value ? <Check className="ml-auto" /> : null}
                 </CommandItem>
               ))}
             </CommandGroup>
@@ -167,7 +167,7 @@ export function ModelMenu({ bot }: { bot: Bot }) {
         render={
           <Button
             variant="ghost"
-            className="min-w-0 gap-1.5 font-normal max-md:hidden"
+            className="max-w-52 min-w-0 gap-1.5 font-normal max-md:hidden"
             aria-label={`Model: ${label}`}
           >
             <span className="truncate">{label}</span>
@@ -193,6 +193,7 @@ export function ModelMenu({ bot }: { bot: Bot }) {
                 <CommandItem
                   key={id}
                   value={id}
+                  data-checked={id === bot.model}
                   keywords={[name]}
                   onSelect={() => {
                     save.mutate(id);
@@ -200,7 +201,6 @@ export function ModelMenu({ bot }: { bot: Bot }) {
                   }}
                 >
                   <span className="truncate">{name}</span>
-                  {id === bot.model ? <Check className="ml-auto" /> : null}
                 </CommandItem>
               ))}
             </CommandGroup>

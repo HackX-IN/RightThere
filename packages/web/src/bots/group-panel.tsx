@@ -134,11 +134,11 @@ export function GroupPanel({
       </div>
       <div className="space-y-6">
         <PanelSection label={`Members (${members.length})`}>
-          <ul className="space-y-1">
+          <ul className="settings-card divide-y-[0.5px] divide-edge rounded-xl bg-menu">
             {members.map((bot) => (
-              <li key={bot.id} className="flex items-center gap-3 py-1.5">
+              <li key={bot.id} className="flex items-center gap-3 px-4 py-2">
                 <BotAvatar look={readLook(bot.avatar, bot.id)} size={32} />
-                <span className="truncate text-body font-medium" dir="auto">
+                <span className="min-w-0 truncate text-body" dir="auto">
                   {bot.name}
                 </span>
               </li>

@@ -1,24 +1,40 @@
 // Adapted from Rakazo (https://github.com/elie222/rakazo), commit a167bc0, and OpenMausBot (https://github.com/milind-soni/openmausbot), commit 5998f3b, both Apache-2.0. Changed for RightThere; see NOTICE.
 import { useEffect, useMemo, useRef, useState } from "react";
-import { BotPanel } from "../bots/bot-panel.tsx";
-import { CreateBotDialog } from "../bots/create-bot-dialog.tsx";
-import { CreateGroupPanel, GroupPanel } from "../bots/group-panel.tsx";
 import type { ReadyBot } from "../bots/ready-bots.ts";
 import { ChatColumn } from "../chat/chat-column.tsx";
-import { api, type Bot, useSave, useThreads } from "../lib/api.ts";
+import { api, type Bot, isLive, useMeetings, useSave, useThreads, useVoice } from "../lib/api.ts";
+import { Lazy, lazyPart, loadParts } from "../lib/lazy-part.tsx";
 import { useLive } from "../lib/live.ts";
-import { useNotices } from "../lib/notices.ts";
-import { isLive, useMeetings } from "../settings/meetings.tsx";
-import { SettingsDialog, type SettingsSection } from "../settings/settings-dialog.tsx";
-import { SkillsDialog } from "../settings/skills-dialog.tsx";
-import { useVoice } from "../settings/voice.tsx";
+import type { SettingsSection } from "../settings/sections.ts";
 import { CallClient } from "../voice/call-client.ts";
-import { CallStage, LiveCallBar } from "../voice/call-stage.tsx";
-import { LiveMeetingBar, MeetingStage } from "../voice/meeting-stage.tsx";
 import { openThread, useOpenThreadId } from "./route.ts";
 import { SidePanel } from "./side-panel.tsx";
 import { Sidebar } from "./sidebar.tsx";
 import { useSeen } from "./unread.ts";
+
+const BotPanel = lazyPart(async () => (await import("../bots/bot-panel.tsx")).BotPanel);
+const GroupPanel = lazyPart(async () => (await import("../bots/group-panel.tsx")).GroupPanel);
+const CreateGroupPanel = lazyPart(
+  async () => (await import("../bots/group-panel.tsx")).CreateGroupPanel,
+);
+const CreateBotDialog = lazyPart(
+  async () => (await import("../bots/create-bot-dialog.tsx")).CreateBotDialog,
+);
+const SettingsDialog = lazyPart(
+  async () => (await import("../settings/settings-dialog.tsx")).SettingsDialog,
+);
+const SkillsDialog = lazyPart(
+  async () => (await import("../settings/skills-dialog.tsx")).SkillsDialog,
+);
+const CallStage = lazyPart(async () => (await import("../voice/call-stage.tsx")).CallStage);
+const LiveCallBar = lazyPart(async () => (await import("../voice/call-stage.tsx")).LiveCallBar);
+const MeetingStage = lazyPart(
+  async () => (await import("../voice/meeting-stage.tsx")).MeetingStage,
+);
+const Notices = lazyPart(async () => (await import("../notices/cards.tsx")).Notices);
+const LiveMeetingBar = lazyPart(
+  async () => (await import("../voice/meeting-stage.tsx")).LiveMeetingBar,
+);
 
 export type Panel = "details" | "create-group" | null;
 
@@ -40,6 +56,12 @@ export function Shell({ bots, onSignOut }: { bots: Bot[]; onSignOut: () => void 
   const [skillsOpen, setSkillsOpen] = useState(false);
 
   const list = threads.data;
+  const ready = list !== undefined;
+  useEffect(() => {
+    if (!ready) return;
+    const timer = setTimeout(() => void loadParts(), 1000);
+    return () => clearTimeout(timer);
+  }, [ready]);
   const thread = list?.find(({ id }) => id === openId);
   const newest = list?.[0]?.id;
   const missing = list !== undefined && !thread;
@@ -64,8 +86,6 @@ export function Shell({ bots, onSignOut }: { bots: Bot[]; onSignOut: () => void 
     (botId: string) => api.threads.create({ title: "New chat", botIds: [botId] }),
     ({ id }) => open(id),
   );
-
-  useNotices(list, bots, open);
 
   const startCall = () => {
     const phase = call?.client.state().phase;
@@ -141,6 +161,7 @@ export function Shell({ bots, onSignOut }: { bots: Bot[]; onSignOut: () => void 
         onOpenDrawer={() => setDrawer(true)}
         onTogglePanel={() => setPanel((current) => (current === "details" ? null : "details"))}
         onOpenModels={() => setSettings("models")}
+        onOpenMemory={() => setSettings("memory")}
         onOpenSkills={() => setSkillsOpen(true)}
         onNewChat={startChat}
         onCall={startCall}
@@ -148,7 +169,8 @@ export function Shell({ bots, onSignOut }: { bots: Bot[]; onSignOut: () => void 
           (call && stage !== "call") || liveMeetings.length > 0 ? (
             <>
               {call && stage !== "call" ? (
-                <LiveCallBar
+                <Lazy
+                  part={LiveCallBar}
                   call={call.client}
                   onOpen={() => {
                     open(call.threadId);
@@ -158,7 +180,8 @@ export function Shell({ bots, onSignOut }: { bots: Bot[]; onSignOut: () => void 
                 />
               ) : null}
               {liveMeetings.map((meeting) => (
-                <LiveMeetingBar
+                <Lazy
+                  part={LiveMeetingBar}
                   key={meeting.id}
                   meeting={meeting}
                   onOpen={() => setStage(meeting.id)}
@@ -173,16 +196,23 @@ export function Shell({ bots, onSignOut }: { bots: Bot[]; onSignOut: () => void 
         onClose={() => setPanel(null)}
       >
         {panel === "create-group" ? (
-          <CreateGroupPanel bots={bots} onClose={() => setPanel(null)} onCreated={open} />
+          <Lazy
+            part={CreateGroupPanel}
+            bots={bots}
+            onClose={() => setPanel(null)}
+            onCreated={open}
+          />
         ) : thread?.kind === "group" ? (
-          <GroupPanel
+          <Lazy
+            part={GroupPanel}
             key={thread.id}
             thread={thread}
             members={members}
             onClose={() => setPanel(null)}
           />
         ) : thread && firstBot ? (
-          <BotPanel
+          <Lazy
+            part={BotPanel}
             key={firstBot.id}
             bot={firstBot}
             thread={thread}
@@ -193,7 +223,8 @@ export function Shell({ bots, onSignOut }: { bots: Bot[]; onSignOut: () => void 
         ) : null}
       </SidePanel>
       {creatingBot ? (
-        <CreateBotDialog
+        <Lazy
+          part={CreateBotDialog}
           ready={typeof creatingBot === "object" ? creatingBot : undefined}
           onCancel={() => setCreatingBot(false)}
           onCreated={(id) => {
@@ -203,7 +234,8 @@ export function Shell({ bots, onSignOut }: { bots: Bot[]; onSignOut: () => void 
         />
       ) : null}
       {settings ? (
-        <SettingsDialog
+        <Lazy
+          part={SettingsDialog}
           section={settings}
           onSection={setSettings}
           onClose={() => setSettings(null)}
@@ -218,7 +250,8 @@ export function Shell({ bots, onSignOut }: { bots: Bot[]; onSignOut: () => void 
         />
       ) : null}
       {call && stage === "call" ? (
-        <CallStage
+        <Lazy
+          part={CallStage}
           call={call.client}
           partner={call.bot}
           onMinimize={() => {
@@ -229,13 +262,32 @@ export function Shell({ bots, onSignOut }: { bots: Bot[]; onSignOut: () => void 
         />
       ) : null}
       {shownMeeting ? (
-        <MeetingStage
+        <Lazy
+          part={MeetingStage}
           meeting={shownMeeting}
           bot={bots.find(({ id }) => id === shownMeeting.botId)}
           onMinimize={() => setStage(null)}
         />
       ) : null}
-      {skillsOpen ? <SkillsDialog onClose={() => setSkillsOpen(false)} /> : null}
+      {skillsOpen ? <Lazy part={SkillsDialog} onClose={() => setSkillsOpen(false)} /> : null}
+      <Lazy
+        part={Notices}
+        threads={list}
+        meetings={meetings.data}
+        bots={bots}
+        looking={{
+          thread: settings || stage || skillsOpen || creatingBot ? undefined : thread?.id,
+          meeting: stage ?? undefined,
+          settings: settings ?? undefined,
+        }}
+        onOpen={(target) => {
+          setSkillsOpen(false);
+          setCreatingBot(false);
+          setSettings("settings" in target ? target.settings : null);
+          setStage("meeting" in target ? target.meeting : null);
+          if ("thread" in target) open(target.thread);
+        }}
+      />
     </div>
   );
 }

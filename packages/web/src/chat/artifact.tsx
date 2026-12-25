@@ -21,7 +21,7 @@ import { Dialog, DialogClose, DialogContent, DialogTitle } from "../ui/dialog.ts
 import { IconTooltip } from "../ui/icon-tooltip.tsx";
 import { Chart } from "./chart.tsx";
 import { Markdown } from "./markdown.tsx";
-import { useCopy } from "./message-view.tsx";
+import { useCopy } from "./use-copy.ts";
 
 const KINDS: Record<
   Artifact["kind"],
@@ -90,7 +90,7 @@ function ArtifactDialog({ artifact, onClose }: { artifact: Artifact; onClose: ()
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent
         showCloseButton={false}
-        className="flex h-[min(88vh,900px)] w-[min(960px,94vw)] flex-col gap-0 overflow-hidden p-0 sm:max-w-none"
+        className={`flex w-[min(960px,94vw)] flex-col gap-0 overflow-hidden p-0 sm:max-w-none ${artifact.kind === "html" ? "h-[min(88vh,900px)]" : "max-h-[min(88vh,900px)] min-h-[min(88vh,320px)]"}`}
       >
         <header className="flex h-14 shrink-0 items-center gap-1 border-b border-edge ps-5 pe-3">
           <DialogTitle className="min-w-0 flex-1 truncate text-body font-medium text-foreground">
@@ -189,12 +189,12 @@ function Preview({ artifact: { kind, content, title } }: { artifact: Artifact })
 function CsvTable({ rows }: { rows: string[][] }) {
   const [head = [], ...body] = rows;
   return (
-    <table className="w-full border-collapse text-body tabular-nums">
+    <table className="w-full border-collapse text-body tabular-nums [&_:is(th,td)]:px-4 [&_:is(th,td)]:py-2.5 [&_:is(th,td):first-child]:ps-5 [&_:is(th,td):last-child]:pe-5">
       <thead className="sticky top-0 bg-dialog">
         <tr>
           {head.map((cell, index) => (
             // biome-ignore lint/suspicious/noArrayIndexKey: columns never move.
-            <th key={index} className="border-b border-edge px-4 py-2.5 text-start font-medium">
+            <th key={index} className="border-b border-edge text-start font-medium">
               {cell}
             </th>
           ))}
@@ -206,9 +206,7 @@ function CsvTable({ rows }: { rows: string[][] }) {
           <tr key={at} className="border-b border-edge last:border-0">
             {row.map((cell, index) => (
               // biome-ignore lint/suspicious/noArrayIndexKey: columns never move.
-              <td key={index} className="px-4 py-2.5">
-                {cell}
-              </td>
+              <td key={index}>{cell}</td>
             ))}
           </tr>
         ))}
