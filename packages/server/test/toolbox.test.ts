@@ -423,3 +423,22 @@ it("counts a tool as having acted unless its name says that it only looks", () =
     expect(onlyLooks({ source: "clickup", tool }), tool).toBe(false);
   }
 });
+
+it("does not ask again for a change it just made, and keeps the record apart from the bot's words", async () => {
+  const { api, ask, engine, settled, threadId } = await setup("send", { to: "a" });
+  const [action] = await ask();
+  const again: string[] = [];
+  const earlier = engine.script;
+  engine.script = async function* (request) {
+    again.push((await request.tools?.call("mail_send", { to: "a" }))?.text ?? "");
+    yield* earlier(request);
+  };
+  await api.approvals.approve({ id: action?.id ?? "" });
+  await settled(threadId);
+  expect(again[0]).toContain("already done");
+  expect(engine.requests.at(-1)?.prompt).toMatch(/from="RightThere">\n\[Action "send"/);
+  // The owner's next words allow it again.
+  await api.messages.send({ threadId, text: "once more" });
+  await settled(threadId);
+  expect(again[1]).toContain("NOT been done");
+});

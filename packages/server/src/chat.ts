@@ -776,11 +776,11 @@ export class Chat {
       past.push({ id: before, from: "RightThere", text: GO_ON, files: [] });
     }
     const history = rows
-      .map((row) => {
+      .flatMap((row) => {
         const done = actions.filter((action) => action.messageId === row.id).map(describeAction);
         // A failed reply counts only for what was done in it, so that it is not done again.
         if (row.status === "failed" && done.length === 0) {
-          return { id: row.id, from: "", text: "", files: [] };
+          return [{ id: row.id, from: "", text: "", files: [] }];
         }
         const spoken = added.some(
           ({ messageId, type }) => messageId === row.id && type === VOICE_TYPE,
@@ -797,15 +797,18 @@ export class Chat {
                 ? `[Artifact, ${kind}: ${title}]\n${content}`
                 : `[Artifact, ${kind}: ${title}. Left out here, because a newer version follows.]`,
             ),
-          ...done,
-          ...row.steps.map(describeStep),
         ];
+        // What was done is the app's record, not the bot's words: a model doubts it inside its own.
+        const record = [...done, ...row.steps.map(describeStep)].join("\n\n");
         const end = ENDINGS[row.status];
-        if (end && parts.length > 0) parts.push(end);
+        if (end && (parts.length > 0 || record)) parts.push(end);
         const files = added.filter(
           ({ messageId, type }) => messageId === row.id && type !== VOICE_TYPE,
         );
-        return { id: row.id, from: row.authorName, text: parts.join("\n\n"), files };
+        const said = { id: row.id, from: row.authorName, text: parts.join("\n\n"), files };
+        return record
+          ? [said, { id: row.id, from: "RightThere", text: record, files: [] }]
+          : [said];
       })
       .filter(({ text, files }) => text || files.length > 0);
     return { summary: thread?.summary ?? "", history: [...history, ...past] };

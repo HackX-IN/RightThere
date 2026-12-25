@@ -112,7 +112,8 @@ export async function openPage(world: Served, options: Options = {}, allowed?: R
     reducedMotion: "reduce",
     acceptDownloads: true,
   });
-  context.setDefaultTimeout(8_000);
+  // Long enough for a slow moment while the other journeys run beside this one.
+  context.setDefaultTimeout(15_000);
   const errors: string[] = [];
   await context.addInitScript(
     ([name, token]) => {

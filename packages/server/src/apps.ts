@@ -25,9 +25,13 @@ const answer = z.object({
     .optional(),
   more: z.boolean().optional(),
   done: z.boolean().optional(),
+  programs: z.array(z.object({ name: z.string(), id: z.string() })).optional(),
 });
 export type AppAnswer = z.infer<typeof answer>;
-type Request = { action: "windows" | "read" | "click" | "fill" } & Record<string, unknown>;
+type Request = { action: "windows" | "read" | "click" | "fill" | "startable" } & Record<
+  string,
+  unknown
+>;
 /** Asks the system about windows. Throws `NotStartedError` when nothing was clicked or filled. */
 export type AskApps = (request: Request, signal?: AbortSignal) => Promise<AppAnswer>;
 
@@ -95,6 +99,9 @@ const BLOCKED = new RegExp(
     "chrome|google chrome|msedge|microsoft edge|firefox|brave|brave browser|opera|vivaldi|arc|safari|chromium|zen|tor browser",
     "code|visual studio code|cursor|windsurf|zed|devenv|xcode|idea64|intellij idea|pycharm64|pycharm|webstorm64|webstorm|sublime_text|sublime text|notepad\\+\\+",
     "1password.*|bitwarden|keepass.*|lastpass|dashlane|keychain access|passwords|credentialmanager|protonpass|proton pass|nordpass",
+    // As the Start menu and the Applications folder call them.
+    "command prompt|windows powershell.*|developer (command|powershell).*|.* command prompt|git (bash|cmd|gui)|node\\.js.*|python .*|idle .*|anaconda.*",
+    "file explorer|settings|control panel|windows tools|run|registry editor|task manager|task scheduler|services|computer management|event viewer|local security policy|system configuration|component services|system information|windows security|recovery drive|remote desktop.*|quick assist|odbc.*|iscsi.*|print management|steps recorder|uninstall.*|install .*|.*(setup|installer)",
   ].join("|")})$`,
   "i",
 );
@@ -103,6 +110,27 @@ const BLOCKED = new RegExp(
 export const nameOf = (path: string) => win32.basename(path).replace(/\.(exe|app)$/i, "");
 export const isBlocked = (path: string) =>
   BLOCKED.test(nameOf(path)) || path.toLowerCase() === process.execPath.toLowerCase();
+
+/** Starts what the list of the system named. No arguments of anyone's go along. */
+export function startProgram(id: string): Promise<void> {
+  const [program, args] =
+    process.platform === "darwin"
+      ? ["/usr/bin/open", ["-a", id]]
+      : [
+          join(process.env.SystemRoot ?? "C:\\Windows", "explorer.exe"),
+          [`shell:AppsFolder\\${id}`],
+        ];
+  return new Promise((resolve, reject) => {
+    const child = spawn(program, args, { detached: true, stdio: "ignore" });
+    child.once("error", () =>
+      reject(new NotStartedError("It could not be opened from here. The owner can open it.")),
+    );
+    child.once("spawn", () => {
+      child.unref();
+      resolve();
+    });
+  });
+}
 
 const inWindow = {
   window: { type: "string", description: "The id that windows gave." },
@@ -124,7 +152,7 @@ const TOOLS: ToolInfo[] = [
   {
     name: "windows",
     description:
-      "Lists the open windows of the programs on this computer. It cannot open a program: ask the owner to. The owner is asked each time.",
+      "Lists the open windows of the programs on this computer. To open one that is not there, use open. The owner is asked each time.",
     inputSchema: schema({}),
     changes: false,
   },
@@ -134,6 +162,13 @@ const TOOLS: ToolInfo[] = [
       "Reads a window as text: every part with its ref, kind, name and value. Read again after each change, because refs change.",
     inputSchema: schema(inWindow),
     changes: false,
+  },
+  {
+    name: "open",
+    description:
+      "Opens a program by its name, as the Start menu or the Applications folder shows it. The owner is asked each time.",
+    inputSchema: schema({ program: { type: "string", description: "Its exact name." } }),
+    changes: true,
   },
   {
     name: "click",
@@ -159,9 +194,11 @@ const quote = (value: string) => JSON.stringify(value.replace(/\s+/g, " "));
  */
 export class Apps implements ToolSource {
   #ask: AskApps;
+  #start: (id: string) => Promise<void>;
 
-  constructor(ask: AskApps = askApps) {
+  constructor(ask: AskApps = askApps, start = startProgram) {
     this.#ask = ask;
+    this.#start = start;
   }
 
   async list(): Promise<ToolInfo[]> {
@@ -177,11 +214,37 @@ export class Apps implements ToolSource {
     return windows.filter(({ path }) => !isBlocked(path));
   }
 
+  /** By its name in the system's own list, and only if exactly one program has that name. */
+  async #openProgram(wanted: string, signal?: AbortSignal): Promise<CallResult> {
+    const { programs = [], refused } = await this.#ask({ action: "startable" }, signal);
+    if (refused) throw new NotStartedError(refused);
+    const found = programs.filter(({ name }) => name.toLowerCase() === wanted.toLowerCase());
+    const [program] = found;
+    if (!program || found.length > 1) {
+      const near = programs
+        .filter(({ name }) => name.toLowerCase().includes(wanted.toLowerCase()) && !isBlocked(name))
+        .slice(0, 8)
+        .map(({ name }) => name);
+      throw new NotStartedError(
+        near.length > 0
+          ? `No program has exactly that name. Close ones: ${near.join(", ")}.`
+          : "No program of that name can be opened.",
+      );
+    }
+    // Both its name and what it points at: an entry may be named one thing and start another.
+    if (isBlocked(program.name) || isBlocked(program.id)) {
+      throw new NotStartedError("Bots may not open this program.");
+    }
+    await this.#start(program.id);
+    return text(`${program.name} is starting. List the windows to see it.`);
+  }
+
   async call(
     tool: string,
     input: Record<string, unknown>,
     signal?: AbortSignal,
   ): Promise<CallResult> {
+    if (tool === "open") return this.#openProgram(String(input.program ?? ""), signal);
     if (tool !== "windows" && tool !== "read" && tool !== "click" && tool !== "fill") {
       throw new NotStartedError(`There is no tool "${tool}".`);
     }

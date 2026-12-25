@@ -128,6 +128,16 @@ function fill(part, text) {
   part.value = text;
 }
 
+// What is in the Applications folders, so that a program can be opened by its own name.
+function startable() {
+  const files = $.NSFileManager.defaultManager;
+  return ["/Applications", "/System/Applications"].flatMap((folder) =>
+    ObjC.deepUnwrap(files.contentsOfDirectoryAtPathError(folder, null) || [])
+      .filter((file) => file.endsWith(".app"))
+      .map((file) => ({ name: file.slice(0, -4), id: `${folder}/${file}` })),
+  );
+}
+
 // biome-ignore lint/correctness/noUnusedVariables: osascript calls it.
 function run() {
   const input = $.NSFileHandle.fileHandleWithStandardInput.readDataToEndOfFile;
@@ -139,6 +149,7 @@ function run() {
       );
     }
     if (request.action === "windows") return print({ windows: listWindows() });
+    if (request.action === "startable") return print({ programs: startable() });
     const window = findWindow(request);
     if (request.action === "read") return print(read(window));
     const part = findPart(window, request.ref, request.name);

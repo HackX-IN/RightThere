@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { ToolResult, Tools } from "@rightthere/llm";
-import { and, asc, eq, inArray, lt } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, lt } from "drizzle-orm";
 import type { Db } from "./db.ts";
 import type { Events } from "./events.ts";
 import { LiveWork } from "./live-work.ts";
@@ -264,6 +264,12 @@ export class Toolbox {
       return refuse(`${cannot} Nothing was done, and the owner was not asked.`);
     }
     const same = JSON.stringify(checked);
+    // A model that has lost track must not do a change twice: only the owner's next words allow that.
+    if (tool.changes && this.#doneSinceAsked(caller.threadId, source.id, name, same)) {
+      return refuse(
+        "This exact action was already done for what the owner asked. Do not repeat it. Go on with the next step, or if it really is needed twice, say so and let the owner answer.",
+      );
+    }
     const waiting = this.#db
       .select()
       .from(approvals)
@@ -302,6 +308,30 @@ export class Toolbox {
     return {
       text: "This has NOT been done. It is waiting for the owner's approval, and you will get the result in a new message if they approve. Say briefly what is waiting, do what does not depend on it, and finish your reply. Do not call this tool again for the same thing.",
     };
+  }
+
+  #doneSinceAsked(threadId: string, sourceId: string, tool: string, input: string): boolean {
+    const asked = this.#db
+      .select({ id: messages.id })
+      .from(messages)
+      .where(and(eq(messages.threadId, threadId), eq(messages.author, "owner")))
+      .orderBy(desc(messages.id))
+      .limit(1)
+      .get();
+    return this.#db
+      .select({ input: approvals.input })
+      .from(approvals)
+      .where(
+        and(
+          eq(approvals.threadId, threadId),
+          eq(approvals.sourceId, sourceId),
+          eq(approvals.tool, tool),
+          inArray(approvals.status, ["running", "done", "unknown"]),
+          gt(approvals.messageId, asked?.id ?? 0),
+        ),
+      )
+      .all()
+      .some((one) => JSON.stringify(one.input) === input);
   }
 
   sources(): SourceRow[] {

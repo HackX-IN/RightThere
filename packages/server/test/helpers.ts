@@ -110,7 +110,7 @@ export function start(
   const calls = new Calls({ ...shared, fromTelegram: (data) => telegram.openPage(data) });
   const noRoom: JoinMeeting = () => Promise.reject(new Error("No browser in tests."));
   const listening = new Listening();
-  const apps = new Apps(parts.askApps);
+  const apps = new Apps(parts.askApps, async () => {});
   const services = {
     apps,
     db,

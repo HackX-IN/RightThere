@@ -210,6 +210,12 @@ public static class Apps {
 
 try {
   $request = [Console]::In.ReadToEnd() | ConvertFrom-Json
+  # What the Start menu offers, so that a program can be opened by its own name.
+  if ($request.action -eq 'startable') {
+    $programs = @(Get-StartApps | ForEach-Object { @{ name = $_.Name; id = $_.AppID } })
+    ConvertTo-Json -Compress -Depth 4 @{ programs = $programs }
+    exit 0
+  }
   if ($request.action -eq 'windows') {
     ConvertTo-Json -Compress -Depth 4 @{ windows = @([Apps]::Windows()) }
     exit 0
