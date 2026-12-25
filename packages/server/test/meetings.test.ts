@@ -1,0 +1,195 @@
+import { afterEach, describe, expect, it } from "vitest";
+import type { Hearing } from "../src/ears.ts";
+import type { JoinMeeting } from "../src/meet.ts";
+import { whoIsCalled } from "../src/meetings.ts";
+import { type Script, start } from "./helpers.ts";
+
+const URL_ = "https://meet.google.com/abc-defg-hij";
+
+const tone = (seconds: number, level = 0.3) =>
+  Float32Array.from({ length: seconds * 16_000 }, (_, i) => Math.sin(i / 5) * level);
+
+const cleanup: (() => void)[] = [];
+afterEach(() => {
+  for (const done of cleanup.splice(0)) done();
+});
+
+interface Room {
+  hear: (samples: Float32Array) => void;
+  open: boolean;
+  left: boolean;
+}
+
+/** Stand-ins for the browser windows: what each bot hears and says is in the test's hands. */
+async function three(speaks = true) {
+  const rooms = new Map<string, Room>();
+  const spoken: string[] = [];
+  const words: string[] = [];
+  let transcribed = 0;
+  let hold: Promise<void> = Promise.resolve();
+  const join: JoinMeeting = async ({ name, onHeard }) => {
+    const bot = name.split(" ")[0] ?? "";
+    const room: Room = { hear: onHeard, open: true, left: false };
+    rooms.set(bot, room);
+    return {
+      noticeSent: true,
+      isOpen: async () => room.open,
+      speak: async () => {
+        spoken.push(bot);
+        await hold;
+      },
+      leave: async () => {
+        room.left = true;
+      },
+    };
+  };
+  const hearing: Hearing = {
+    ready: () => true,
+    transcribe: async () => {
+      transcribed++;
+      return words.shift() ?? "";
+    },
+  };
+  const voices = { speak: async () => ({ pcm: Buffer.alloc(2), rate: 24_000 }) };
+  const script: Script = async function* () {
+    yield "We ship on Friday afternoon.";
+  };
+  const world = start(script, undefined, undefined, undefined, undefined, undefined, {
+    hearing,
+    join,
+    voices,
+    quietMs: 0,
+  });
+  cleanup.push(() => void world.meetings.close());
+  const ids: string[] = [];
+  for (const name of ["Mira", "Nova", "Otto"]) {
+    const botId = await world.addBot(name);
+    await world.api.voice.choose({ id: botId, voice: { kind: "elevenlabs", name: "v" } });
+    ids.push(botId);
+  }
+  const [botId = "", ...alsoBotIds] = ids;
+  const plan = { botId, title: "Launch", url: URL_, startsAt: Date.now(), speaks };
+  await world.api.meetings.add({ ...plan, alsoBotIds });
+  const rows = () => world.api.meetings.list();
+  const row = async (bot: string) =>
+    (await rows()).find((meeting) => meeting.botId === ids[["Mira", "Nova", "Otto"].indexOf(bot)]);
+  await expect
+    .poll(async () => (await rows()).filter(({ status }) => status === "live").length)
+    .toBe(3);
+  const lines = async (bot = "Mira") => (await row(bot))?.transcript.map(({ text }) => text) ?? [];
+  /** Every guest hears the same sound, as in a real meeting. */
+  const talk = async (text: string) => {
+    const before = transcribed;
+    words.push(text);
+    for (const room of rooms.values()) {
+      room.hear(tone(0.6));
+      room.hear(tone(1, 0.0005));
+    }
+    await expect.poll(() => transcribed).toBeGreaterThan(before);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  };
+  const holdSpeech = () => {
+    let release = () => {};
+    hold = new Promise((resolve) => {
+      release = resolve;
+    });
+    return () => release();
+  };
+  const room = (bot: string) => rooms.get(bot) as Room;
+  return {
+    ...world,
+    plan,
+    ids,
+    rows,
+    row,
+    room,
+    lines,
+    talk,
+    holdSpeech,
+    spoken,
+    transcribed: () => transcribed,
+  };
+}
+
+describe("three bots in one meeting", () => {
+  it("writes everything down once and answers only as the bot that was called", async () => {
+    const { talk, lines, spoken, transcribed, engine } = await three();
+    await talk("Ana sends the plan.");
+    expect(transcribed()).toBe(1);
+    await talk("Nova, when do we ship?");
+    await expect.poll(() => spoken).toEqual(["Nova"]);
+    await expect.poll(() => lines("Otto")).toHaveLength(3);
+    expect(await lines("Mira")).toEqual(await lines("Otto"));
+    expect(JSON.stringify(engine.requests[0])).toContain("other AI assistants");
+  });
+
+  it("never talks over itself, nor takes a bot's voice as somebody asking", async () => {
+    const { talk, lines, spoken, holdSpeech } = await three();
+    const finish = holdSpeech();
+    await talk("Mira, when do we ship?");
+    await expect.poll(() => spoken).toEqual(["Mira"]);
+    // Mira's own words come back through the meeting, and a name is said while it talks.
+    await talk("We ship on Friday afternoon.");
+    await talk("Nova, you say something too.");
+    finish();
+    await expect.poll(() => lines()).toHaveLength(3);
+    expect(spoken).toEqual(["Mira"]);
+    expect((await lines()).filter((text) => text.startsWith("We ship"))).toHaveLength(1);
+  });
+
+  it("stops after three answers in a row, until a person says something else", async () => {
+    const { talk, lines, spoken } = await three();
+    for (const [turn, name] of ["Mira", "Nova", "Otto", "Mira"].entries()) {
+      await talk(`${name}, and now you?`);
+      await expect.poll(() => lines()).toHaveLength(turn < 3 ? (turn + 1) * 2 : 7);
+    }
+    expect(spoken).toEqual(["Mira", "Nova", "Otto"]);
+    await talk("Let us move on.");
+    await talk("Nova, what is left?");
+    await expect.poll(() => spoken).toHaveLength(4);
+  });
+
+  it("lets one leave, and writes one set of notes when the last one is out", async () => {
+    const { talk, api, row, rows, room, lines, settled, engine } = await three(false);
+    await talk("Ana sends the plan.");
+    await api.meetings.leave({ id: (await row("Mira"))?.id ?? "" });
+    await expect.poll(async () => (await row("Mira"))?.status, { timeout: 3000 }).toBe("ended");
+    expect((await row("Nova"))?.status).toBe("live");
+    expect(room("Nova").left).toBe(false);
+    // Another bot listens now.
+    await talk("Ben books the room.");
+    await expect.poll(() => lines("Nova")).toHaveLength(2);
+    expect(await lines("Mira")).toHaveLength(1);
+    expect(engine.requests).toHaveLength(0);
+    room("Nova").open = false;
+    room("Otto").open = false;
+    await expect.poll(async () => (await row("Mira"))?.threadId, { timeout: 4000 }).toBeTruthy();
+    const all = await rows();
+    expect(new Set(all.map(({ threadId }) => threadId)).size).toBe(1);
+    const messages = await settled(all[0]?.threadId ?? "");
+    expect(messages[0]?.text).toContain("Ben books the room.");
+    expect(messages[0]?.text).toContain("are AI assistants");
+    expect(engine.requests).toHaveLength(1);
+    // Deleting one transcript deletes the copies the others hold.
+    await api.meetings.remove({ id: (await row("Otto"))?.id ?? "" });
+    expect(await rows()).toEqual([]);
+  });
+
+  it("takes no fourth bot and no bot twice", async () => {
+    const { api, plan, addBot, ids } = await three(false);
+    const fourth = await addBot("Pia");
+    await expect(api.meetings.add({ ...plan, botId: fourth })).rejects.toThrow("three");
+    await expect(api.meetings.add(plan)).rejects.toThrow("already");
+    const later = { ...plan, startsAt: Date.now() + 86_400_000 };
+    await expect(api.meetings.add({ ...later, alsoBotIds: [plan.botId] })).rejects.toThrow("once");
+    await expect(
+      api.meetings.add({ ...later, alsoBotIds: [ids[1] ?? "", ids[2] ?? "", fourth] }),
+    ).rejects.toThrow();
+  });
+});
+
+it("picks one bot from the names that were said", () => {
+  expect(whoIsCalled("Otto, ask Mira", ["Mira", "Otto"])).toBe(1);
+  expect(whoIsCalled("Mira, what do you think?", ["Myra", "Mira"])).toBe(1);
+  expect(whoIsCalled("Let us move on", ["Mira", "Otto"])).toBe(-1);
+});

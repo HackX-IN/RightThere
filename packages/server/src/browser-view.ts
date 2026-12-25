@@ -21,8 +21,20 @@ const Input = z.discriminatedUnion("type", [
   z.object({ type: z.literal("open") }),
   z.object({ type: z.literal("control"), on: z.boolean() }),
   z.object({ type: z.literal("move"), x: part, y: part }),
-  z.object({ type: z.literal("down"), x: part, y: part, button, clicks: z.int().min(1).max(3) }),
-  z.object({ type: z.literal("up"), x: part, y: part, button, clicks: z.int().min(1).max(3) }),
+  z.object({
+    type: z.literal("down"),
+    x: part,
+    y: part,
+    button,
+    clicks: z.int().min(1).max(3),
+  }),
+  z.object({
+    type: z.literal("up"),
+    x: part,
+    y: part,
+    button,
+    clicks: z.int().min(1).max(3),
+  }),
   z.object({
     type: z.literal("wheel"),
     x: part,
@@ -47,7 +59,10 @@ type Input = z.infer<typeof Input>;
 export class BrowserViews {
   readonly #browser: BrowserTools;
   readonly #tickets = new Map<string, { botId: string; until: number }>();
-  readonly #sockets = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 });
+  readonly #sockets = new WebSocketServer({
+    noServer: true,
+    maxPayload: 64 * 1024,
+  });
 
   constructor(browser: BrowserTools) {
     this.#browser = browser;
@@ -106,12 +121,14 @@ class View {
     this.#browser = browser;
     this.#client = client;
     this.#botId = botId;
+    const unwatch = browser.watch(botId);
     const changed = (id: string) => {
       if (id === botId) this.#next(() => this.#follow());
     };
     browser.changes.on("page", changed);
     client.once("close", () => {
       browser.changes.off("page", changed);
+      unwatch();
       this.#release?.();
       this.#next(() => this.#stop());
     });
@@ -211,7 +228,10 @@ class View {
       await page.mouse.move(input.x * width, input.y * height);
     }
     if (input.type === "down" || input.type === "up") {
-      await page.mouse[input.type]({ button: input.button, clickCount: input.clicks });
+      await page.mouse[input.type]({
+        button: input.button,
+        clickCount: input.clicks,
+      });
     } else if (input.type === "wheel") await page.mouse.wheel(input.dx, input.dy);
     else if (input.type === "text") await page.keyboard.insertText(input.text);
     else if (input.type === "keyup") await page.keyboard.up(input.key);
@@ -220,8 +240,11 @@ class View {
       await page.keyboard.down(input.key).catch(async () => {
         if ([...input.key].length === 1) await page.keyboard.insertText(input.key);
       });
-    } else if (input.type === "go") await visit(page, webAddress(withScheme(input.address)));
-    else if (input.type === "back") await page.goBack({ timeout: 15_000, waitUntil: "commit" });
+    } else if (input.type === "go") {
+      if ((await visit(page, webAddress(withScheme(input.address)))) === "file") {
+        throw new NotStartedError("This address is a file. This view cannot show or save files.");
+      }
+    } else if (input.type === "back") await page.goBack({ timeout: 15_000, waitUntil: "commit" });
     else if (input.type === "forward") {
       await page.goForward({ timeout: 15_000, waitUntil: "commit" });
     } else if (input.type === "reload") {

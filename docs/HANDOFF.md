@@ -53,6 +53,12 @@ program (decision 38) instead of keeping a list, and may open one by its Start m
 
 ## Next
 
+0. **In progress, not committed, not installed** (the owner lifted the freeze for these): text, Word and Excel
+   attachments and a document library per bot; reading PDFs, download and upload in the bots' browser, and
+   closing idle bot browsers; an update check, a note on the Schedules page and editing documents (done,
+   unit tests only); up to three bots in one meeting; "Allow for this task" for looking only (done, unit
+   test). When all are in: `pnpm check`, `pnpm e2e`, packaged-app test, review, then install. Done means
+   the installed build holds them.
 1. Asked for, not built: several bots in one meeting. Needs one browser guest per bot, a rule for who
    speaks, and no bot hearing itself. The owner has to admit them in a real Meet.
 2. Decide at release whether RightThere registers its own client at Google, Slack, GitHub, HubSpot and Asana.

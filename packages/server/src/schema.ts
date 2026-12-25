@@ -1,6 +1,15 @@
 import { IMAGE_TYPES, PDF_TYPE } from "@rightthere/llm";
 import { sql } from "drizzle-orm";
-import { blob, index, integer, primaryKey, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import {
+  blob,
+  index,
+  integer,
+  primaryKey,
+  sqliteTable,
+  text,
+  uniqueIndex,
+} from "drizzle-orm/sqlite-core";
+import { DOCUMENT_TYPES } from "./extract.ts";
 
 const now = sql`(unixepoch() * 1000)`;
 const createdAt = () => integer().notNull().default(now);
@@ -110,7 +119,7 @@ export const messageFiles = sqliteTable(
       .references(() => messages.id, { onDelete: "cascade" }),
     position: integer().notNull(),
     name: text().notNull(),
-    type: text({ enum: [...IMAGE_TYPES, PDF_TYPE, "audio/wav"] }).notNull(),
+    type: text({ enum: [...IMAGE_TYPES, PDF_TYPE, "audio/wav", ...DOCUMENT_TYPES] }).notNull(),
     size: integer().notNull(),
     data: blob({ mode: "buffer" }).notNull(),
   },
@@ -170,6 +179,25 @@ export const botSkills = sqliteTable(
       .references(() => skills.id, { onDelete: "cascade" }),
   },
   (table) => [primaryKey({ columns: [table.botId, table.skillId] })],
+);
+
+/** Documents that the owner gave a bot. Only their words are kept. */
+export const botDocuments = sqliteTable(
+  "bot_documents",
+  {
+    id: id(),
+    botId: text()
+      .notNull()
+      .references(() => bots.id, { onDelete: "cascade" }),
+    name: text().notNull(),
+    /** Of the file as it was added. */
+    size: integer().notNull(),
+    text: text().notNull(),
+    /** The file held more than is kept. */
+    cut: integer({ mode: "boolean" }).notNull(),
+    createdAt: createdAt(),
+  },
+  (table) => [uniqueIndex("bot_documents_name").on(table.botId, table.name)],
 );
 
 export const artifacts = sqliteTable(

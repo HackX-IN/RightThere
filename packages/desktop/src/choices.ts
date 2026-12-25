@@ -5,10 +5,16 @@ import { loginProgram } from "./installer.ts";
 
 export const HIDDEN = "--hidden";
 
-const saved = z.object({ background: z.boolean(), zoom: z.number().min(0.5).max(2) });
+const saved = z.object({
+  background: z.boolean(),
+  zoom: z.number().min(0.5).max(2),
+  /** The daily question to GitHub whether there is a newer version. */
+  updates: z.boolean().default(true),
+});
 export const changedChoices = z.strictObject({
   background: saved.shape.background.optional(),
   zoom: saved.shape.zoom.optional(),
+  updates: z.boolean().optional(),
   login: z.boolean().optional(),
 });
 
@@ -57,7 +63,7 @@ export class Choices {
       return saved.parse(JSON.parse(readFileSync(this.#file(), "utf8")));
     } catch {
       // Nothing chosen yet.
-      return { background: false, zoom: 1 };
+      return { background: false, zoom: 1, updates: true };
     }
   }
 

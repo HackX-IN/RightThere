@@ -18,6 +18,7 @@ import { AddMenu } from "./add-menu.tsx";
 import { AttachmentTray } from "./attachment-tray.tsx";
 import {
   type Attached,
+  FILE_ENDINGS,
   filesOf,
   keepFiles,
   letGo,
@@ -156,18 +157,9 @@ export function Composer({
   const addNow = async (added: File[]) => {
     setFileProblem("");
     for (const file of added) {
-      const ready = await prepare(file, MAX_CHARS);
+      const ready = await prepare(file);
       if ("problem" in ready) setFileProblem(ready.problem);
-      else if ("text" in ready) {
-        if (ready.text.length + latest().length + 100 > MAX_CHARS) {
-          setFileProblem(`${file.name} is too long for one message.`);
-          continue;
-        }
-        const before = latest().slice(0, input.current?.selectionStart ?? undefined);
-        insert((before === "" || before.endsWith("\n") ? "" : "\n") + ready.text);
-        // The next one is put after it, so the box has to hold it first.
-        await new Promise(requestAnimationFrame);
-      } else if (!sees[ready.attached.kind]) {
+      else if (ready.attached.kind !== "file" && !sees[ready.attached.kind]) {
         letGo(ready.attached);
         const what = ready.attached.kind === "image" ? "see photos" : "read PDFs";
         setFileProblem(`${who} cannot ${what}. Choose another model at the top of the chat.`);
@@ -361,7 +353,7 @@ export function Composer({
           type="file"
           hidden
           multiple
-          accept={`${sees.pdf ? ".pdf," : ""}text/*,.md,.csv,.json,.log,.yml,.yaml,.toml,.ts,.tsx,.js,.py,.sql`}
+          accept={`${sees.pdf ? ".pdf," : ""}${FILE_ENDINGS}`}
           aria-label="Files"
           onChange={({ target }) => picked(target)}
         />

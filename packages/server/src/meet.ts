@@ -1,4 +1,4 @@
-import type { BrowserContext, Locator, Page } from "playwright-core";
+import type { Browser, BrowserContext, Locator, Page } from "playwright-core";
 import { launchBrowser } from "./chrome.ts";
 import { HEARING_RATE } from "./ears.ts";
 import { type MeetingSite, readMeetingLink } from "./meeting-link.ts";
@@ -89,31 +89,21 @@ const SITES: Record<MeetingSite, Site> = {
  * that it is automated: if the site or the host refuses, that is the result.
  */
 export function meetJoiner(prepare?: (context: BrowserContext) => Promise<void>): JoinMeeting {
+  const guests = sharedBrowser();
   return async ({ url, name, notice, onHeard, onWaiting, signal }) => {
     const link = readMeetingLink(url);
     if ("problem" in link) throw new NotStartedError(link.problem);
     const site = SITES[link.site];
-    const browser = await launchBrowser({
-      headless: false,
-      args: [
-        // Keeps the owner's own microphone and camera out of reach of the page.
-        "--use-fake-device-for-media-stream",
-        "--autoplay-policy=no-user-gesture-required",
-        "--mute-audio",
-        // The app shows the meeting. Its window is needed, because Meet and Teams want a real one,
-        // but not in the owner's way.
-        "--window-position=-32000,-32000",
-        "--disable-backgrounding-occluded-windows",
-        "--disable-renderer-backgrounding",
-        "--disable-background-timer-throttling",
-      ],
-    });
-    const close = () => browser.close().catch(() => {});
+    const context = await guests.enter();
+    let gone: Promise<void> | undefined;
+    const close = () => {
+      gone ??= guests.leave(context);
+      return gone;
+    };
     const abort = () => void close();
     signal.addEventListener("abort", abort, { once: true });
     try {
       signal.throwIfAborted();
-      const context = await browser.newContext({ locale: "en-US", acceptDownloads: false });
       await context.grantPermissions(["microphone", "camera"], {
         origin: new URL(url).origin,
       });
@@ -171,6 +161,55 @@ export function meetJoiner(prepare?: (context: BrowserContext) => Promise<void>)
     }
   };
 }
+
+/**
+ * One browser for all the guests, each in a window with its own cookies and storage, because a
+ * browser for each of them costs much more memory. It closes with the last guest.
+ */
+function sharedBrowser() {
+  let browser: Promise<Browser> | undefined;
+  let count = 0;
+  const release = async () => {
+    if (--count > 0 || !browser) return;
+    const closing = browser;
+    browser = undefined;
+    await closing.then((open) => open.close()).catch(() => {});
+  };
+  return {
+    async enter(): Promise<BrowserContext> {
+      count++;
+      try {
+        browser ??= launch();
+        const open = await browser;
+        return await open.newContext({ locale: "en-US", acceptDownloads: false });
+      } catch (error) {
+        await release();
+        throw error;
+      }
+    },
+    async leave(context: BrowserContext): Promise<void> {
+      await context.close().catch(() => {});
+      await release();
+    },
+  };
+}
+
+const launch = () =>
+  launchBrowser({
+    headless: false,
+    args: [
+      // Keeps the owner's own microphone and camera out of reach of the page.
+      "--use-fake-device-for-media-stream",
+      "--autoplay-policy=no-user-gesture-required",
+      "--mute-audio",
+      // The app shows the meeting. Its window is needed, because Meet and Teams want a real one,
+      // but not in the owner's way.
+      "--window-position=-32000,-32000",
+      "--disable-backgrounding-occluded-windows",
+      "--disable-renderer-backgrounding",
+      "--disable-background-timer-throttling",
+    ],
+  });
 
 const shows = async (page: Page, text: RegExp) =>
   (await page.getByText(text).filter({ visible: true }).count()) > 0;

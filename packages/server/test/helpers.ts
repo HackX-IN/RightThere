@@ -85,6 +85,7 @@ export function start(
     voices?: MeetingParts["voices"];
     addBuiltins?: () => Promise<void>;
     askApps?: AskApps;
+    quietMs?: number;
   } = {},
 ) {
   const db = openDatabase(path);
@@ -125,7 +126,12 @@ export function start(
     ears,
     voices,
     calls,
-    meetings: new Meetings({ ...shared, listening, join: parts.join ?? noRoom }),
+    meetings: new Meetings({
+      ...shared,
+      listening,
+      join: parts.join ?? noRoom,
+      ...(parts.quietMs === undefined ? {} : { quietMs: parts.quietMs }),
+    }),
     dataDir,
     reports: [] as string[],
     addBuiltins: parts.addBuiltins ?? (async () => {}),

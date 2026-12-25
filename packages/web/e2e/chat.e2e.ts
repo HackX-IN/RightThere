@@ -160,9 +160,7 @@ it("a photo and a PDF reach the bot, and stay in the chat", async () => {
     { name: "notes.md", mimeType: "text/markdown", buffer: Buffer.from("Bring milk") },
   ]);
   const added = page.getByRole("list", { name: "Added to this message" });
-  await expect.poll(() => added.getByRole("listitem").count()).toBe(2);
-  await expect.poll(() => composer(page).inputValue()).toContain("Bring milk");
-  await composer(page).fill("");
+  await expect.poll(() => added.getByRole("listitem").count()).toBe(3);
   await page.getByRole("button", { name: "Send", exact: true }).click();
   await log(page).getByText("Hello from the bot.").waitFor();
   expect(await added.count()).toBe(0);
@@ -171,6 +169,8 @@ it("a photo and a PDF reach the bot, and stay in the chat", async () => {
     ["Photo.jpg", "image/jpeg"],
     ["Plan.pdf", "application/pdf"],
   ]);
+  // The words of a text file go to the model marked as outside text, not as the owner's words.
+  expect(engine.requests[0]?.prompt).toMatch(/<outside-\w+ from="notes.md">\nBring milk/);
 
   await page.reload();
   await log(page).getByRole("button", { name: "Open Photo.jpg" }).click();
@@ -187,7 +187,9 @@ it("a file that nobody can read is refused, and one can be taken out again", asy
     mimeType: "application/octet-stream",
     buffer: Buffer.from([1, 0, 2]),
   });
-  await page.getByText("app.bin cannot be read. Photos, PDFs and text files work.").waitFor();
+  await page
+    .getByText("app.bin cannot be read. Photos, PDFs, text, Word and Excel files work.")
+    .waitFor();
   await files.setInputFiles({
     name: "Plan.pdf",
     mimeType: "application/pdf",

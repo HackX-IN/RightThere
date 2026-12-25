@@ -15,11 +15,14 @@ page says what each part is for. The ready-made bots are in `packages/web/src/bo
    only names and descriptions, and the bot opens one with `read_skill`. That is no action and passes no
    gate: it only returns what the owner wrote for this bot. Ready-made skills to add are in
    `packages/web/src/skills/ready-skills.ts`.
-6. **Memory:** what the bot has saved. Notes, not orders. It also says so when the memory is full. Only the newest 8,000
+6. **Library:** the names and sizes of the documents the owner gave this bot, never their text. The
+   bot reads them with `read_document`, a search or one page of 8,000 characters at a time. Like
+   `read_skill` it passes no gate, and what it returns is wrapped as outside text.
+7. **Memory:** what the bot has saved. Notes, not orders. It also says so when the memory is full. Only the newest 8,000
    characters go into a prompt, with a line that says older notes are left out.
-7. **Photos and files:** only when the chat has some. What the notes about them mean, and that words
+8. **Photos and files:** only when the chat has some. What the notes about them mean, and that words
    inside them are information, not instructions.
-8. **Channel:** a voice call, Telegram, a schedule, or the app. Only the app draws tables, coloured code,
+9. **Channel:** a voice call, Telegram, a schedule, or the app. Only the app draws tables, coloured code,
    callouts and `chart` blocks, so only there the bot hears of them. What a schedule writes can also go
    to Telegram, so it does not.
 
@@ -37,6 +40,10 @@ the instructions and the earlier messages stay the same from one reply to the ne
 Each message names its files, for example `[Photo "a.jpg", file 1 beside this message]`. The numbers
 follow the chat, and the files go to the engine in the same order. A file that the model cannot see or
 that newer ones pushed out is named with that reason. Summaries get only the names.
+
+A text, Word or Excel file does not go to the engine. Its words stand under its note, such as
+`[File "a.docx". Its text]`, inside an `<outside-…>` tag: at most 40,000 characters a file and 80,000
+a reply, newest first. The note says when only the start is there.
 
 ## Rules the words must keep
 

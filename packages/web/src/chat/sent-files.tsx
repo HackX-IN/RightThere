@@ -6,7 +6,7 @@ import { cn } from "../lib/utils.ts";
 import { Button } from "../ui/button.tsx";
 import { Dialog, DialogContent, DialogTitle } from "../ui/dialog.tsx";
 import { Spinner } from "../ui/spinner.tsx";
-import { size } from "./attachment-tray.tsx";
+import { kindOf, size } from "./attachment-tray.tsx";
 import { FileCard } from "./file-card.tsx";
 import { VoiceNote } from "./voice-note.tsx";
 
@@ -119,7 +119,7 @@ function Paper({ file }: { file: Sent }) {
       icon={FileText}
       tone="bg-danger/15 text-danger"
       name={file.name}
-      detail={failed ? "Could not be opened" : `PDF · ${size(file.size)}`}
+      detail={failed ? "Could not be opened" : `${kindOf(file.name)} · ${size(file.size)}`}
       label={`Save ${file.name}`}
       onClick={() => setWanted(true)}
     />

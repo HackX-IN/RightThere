@@ -91,8 +91,11 @@ export const toolRoutes = {
 export const approvalRoutes = {
   /** Answers only when the action has finished. The chat shows the steps in between. */
   approve: base
-    .input(z.object({ id }))
-    .handler(({ context: { chat }, input }) => chat.approve(input.id, OWNER)),
+    .input(z.object({ id: z.uuid(), forTask: z.boolean().optional() }))
+    .handler(({ context: { chat, toolbox }, input }) => {
+      if (input.forTask) toolbox.allowForTask(input.id);
+      return chat.approve(input.id, OWNER);
+    }),
   decline: base
     .input(z.object({ id }))
     .handler(({ context: { chat }, input }) => chat.decline(input.id, OWNER)),

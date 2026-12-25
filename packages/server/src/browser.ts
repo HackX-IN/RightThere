@@ -2,12 +2,28 @@ import { EventEmitter } from "node:events";
 import { readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import type { FoundOnWeb } from "@rightthere/llm";
-import type { BrowserContext, Locator, Page } from "playwright-core";
+import type { BrowserContext, Cookie, Locator, Page, Response } from "playwright-core";
 import { z } from "zod";
+import {
+  type Fetched,
+  type FileFetch,
+  fetchFile,
+  fileFetch,
+  fileName,
+  isPdf,
+  pdfText,
+  savedFiles,
+  saveFile,
+} from "./browser-files.ts";
 import { browserEngine, PublicProxy, withInstalledBrowser } from "./chrome.ts";
 import { type CallResult, NotStartedError, type ToolSource } from "./tool-source.ts";
 
-const IDLE_MS = 30 * 60_000;
+/** A browser that nobody uses or watches gives its memory back. */
+const IDLE_MS = 5 * 60_000;
+/** Longer while the owner is asked: the page the bot wants to act on has to still be there. */
+const ASKED_MS = 30 * 60_000;
+/** Inside the bot's own folder, so it goes when the bot is deleted. */
+const DOWNLOADS = "RightThere downloads";
 const LOAD_MS = 30_000;
 const ACT_MS = 10_000;
 const MAX_PAGE_CHARS = 40_000;
@@ -44,7 +60,23 @@ const inputs = {
   }),
   open: z.object({ address: z.string().max(4000) }),
   click: z.object({ page, ref, text: z.string().max(300) }),
-  fill: z.object({ page, ref, field: z.string().max(300), text: z.string().max(10_000) }),
+  fill: z.object({
+    page,
+    ref,
+    field: z.string().max(300),
+    text: z.string().max(10_000),
+  }),
+  download: z.object({
+    page,
+    ref: ref.optional(),
+    text: z.string().max(300).optional(),
+  }),
+  upload: z.object({
+    page,
+    ref,
+    field: z.string().max(300),
+    file: z.string().min(1).max(200),
+  }),
   press: z.object({
     page,
     ref,
@@ -78,9 +110,18 @@ const TOOLS: Record<keyof typeof inputs, { description: string; safe?: true; cha
       "Returns the current page: its address, title and content. Things you can use have a ref.",
     safe: true,
   },
-  back: { description: "Goes back to the page before and returns it.", safe: true },
-  forward: { description: "Goes forward again after back, and returns that page.", safe: true },
-  reload: { description: "Loads the current page again and returns it.", safe: true },
+  back: {
+    description: "Goes back to the page before and returns it.",
+    safe: true,
+  },
+  forward: {
+    description: "Goes forward again after back, and returns that page.",
+    safe: true,
+  },
+  reload: {
+    description: "Loads the current page again and returns it.",
+    safe: true,
+  },
   more: {
     description:
       "Returns a later part of a long page. When a page ends with a note that it goes on, ask for part 2, then 3.",
@@ -121,6 +162,16 @@ const TOOLS: Record<keyof typeof inputs, { description: string; safe?: true; cha
     description:
       "Types into a field or picks an option. Give the address of the page, the ref and the field's name. Passwords and card details are typed only by the owner.",
   },
+  download: {
+    description:
+      "Saves a file into your download folder. For a link, give the address of the page, the ref and the link's exact text. For a file you are on, such as a PDF, give only its address as page.",
+    changes: true,
+  },
+  upload: {
+    description:
+      "Puts a file from your download folder into a file field of a page. Give the address of the page, the ref, the field's name and the file's name as download returned it.",
+    changes: true,
+  },
   press: {
     description:
       "Presses a key in a field or on an element, such as Enter to send a search. Give the address of the page, the ref and the element's name.",
@@ -134,6 +185,17 @@ export type WebSearch = (
   query: string,
   signal?: AbortSignal,
 ) => Promise<FoundOnWeb | undefined>;
+
+/** A file the bot is at. A browser cannot show one, so it is fetched and read beside the page. */
+interface AtFile {
+  page: Page;
+  /** What the tab showed then: once that changes, the bot is no longer at the file. */
+  at: string;
+  address: string;
+  text: string;
+  /** The tab never left the page before, so "back" only has to forget the file. */
+  stayed: boolean;
+}
 
 /**
  * One browser per bot, with its own sign-ins. It has no window of its own: the owner watches it and
@@ -151,11 +213,21 @@ export class BrowserTools implements ToolSource {
   /** The addresses that each bot found last, so that it can open them without writing them itself. */
   readonly #found = new Map<string, string[]>();
   readonly #webSearch: WebSearch | undefined;
+  readonly #fetch: FileFetch;
+  readonly #files = new Map<string, AtFile>();
+  /** Actions that run and views that watch, per bot. */
+  readonly #busy = new Map<string, number>();
+  /** Bots whose next action waits for the owner. */
+  readonly #asked = new Set<string>();
+  readonly #closing = new Map<string, Promise<void>>();
+  /** What a closed idle browser would forget: its sign-ins without an end date, and its page. */
+  readonly #saved = new Map<string, { address: string; cookies: Cookie[] }>();
   #proxy: Promise<{ proxy: PublicProxy; server: string }> | undefined;
 
-  constructor(dir: string, webSearch?: WebSearch) {
+  constructor(dir: string, webSearch?: WebSearch, get: FileFetch = fileFetch) {
     this.#dir = dir;
     this.#webSearch = webSearch;
+    this.#fetch = get;
   }
 
   async list() {
@@ -175,6 +247,35 @@ export class BrowserTools implements ToolSource {
     botId?: string,
   ): Promise<CallResult> {
     if (!botId) throw new NotStartedError("No bot.");
+    const done = this.watch(botId);
+    this.#asked.delete(botId);
+    try {
+      return await this.#call(tool, input, signal, botId);
+    } finally {
+      done();
+    }
+  }
+
+  refusal(tool: string, input: Record<string, unknown>, botId?: string): string | undefined {
+    if (!botId) return undefined;
+    if (tool === "upload") {
+      const names = savedFiles(this.#folder(botId));
+      if (!names.includes(String(input.file))) {
+        return `There is no such file in your download folder. It has: ${names.join(", ") || "nothing"}.`;
+      }
+    }
+    // The owner is about to be asked, so the browser waits longer than usual.
+    this.#asked.add(botId);
+    this.#arm(botId);
+    return undefined;
+  }
+
+  async #call(
+    tool: string,
+    input: Record<string, unknown>,
+    signal: AbortSignal | undefined,
+    botId: string,
+  ): Promise<CallResult> {
     if (tool === "search") {
       const { query } = inputs.search.parse(input);
       const found = await this.#webSearch?.(botId, query, signal).catch(() => {
@@ -188,7 +289,7 @@ export class BrowserTools implements ToolSource {
       );
     }
     try {
-      return await this.#act(tool, input, botId);
+      return await this.#act(tool, input, botId, signal);
     } catch (error) {
       // Reading changes nothing, so it never leaves the owner in doubt about what happened.
       const reads = tool in TOOLS && TOOLS[tool as keyof typeof TOOLS].safe;
@@ -213,13 +314,25 @@ export class BrowserTools implements ToolSource {
     return `${text}\n\nPages:\n${list.join("\n")}`;
   }
 
-  async #act(tool: string, input: Record<string, unknown>, botId: string): Promise<CallResult> {
+  async #act(
+    tool: string,
+    input: Record<string, unknown>,
+    botId: string,
+    signal?: AbortSignal,
+  ): Promise<CallResult> {
     const current = await this.#page(botId);
+    const file = this.#fileAt(botId, current);
+    if (!["read", "more", "wait", "scroll", "tabs", "download"].includes(tool)) {
+      this.#files.delete(botId);
+    }
+    if (tool === "back" && file?.stayed) {
+      return { text: await this.#describe(botId, current, 1, signal) };
+    }
     if (tool === "search") {
       const { query } = inputs.search.parse(input);
       await visit(current, SEARCH + encodeURIComponent(query));
     } else if (tool === "open") {
-      await visit(current, webAddress(inputs.open.parse(input).address));
+      await this.#visit(botId, current, webAddress(inputs.open.parse(input).address), signal);
     } else if (tool === "follow") {
       const wanted = inputs.follow.parse(input).ref;
       const address = wanted.startsWith("r")
@@ -229,16 +342,20 @@ export class BrowserTools implements ToolSource {
             return found ? (found as HTMLAnchorElement).href : "";
           });
       if (!address) throw new NotStartedError("This is not a link. Use click for it.");
-      await visit(current, webAddress(unwrapped(address)));
+      await this.#visit(botId, current, webAddress(unwrapped(address)), signal);
     } else if (tool === "back") {
       await current.goBack({ timeout: LOAD_MS, waitUntil: "domcontentloaded" });
     } else if (tool === "forward") {
-      await current.goForward({ timeout: LOAD_MS, waitUntil: "domcontentloaded" });
+      await current.goForward({
+        timeout: LOAD_MS,
+        waitUntil: "domcontentloaded",
+      });
     } else if (tool === "reload") {
       // Not the reload of the browser: that would send a form a second time.
       await visit(current, webAddress(current.url()));
     } else if (tool === "more") {
-      return { text: await describe(current, inputs.more.parse(input).part) };
+      const { part } = inputs.more.parse(input);
+      return { text: await this.#describe(botId, current, part, signal) };
     } else if (tool === "scroll") {
       await current.evaluate(scrollPage, inputs.scroll.parse(input).to);
       await current.waitForTimeout(900);
@@ -257,7 +374,29 @@ export class BrowserTools implements ToolSource {
       await target.click({ timeout: ACT_MS });
       await current.waitForTimeout(500);
     } else if (tool === "tabs") {
-      return { text: await this.#tabs(botId, current, inputs.tabs.parse(input)) };
+      return {
+        text: await this.#tabs(botId, current, inputs.tabs.parse(input)),
+      };
+    } else if (tool === "download") {
+      return {
+        text: await this.#download(botId, current, inputs.download.parse(input), signal),
+      };
+    } else if (tool === "upload") {
+      const wanted = inputs.upload.parse(input);
+      const folder = this.#folder(botId);
+      // Only a name that is in the folder: never a path from the model.
+      if (!savedFiles(folder).includes(wanted.file)) {
+        throw new NotStartedError("There is no such file in your download folder.");
+      }
+      const target = await find(current, wanted.ref, wanted.page);
+      if (!(await target.evaluate(isFileField))) {
+        throw new NotStartedError("This is not a file field.");
+      }
+      await checkField(target, wanted.field);
+      await target.setInputFiles(join(folder, wanted.file), {
+        timeout: ACT_MS,
+      });
+      await current.waitForTimeout(800);
     } else if (tool === "press") {
       const wanted = inputs.press.parse(input);
       const target = await find(current, wanted.ref, wanted.page);
@@ -291,7 +430,106 @@ export class BrowserTools implements ToolSource {
     } else if (tool !== "read") {
       throw new NotStartedError("There is no such tool.");
     }
-    return { text: await describe(await this.#page(botId)) };
+    return {
+      text: await this.#describe(botId, await this.#page(botId), 1, signal),
+    };
+  }
+
+  #folder(botId: string): string {
+    return join(this.#dir, botId, DOWNLOADS);
+  }
+
+  #fileAt(botId: string, current: Page): AtFile | undefined {
+    const file = this.#files.get(botId);
+    return file && file.page === current && file.at === current.url() ? file : undefined;
+  }
+
+  async #visit(botId: string, current: Page, address: string, signal?: AbortSignal): Promise<void> {
+    const kind = await visit(current, address);
+    if (kind === "page") return;
+    const stayed = kind === "file";
+    await this.#openFile(botId, current, stayed ? address : current.url(), stayed, signal);
+  }
+
+  async #openFile(
+    botId: string,
+    current: Page,
+    address: string,
+    stayed: boolean,
+    signal?: AbortSignal,
+  ): Promise<AtFile> {
+    const { bytes, type } = await this.#get(current, address, signal);
+    const text = isPdf(bytes)
+      ? await pdfText(bytes, MAX_PARTS * MAX_PAGE_CHARS, signal)
+      : `This is a file (${type.replace(/[^\w.+/-]/g, "") || "unknown kind"}), not a page. Use download with this address as page to save it.`;
+    const file = { page: current, at: current.url(), address, text, stayed };
+    this.#files.set(botId, file);
+    return file;
+  }
+
+  /** With the sign-ins that the browser would send to this address, and only those. */
+  async #get(current: Page, address: string, signal?: AbortSignal): Promise<Fetched> {
+    const cookies = await current.context().cookies(address);
+    const agent = await current.evaluate(() => navigator.userAgent).catch(() => "");
+    const headers: Record<string, string> = {};
+    if (cookies.length) {
+      headers.cookie = cookies.map(({ name, value }) => `${name}=${value}`).join("; ");
+    }
+    if (agent) headers["user-agent"] = agent;
+    return fetchFile(this.#fetch, address, headers, signal);
+  }
+
+  async #describe(
+    botId: string,
+    current: Page,
+    part: number,
+    signal?: AbortSignal,
+  ): Promise<string> {
+    let file = this.#fileAt(botId, current);
+    if (!file) {
+      // A click or the owner may have led to a PDF, which the browser shows without its words.
+      const type = await current.evaluate(() => document.contentType).catch(() => "");
+      if (type === "application/pdf") {
+        file = await this.#openFile(botId, current, current.url(), false, signal);
+      }
+    }
+    if (!file) return describe(current, part);
+    return `Address: ${file.address}\n\n${cut(file.text, part)}`;
+  }
+
+  async #download(
+    botId: string,
+    current: Page,
+    { page, ref, text }: { page: string; ref?: string | undefined; text?: string | undefined },
+    signal?: AbortSignal,
+  ): Promise<string> {
+    let address: string;
+    if (ref === undefined) {
+      const file = this.#fileAt(botId, current);
+      if (page !== file?.address && page !== current.url()) {
+        throw new NotStartedError("The browser shows another page now. Read it first.");
+      }
+      address = webAddress(page);
+    } else {
+      const target = await find(current, ref, page);
+      const names = await target.evaluate(namesOf);
+      if (!plain(text ?? "") || !names.map(plain).includes(plain(text ?? ""))) {
+        throw new NotStartedError(`This element says "${names[0] ?? ""}", not "${text ?? ""}".`);
+      }
+      const link = await target.evaluate((node) => {
+        const found = (node as Element).closest("a[href]");
+        return found ? (found as HTMLAnchorElement).href : "";
+      });
+      if (!link) throw new NotStartedError("Only a link to a file can be saved.");
+      address = webAddress(link);
+    }
+    const { bytes, type, disposition } = await this.#get(current, address, signal);
+    if (type === "text/html" && !/^\s*attachment/i.test(disposition)) {
+      throw new NotStartedError("This is a page, not a file. It may want the owner to sign in.");
+    }
+    signal?.throwIfAborted();
+    const name = await saveFile(this.#folder(botId), fileName(address, disposition), bytes);
+    return `Saved as "${name}" (${Math.ceil(bytes.byteLength / 1024)} KB). Use upload with this name to put it into a page.`;
   }
 
   async #tabs(
@@ -339,6 +577,61 @@ export class BrowserTools implements ToolSource {
     await this.#page(botId);
   }
 
+  /** While it is watched or acts, the browser stays open. Returns what ends that. */
+  watch(botId: string): () => void {
+    this.#busy.set(botId, (this.#busy.get(botId) ?? 0) + 1);
+    let isWatched = true;
+    return () => {
+      if (!isWatched) return;
+      isWatched = false;
+      const left = (this.#busy.get(botId) ?? 1) - 1;
+      if (left > 0) this.#busy.set(botId, left);
+      else {
+        this.#busy.delete(botId);
+        this.#arm(botId);
+      }
+    };
+  }
+
+  /** Starts the wait anew, after which an unused browser closes. */
+  #arm(botId: string): void {
+    clearTimeout(this.#idle.get(botId));
+    if (!this.#open.has(botId)) return;
+    const idle = setTimeout(
+      () => {
+        if (!this.#busy.has(botId)) this.#rest(botId);
+      },
+      this.#asked.has(botId) ? ASKED_MS : IDLE_MS,
+    );
+    idle.unref();
+    this.#idle.set(botId, idle);
+  }
+
+  /** Closes an idle browser. Its profile stays, and the next use opens it where it was. */
+  #rest(botId: string): void {
+    const context = this.#open.get(botId);
+    if (!context) return;
+    this.#open.delete(botId);
+    this.#idle.delete(botId);
+    this.#asked.delete(botId);
+    this.#files.delete(botId);
+    const closing = (async () => {
+      // A browser that never started has nothing to close.
+      const ready = await context.catch(() => undefined);
+      if (!ready) return;
+      try {
+        const address = this.#shown(botId, ready)?.url() ?? "";
+        const cookies = (await ready.cookies()).filter(({ expires }) => expires === -1);
+        this.#saved.set(botId, { address, cookies });
+      } catch {
+        // Closed by itself in the meantime.
+      }
+      this.#front.delete(botId);
+      await ready.close().catch(() => {});
+    })().finally(() => this.#closing.delete(botId));
+    this.#closing.set(botId, closing);
+  }
+
   /** The page that a bot is on. Nothing is opened for it. */
   async showing(botId: string): Promise<Page | undefined> {
     const context = await this.#open.get(botId)?.catch(() => undefined);
@@ -369,10 +662,16 @@ export class BrowserTools implements ToolSource {
       if (botIds.includes(name)) continue;
       clearTimeout(this.#idle.get(name));
       this.#idle.delete(name);
+      await this.#closing.get(name);
+      this.#saved.delete(name);
       const context = await this.#open.get(name)?.catch(() => undefined);
       await context?.close().catch(() => {});
       // Windows lets go of the files a moment after the browser has closed.
-      await rm(join(this.#dir, name), { recursive: true, force: true, maxRetries: 10 });
+      await rm(join(this.#dir, name), {
+        recursive: true,
+        force: true,
+        maxRetries: 10,
+      });
     }
   }
 
@@ -381,6 +680,8 @@ export class BrowserTools implements ToolSource {
     this.#open.clear();
     for (const timer of this.#idle.values()) clearTimeout(timer);
     this.#idle.clear();
+    this.#saved.clear();
+    await Promise.all(this.#closing.values());
     await Promise.all(open.map(async (one) => (await one.catch(() => undefined))?.close()));
     (await this.#proxy)?.proxy.close();
     this.#proxy = undefined;
@@ -392,7 +693,10 @@ export class BrowserTools implements ToolSource {
       context = this.#launch(botId);
       this.#open.set(botId, context);
       const changed = () => this.changes.emit("page", botId);
+      const launched = context;
       const forget = () => {
+        // The close of a browser that rested must not forget the one that came after it.
+        if (this.#open.get(botId) !== launched) return changed();
         this.#open.delete(botId);
         this.#front.delete(botId);
         changed();
@@ -415,26 +719,22 @@ export class BrowserTools implements ToolSource {
         ready.pages().forEach(watch);
       }, forget);
     }
-    clearTimeout(this.#idle.get(botId));
-    const idle = setTimeout(() => {
-      // A browser that never started has nothing to close.
-      context.then((ready) => ready.close()).catch(() => {});
-    }, IDLE_MS);
-    idle.unref();
-    this.#idle.set(botId, idle);
+    this.#arm(botId);
     const ready = await context;
     // The owner may have closed the last one.
     return this.#shown(botId, ready) ?? ready.newPage();
   }
 
   async #launch(botId: string): Promise<BrowserContext> {
+    // The profile can be open only once.
+    await this.#closing.get(botId);
     this.#proxy ??= (async () => {
       const proxy = new PublicProxy();
       return { proxy, server: await proxy.start() };
     })();
     const { proxy, server } = await this.#proxy;
     const chromium = await browserEngine();
-    return withInstalledBrowser((found) =>
+    const context = await withInstalledBrowser((found) =>
       chromium.launchPersistentContext(join(this.#dir, botId), {
         ...found,
         headless: true,
@@ -450,13 +750,31 @@ export class BrowserTools implements ToolSource {
         args: ["--force-webrtc-ip-handling-policy=disable_non_proxied_udp", "--disable-quic"],
       }),
     );
+    await this.#restore(botId, context);
+    return context;
+  }
+
+  async #restore(botId: string, context: BrowserContext): Promise<void> {
+    const saved = this.#saved.get(botId);
+    if (!saved) return;
+    this.#saved.delete(botId);
+    if (saved.cookies.length) await context.addCookies(saved.cookies).catch(() => {});
+    if (!/^https?:/.test(saved.address)) return;
+    const first = context.pages()[0] ?? (await context.newPage());
+    await visit(first, saved.address).catch(() => {});
   }
 }
 
-export async function visit(current: Page, address: string): Promise<void> {
+/** Says what is at the address: a page, a PDF that the tab shows, or a file that it cannot show. */
+export async function visit(current: Page, address: string): Promise<"page" | "pdf" | "file"> {
+  let response: Response | null | undefined;
   try {
-    await current.goto(address, { timeout: LOAD_MS, waitUntil: "domcontentloaded" });
+    response = await current.goto(address, {
+      timeout: LOAD_MS,
+      waitUntil: "domcontentloaded",
+    });
   } catch (error) {
+    if (/Download is starting/i.test(String(error))) return "file";
     if (current.isClosed() || /closed/i.test(String(error))) throw new NotStartedError(CLOSED);
     // Chrome shows its error page a moment later, which would break off the next visit.
     await current
@@ -465,6 +783,7 @@ export async function visit(current: Page, address: string): Promise<void> {
     throw new NotStartedError("This page did not load. It may not exist or not allow visitors.");
   }
   await current.waitForLoadState("load", { timeout: 5000 }).catch(() => {});
+  return response?.headers()["content-type"]?.includes("application/pdf") ? "pdf" : "page";
 }
 
 export function webAddress(text: string): string {
@@ -505,14 +824,17 @@ export async function checkField(target: Locator, field: string): Promise<void> 
 
 async function describe(current: Page, part = 1): Promise<string> {
   const content = await current.ariaSnapshot({ mode: "ai", timeout: LOAD_MS });
+  return `Address: ${current.url()}\nTitle: ${await current.title()}\n\n${cut(content, part)}`;
+}
+
+/** One part of a long page or file. */
+function cut(content: string, part: number): string {
   const parts = Math.min(MAX_PARTS, Math.max(1, Math.ceil(content.length / MAX_PAGE_CHARS)));
   if (part > parts) throw new NotStartedError(`This page has only ${parts} parts.`);
   const text = content.slice((part - 1) * MAX_PAGE_CHARS, part * MAX_PAGE_CHARS);
-  const cut =
-    part < parts
-      ? `${text}\n[The page goes on. This is part ${part} of ${parts}. Use more for part ${part + 1}.]`
-      : text;
-  return `Address: ${current.url()}\nTitle: ${await current.title()}\n\n${cut}`;
+  return part < parts
+    ? `${text}\n[The page goes on. This is part ${part} of ${parts}. Use more for part ${part + 1}.]`
+    : text;
 }
 
 const NO_NAME = "field without a name";
@@ -562,6 +884,10 @@ function namesOf(node: Element): string[] {
     node.getAttribute("placeholder"),
     node.querySelector("img[alt]")?.getAttribute("alt"),
   ].filter((text): text is string => Boolean(text?.trim()));
+}
+
+function isFileField(node: Element): boolean {
+  return node.nodeName === "INPUT" && (node as HTMLInputElement).type === "file";
 }
 
 function isPrivateField(node: Element): boolean {

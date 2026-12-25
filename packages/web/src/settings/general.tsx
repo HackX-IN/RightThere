@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useId, useState } from "react";
-import { api, errorText, queryClient, useSave } from "../lib/api.ts";
-import { type Choices, desktop } from "../lib/desktop.ts";
+import { api, errorText, useSave } from "../lib/api.ts";
+import { desktop } from "../lib/desktop.ts";
 import { chime } from "../lib/notices.ts";
 import { setPreference, usePreference } from "../lib/preferences.ts";
 import { Form, FormField, FormPart } from "../ui/form.tsx";
@@ -10,6 +10,7 @@ import { OptionSelect } from "../ui/option-select.tsx";
 import { Textarea } from "../ui/textarea.tsx";
 import { SettingsGroup, SettingsRow, SettingsSwitchRow } from "./rows.tsx";
 import { ServerRow } from "./server-row.tsx";
+import { useChoices } from "./use-choices.ts";
 
 const THEMES = [
   { value: "system", label: "System" },
@@ -36,15 +37,7 @@ export function General() {
   const motion = usePreference("motion");
   const send = usePreference("send");
   const suggestions = usePreference("suggestions");
-  const choices = useQuery({
-    queryKey: ["choices"],
-    queryFn: async () => (await desktop?.choices()) ?? null,
-    enabled: desktop !== undefined,
-  });
-  const choose = useSave(async (change: Partial<Choices>) => {
-    queryClient.setQueryData(["choices"], await desktop?.choices(change));
-  });
-  const own = choices.data;
+  const { own, choose } = useChoices();
   return (
     <>
       <Profile />

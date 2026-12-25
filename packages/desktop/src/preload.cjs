@@ -9,4 +9,5 @@ contextBridge.exposeInMainWorld("desktop", {
   window: (action) => ipcRenderer.invoke("window", action),
   choices: (change) => ipcRenderer.invoke("choices", change),
   saveKey: (key) => ipcRenderer.invoke("save-key", key),
+  update: (open) => ipcRenderer.invoke("update", open),
 });

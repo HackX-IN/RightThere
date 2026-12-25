@@ -32,6 +32,8 @@ const DEEDS: Record<string, string> = {
   "apps open": "open a program",
   "apps click": "press something in a program",
   "apps fill": "type into a program",
+  "browser download": "save a file from the page",
+  "browser upload": "add a saved file to the page",
   "schedules add": "add a schedule",
   "schedules remove": "remove a schedule",
   "schedules list": "look at its schedules",
@@ -252,6 +254,7 @@ export function ApprovalBar({ waiting }: { waiting: ReturnType<typeof useWaiting
   }, [action?.id]);
   const tools = useTools();
   const approve = useSave((id: string) => api.approvals.approve({ id }));
+  const forTask = useSave((id: string) => api.approvals.approve({ id, forTask: true }));
   const decline = useSave((id: string) => api.approvals.decline({ id }));
   const source = tools.data?.find(({ name }) => name === action?.source);
   const always = useSave(async (id: string) => {
@@ -264,8 +267,8 @@ export function ApprovalBar({ waiting }: { waiting: ReturnType<typeof useWaiting
   const harmless = source?.tools.find(({ name }) => name === action.tool)?.changes === false;
   const risk = riskOf(action.tool, harmless);
   const RiskIcon = risk === "look" ? Eye : risk === "lasting" ? TriangleAlert : PencilLine;
-  const busy = approve.isPending || decline.isPending || always.isPending;
-  const problem = approve.error ?? decline.error ?? always.error;
+  const busy = approve.isPending || forTask.isPending || decline.isPending || always.isPending;
+  const problem = approve.error ?? forTask.error ?? decline.error ?? always.error;
   return (
     <section
       aria-label="Waiting for your approval"
@@ -344,6 +347,16 @@ export function ApprovalBar({ waiting }: { waiting: ReturnType<typeof useWaiting
             onClick={() => always.mutate(action.id)}
           >
             Always allow
+          </Button>
+        ) : null}
+        {risk === "look" ? (
+          <Button
+            data-answer
+            variant="outline"
+            disabled={busy || !settled}
+            onClick={() => forTask.mutate(action.id)}
+          >
+            Allow for this task
           </Button>
         ) : null}
         <Button data-answer disabled={busy || !settled} onClick={() => approve.mutate(action.id)}>

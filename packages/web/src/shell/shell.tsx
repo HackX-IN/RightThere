@@ -241,6 +241,7 @@ export function Shell({ bots, onSignOut }: { bots: Bot[]; onSignOut: () => void 
                   part={LiveMeetingBar}
                   key={meeting.id}
                   meeting={meeting}
+                  bot={bots.find(({ id }) => id === meeting.botId)}
                   onOpen={() => setStage(meeting.id)}
                 />
               ))}
@@ -340,6 +341,7 @@ export function Shell({ bots, onSignOut }: { bots: Bot[]; onSignOut: () => void 
           part={MeetingStage}
           meeting={shownMeeting}
           bot={bots.find(({ id }) => id === shownMeeting.botId)}
+          bots={bots}
           onMinimize={() => setStage(null)}
         />
       ) : null}

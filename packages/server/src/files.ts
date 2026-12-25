@@ -1,6 +1,14 @@
 import { type Attachment, IMAGE_TYPES, PDF_TYPE } from "@rightthere/llm";
 import { asc, inArray } from "drizzle-orm";
 import type { Db } from "./db.ts";
+import {
+  type DocumentType,
+  extract,
+  FileError,
+  isDocument,
+  TEXT_TYPE,
+  XLSX_TYPE,
+} from "./extract.ts";
 import { messageFiles } from "./schema.ts";
 
 const MAX_FILES = 5;
@@ -9,17 +17,16 @@ const MAX_FILE_BYTES = 10 * MB;
 const MAX_TOTAL_BYTES = 20 * MB;
 const MAX_NAME = 120;
 
-/** The message is for the owner. */
-export class FileError extends Error {
-  override name = "FileError";
-}
+export { FileError };
 
-type FileType = Attachment["type"];
+type FileType = Attachment["type"] | DocumentType;
+/** A file of a message: one that the model looks at itself, or one whose words are taken out. */
+export type Added = Omit<Attachment, "type"> & { type: FileType };
 
 export const isImage = (type: string) => (IMAGE_TYPES as readonly string[]).includes(type);
 
 /** Checks what the owner adds to a message. */
-export async function readFiles(files: File[]): Promise<Attachment[]> {
+export async function readFiles(files: File[]): Promise<Added[]> {
   if (files.length > MAX_FILES) {
     throw new FileError(`A message can hold at most ${MAX_FILES} files.`);
   }
@@ -32,17 +39,18 @@ export async function readFiles(files: File[]): Promise<Attachment[]> {
   return Promise.all(
     files.map(async (file) => {
       const data = new Uint8Array(await file.arrayBuffer());
-      const type = typeOf(data);
-      if (!type) {
-        throw new FileError("Only photos (JPEG, PNG, WebP, GIF) and PDFs can be added.");
-      }
+      const seen = typeOf(data);
+      if (seen) return { name: cleanName(file.name, seen), type: seen, data };
+      // Read here once, so that a file nobody can read is refused before it is sent. One
+      // character is enough for that.
+      const { type } = extract(data, cleanName(file.name, TEXT_TYPE), 1);
       return { name: cleanName(file.name, type), type, data };
     }),
   );
 }
 
 /** By the first bytes, because the name and the claimed type can say anything. */
-export function typeOf(data: Uint8Array): FileType | undefined {
+export function typeOf(data: Uint8Array): Attachment["type"] | undefined {
   const start = Buffer.from(data.subarray(0, 12)).toString("latin1");
   if (start.startsWith("\xff\xd8\xff")) return "image/jpeg";
   if (start.startsWith("\x89PNG\r\n\x1a\n")) return "image/png";
@@ -58,7 +66,16 @@ export function cleanName(name: string, type: FileType): string {
     .replace(/[\\/]/g, "_")
     .replace(/[\p{C}\p{Zl}\p{Zp}]/gu, "")
     .trim();
-  if (!/[\p{L}\p{N}]/u.test(clean)) return `file.${type.split("/")[1]}`;
+  if (!/[\p{L}\p{N}]/u.test(clean)) {
+    const short = isDocument(type)
+      ? type === TEXT_TYPE
+        ? "txt"
+        : type === XLSX_TYPE
+          ? "xlsx"
+          : "docx"
+      : type.split("/")[1];
+    return `file.${short}`;
+  }
   const ending = /\.[A-Za-z0-9]{1,8}$/.exec(clean)?.[0] ?? "";
   const stem = clean.slice(0, clean.length - ending.length).slice(0, MAX_NAME - ending.length);
   // The cut can go through the middle of a sign.

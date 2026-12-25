@@ -23,10 +23,13 @@ import {
 export function MeetingStage({
   meeting,
   bot,
+  bots,
   onMinimize,
 }: {
   meeting: Meeting;
   bot: Bot | undefined;
+  /** To show the other bots of this meeting with their own faces in the transcript. */
+  bots: Bot[];
   onMinimize: () => void;
 }) {
   const stage = useRef<HTMLDivElement>(null);
@@ -37,14 +40,17 @@ export function MeetingStage({
   const last = meeting.transcript.at(-1);
   const lines = useMemo(
     () =>
-      meeting.transcript.map((line, index) => ({
-        key: index,
-        name: line.from,
-        look: line.from === bot?.name && bot ? readLook(bot.avatar, bot.id) : undefined,
-        at: line.at,
-        text: line.text,
-      })),
-    [meeting.transcript, bot],
+      meeting.transcript.map((line, index) => {
+        const said = bots.find(({ name }) => name === line.from);
+        return {
+          key: index,
+          name: line.from,
+          look: said ? readLook(said.avatar, said.id) : undefined,
+          at: line.at,
+          text: line.text,
+        };
+      }),
+    [meeting.transcript, bots],
   );
   useEffect(() => stage.current?.focus(), []);
   return (
@@ -148,18 +154,26 @@ export function MeetingStage({
           disabled={leave.isPending}
           onClick={() => leave.mutate(undefined)}
         >
-          <LogOut /> {meeting.url ? "Take the bot out" : "Stop listening"}
+          <LogOut /> {meeting.url ? `Take ${bot?.name ?? "the bot"} out` : "Stop listening"}
         </Button>
       </footer>
     </div>
   );
 }
 
-export function LiveMeetingBar({ meeting, onOpen }: { meeting: Meeting; onOpen: () => void }) {
+export function LiveMeetingBar({
+  meeting,
+  bot,
+  onOpen,
+}: {
+  meeting: Meeting;
+  bot: Bot | undefined;
+  onOpen: () => void;
+}) {
   const leave = useSave(() => api.meetings.leave({ id: meeting.id }));
   return (
     <LiveBar
-      title={meeting.title}
+      title={bot ? `${bot.name} · ${meeting.title}` : meeting.title}
       startedAt={meeting.status === "live" ? meeting.startsAt : 0}
       status={MEETING_STATUS[meeting.status]}
       hint={meeting.problem || "Everybody there should know that a bot is writing along."}

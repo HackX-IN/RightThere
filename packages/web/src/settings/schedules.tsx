@@ -4,6 +4,7 @@ import { CalendarClock, Plus } from "lucide-react";
 import { useState } from "react";
 import { BotAvatar, readLook } from "../bots/avatar.tsx";
 import { api, errorText, useBots, useSave } from "../lib/api.ts";
+import { desktop } from "../lib/desktop.ts";
 import { DAYS, describeRule, nextText, WEEK, WORKDAYS } from "../lib/rule.ts";
 import { separatorTime } from "../lib/time.ts";
 import { AppLogo } from "../ui/app-logo.tsx";
@@ -13,8 +14,9 @@ import { Input } from "../ui/input.tsx";
 import { EmptyState } from "../ui/scene.tsx";
 import { Switch } from "../ui/switch.tsx";
 import { Textarea } from "../ui/textarea.tsx";
-import { SettingsCard, SettingsGroup } from "./rows.tsx";
+import { SettingsCard, SettingsGroup, SettingsRow, SettingsSwitchRow } from "./rows.tsx";
 import { Subpage } from "./subpage.tsx";
+import { useChoices } from "./use-choices.ts";
 
 type Schedule = Awaited<ReturnType<typeof api.schedules.list>>[number];
 type Rule = Schedule["rule"];
@@ -29,6 +31,47 @@ const OUTCOMES = {
   stopped: { text: "Stopped", dot: "bg-ink-tertiary" },
   gone: { text: "Its chat was deleted", dot: "bg-ink-tertiary" },
 };
+
+/** A schedule cannot wake a program that is not running, so that is said where they are made. */
+function WhileOpen() {
+  const { own, choose } = useChoices();
+  const connection = useQuery({
+    queryKey: ["connection"],
+    queryFn: async () => (await desktop?.connection()) ?? null,
+    enabled: desktop !== undefined,
+  });
+  // On another server the schedules run there, whatever this computer does.
+  if (connection.data?.kind === "remote") {
+    return (
+      <SettingsGroup>
+        <SettingsRow label="Schedules run only while your server is running" />
+      </SettingsGroup>
+    );
+  }
+  return (
+    <SettingsGroup>
+      <SettingsRow
+        label="Schedules run only while RightThere is open"
+        description={
+          own && !own.background
+            ? "Closing the window quits it, unless Keep running when the window is closed is on in General."
+            : "A time that passes while it is closed or the computer is off is marked as missed."
+        }
+      />
+      {own ? (
+        <SettingsSwitchRow
+          label="Start with the computer"
+          description={
+            own.canLogin ? "Opens when you sign in." : "Works once RightThere is installed."
+          }
+          checked={own.login}
+          disabled={choose.isPending || !own.canLogin}
+          onCheckedChange={(login) => choose.mutate({ login })}
+        />
+      ) : null}
+    </SettingsGroup>
+  );
+}
 
 export function ScheduleSettings({ onOpen }: { onOpen: (threadId: string) => void }) {
   const schedules = useQuery({ queryKey: ["schedules"], queryFn: () => api.schedules.list() });
@@ -47,6 +90,7 @@ export function ScheduleSettings({ onOpen }: { onOpen: (threadId: string) => voi
   );
   return (
     <>
+      <WhileOpen />
       {schedules.data?.length === 0 || schedules.isError ? (
         <SettingsCard>
           <EmptyState

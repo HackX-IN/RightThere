@@ -88,12 +88,12 @@ it("counts the files of the newest message for the preview", async () => {
   expect((await api.threads.list())[0]?.last).toMatchObject({ id: rows[2]?.id, files: 2 });
 });
 
-it("refuses what is no photo or PDF, too many files and too large ones", async () => {
+it("refuses what cannot be read, too many files and too large ones", async () => {
   const { api, db, threadId } = await setup();
   const send = (files: File[], text = "x") => api.messages.send({ threadId, text, files });
-  await expect(send([new File(["<svg/>"], "a.png", { type: "image/png" })])).rejects.toThrow(
-    "Only photos (JPEG, PNG, WebP, GIF) and PDFs can be added.",
-  );
+  await expect(
+    send([new File([new Uint8Array([0, 1, 2])], "a.png", { type: "image/png" })]),
+  ).rejects.toThrow("a.png cannot be read.");
   await expect(send(Array.from({ length: 6 }, () => photo()))).rejects.toThrow("at most 5 files");
   await expect(send([photo("a.png", 10 * MB)])).rejects.toThrow("at most 10 MB");
   const large = Array.from({ length: 3 }, () => photo("a.png", 7 * MB));

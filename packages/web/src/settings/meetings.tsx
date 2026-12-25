@@ -189,7 +189,9 @@ function FromCalendar({ bots, planned, deaf }: { bots: Bot[]; planned: Meeting[]
   const send = useSave((next: { title: string; url: string; startsAt: number }) =>
     api.meetings.add({ ...next, botId: bot?.id ?? "", speaks: false }),
   );
-  const call = useSave((id: string) => api.meetings.remove({ id }));
+  const call = useSave((ids: string[]) =>
+    Promise.all(ids.map((id) => api.meetings.remove({ id }))),
+  );
   const waiting = state === "waiting";
   if (!source || waiting) {
     return (
@@ -260,7 +262,7 @@ function FromCalendar({ bots, planned, deaf }: { bots: Bot[]; planned: Meeting[]
         />
       ) : null}
       {list.map((event) => {
-        const plan = planned.find(
+        const plans = planned.filter(
           (meeting) => meeting.url === event.url && meeting.startsAt === event.startsAt,
         );
         return (
@@ -268,12 +270,12 @@ function FromCalendar({ bots, planned, deaf }: { bots: Bot[]; planned: Meeting[]
             key={event.id}
             label={event.title}
             description={`${new Date(event.startsAt).toLocaleString([], { weekday: "long", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })} · ${event.url.includes("meet.google") ? "Google Meet" : "Teams"}`}
-            checked={plan !== undefined}
+            checked={plans.length > 0}
             disabled={deaf || !bot || send.isPending || call.isPending}
             onCheckedChange={(on) =>
               on
                 ? send.mutate({ title: event.title, url: event.url, startsAt: event.startsAt })
-                : plan && call.mutate(plan.id)
+                : call.mutate(plans.map(({ id }) => id))
             }
           />
         );
@@ -302,6 +304,9 @@ function FromCalendar({ bots, planned, deaf }: { bots: Bot[]; planned: Meeting[]
   );
 }
 
+/** The server holds to the same number. */
+const MAX_GUESTS = 3;
+
 const twoDigits = (value: number) => String(value).padStart(2, "0");
 
 const listenProblem = (error: unknown) =>
@@ -327,13 +332,16 @@ function PlanPage({
   const [how, setHow] = useState<"guest" | "listen">("guest");
   const [url, setUrl] = useState("");
   const [title, setTitle] = useState("");
-  const [botId, setBotId] = useState(bots[0]?.id ?? "");
+  const [chosen, setChosen] = useState(bots[0] ? [bots[0].id] : []);
   const [when, setWhen] = useState<"now" | "later">("now");
   const [date, setDate] = useState(next.toLocaleDateString("en-CA"));
   const [time, setTime] = useState(`${twoDigits(next.getHours())}:00`);
   const [speaks, setSpeaks] = useState(false);
+  const [botId = "", ...alsoBotIds] = chosen;
   const bot = bots.find(({ id }) => id === botId);
-  const mute = bot?.voice.kind === "system";
+  // Only a guest can bring company: listening on this computer is one bot.
+  const going = how === "guest" ? chosen : chosen.slice(0, 1);
+  const mute = bots.some(({ id, voice }) => going.includes(id) && voice.kind === "system");
   const later = new Date(`${date}T${time}`).getTime();
   const save = useSave(
     () =>
@@ -341,6 +349,7 @@ function PlanPage({
         url,
         title,
         botId,
+        alsoBotIds,
         speaks: speaks && !mute,
         startsAt: when === "now" ? Date.now() : later,
       }),
@@ -444,17 +453,34 @@ function PlanPage({
               />
             )}
           </FormField>
-          <FormField label="Who goes" missing={!bot && "Choose a bot."}>
-            {(control) => (
-              <FormSelect
-                {...control}
-                value={botId}
-                options={bots.map(({ id, name }) => ({ value: id, label: name }))}
-                onValueChange={setBotId}
-              />
-            )}
-          </FormField>
+          {listens || bots.length < 2 ? (
+            <FormField label="Who goes" missing={!bot && "Choose a bot."}>
+              {(control) => (
+                <FormSelect
+                  {...control}
+                  value={botId}
+                  options={bots.map(({ id, name }) => ({ value: id, label: name }))}
+                  onValueChange={(id) => setChosen([id])}
+                />
+              )}
+            </FormField>
+          ) : null}
         </FormPart>
+        {listens || bots.length < 2 ? null : (
+          <SettingsGroup title="Who goes, up to three">
+            {bots.map(({ id, name }) => (
+              <SettingsSwitchRow
+                key={id}
+                label={name}
+                checked={chosen.includes(id)}
+                disabled={chosen.includes(id) ? chosen.length === 1 : chosen.length >= MAX_GUESTS}
+                onCheckedChange={(on) =>
+                  setChosen(on ? [...chosen, id] : chosen.filter((one) => one !== id))
+                }
+              />
+            ))}
+          </SettingsGroup>
+        )}
         {listens ? (
           <FormPart>
             <p className="text-body-sm text-ink-secondary">
@@ -583,7 +609,7 @@ function MeetingPage({
       <ConfirmInline
         asking={asking}
         question="Delete the transcript?"
-        description="It is deleted for good. Notes in the chat stay."
+        description="It is deleted for good, for every bot that was there. Notes in the chat stay."
         confirmLabel="Delete"
         className="px-4"
         busy={remove.isPending}

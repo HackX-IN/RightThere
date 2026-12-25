@@ -1,7 +1,17 @@
+import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { BotAvatar, COLORS, KINDS } from "../bots/avatar.tsx";
-import { SettingsCard, SettingsGroup, SettingsListRow, SettingsRow } from "./rows.tsx";
+import { desktop } from "../lib/desktop.ts";
+import { Button } from "../ui/button.tsx";
+import {
+  SettingsCard,
+  SettingsGroup,
+  SettingsListRow,
+  SettingsRow,
+  SettingsSwitchRow,
+} from "./rows.tsx";
 import { Subpage } from "./subpage.tsx";
+import { useChoices } from "./use-choices.ts";
 
 // Filled in by vite.config.ts.
 declare const __VERSION__: string;
@@ -11,6 +21,40 @@ const CREW = [6, 1, 8].map((index, at) => ({
   kind: KINDS[index] ?? "bear",
   color: COLORS[at * 3 + 1] ?? COLORS[0],
 }));
+
+/** Only in the desktop app: a server or a browser page is updated by whoever runs it. */
+function Updates() {
+  const { own, choose } = useChoices();
+  const update = useQuery({
+    queryKey: ["update", own?.updates],
+    queryFn: async () => (await desktop?.update?.()) ?? null,
+    enabled: own?.updates === true,
+  });
+  if (!desktop?.update || own?.updates === undefined) return null;
+  const found = own.updates ? update.data : null;
+  return (
+    <SettingsGroup title="Updates">
+      {found?.newer ? (
+        <SettingsRow
+          label={`Version ${found.newer.replace(/^v/, "")} is out`}
+          description={`You have ${found.version}. Download it from the release page when it suits you.`}
+          control={
+            <Button variant="secondary" size="sm" onClick={() => void desktop?.update?.("open")}>
+              Open release page
+            </Button>
+          }
+        />
+      ) : null}
+      <SettingsSwitchRow
+        label="Check for new versions"
+        description="Once a day, the app asks GitHub (api.github.com) for the number of the newest release. Nothing about you or your bots is sent, though GitHub sees your internet address. Nothing is downloaded or installed."
+        checked={own.updates}
+        disabled={choose.isPending}
+        onCheckedChange={(updates) => choose.mutate({ updates })}
+      />
+    </SettingsGroup>
+  );
+}
 
 export function About() {
   const [reading, setReading] = useState(false);
@@ -26,6 +70,7 @@ export function About() {
         <p className="mt-1 text-body text-ink-secondary">I'm there, for anything.</p>
         <p className="mt-3 text-label text-ink-tertiary">Version {__VERSION__}</p>
       </SettingsCard>
+      <Updates />
       <SettingsGroup>
         <SettingsRow label="Free and open source" description="Apache License 2.0" />
         <SettingsRow

@@ -8,11 +8,20 @@ import {
 import { and, asc, desc, eq, gt, gte, inArray, lt } from "drizzle-orm";
 import type { Db } from "./db.ts";
 import type { Events } from "./events.ts";
-import { filesOf, isImage } from "./files.ts";
+import { clip, extract, isDocument } from "./extract.ts";
+import { type Added, filesOf, isImage } from "./files.ts";
+import { documentsOf, withLibrary } from "./library.ts";
 import { findMentions } from "./mentions.ts";
 import { outside } from "./outside.ts";
 import { ownerZone, readOwner } from "./owner.ts";
-import { buildPrompt, fileNote, READ_SKILL, SUMMARISER, transcript } from "./prompt.ts";
+import {
+  buildPrompt,
+  fileNote,
+  READ_DOCUMENT,
+  READ_SKILL,
+  SUMMARISER,
+  transcript,
+} from "./prompt.ts";
 import { ReplyParser, type ReplyPart } from "./reply.ts";
 import {
   approvals,
@@ -52,6 +61,9 @@ const RESTART_MS = 5_000;
 /** Photos and PDFs that go to the model with one reply. */
 const MAX_FILES = 6;
 const MAX_FILE_BYTES = 20 * 1024 * 1024;
+/** Words taken out of files, for one reply: from one file and from all of them. */
+export const FILE_CHARS = 40_000;
+export const ALL_FILES_CHARS = 80_000;
 const MODELS_FOR_MS = 5 * 60_000;
 const MODELS_MS = 15_000;
 
@@ -186,7 +198,7 @@ export class Chat {
     threadId: string,
     text: string,
     via: Message["via"] = "app",
-    files: (Attachment | VoiceMessage)[] = [],
+    files: (Added | VoiceMessage)[] = [],
   ): void {
     this.#db.transaction((tx) => {
       const members = this.#members(threadId);
@@ -284,7 +296,7 @@ export class Chat {
       .set({ title: NEW_CHAT })
       .where(and(eq(threads.id, threadId), eq(threads.title, topicOf(message.text))))
       .run();
-    this.send(threadId, text, "app", files as Attachment[]);
+    this.send(threadId, text, "app", files as Added[]);
   }
 
   /** Writes a reply again: a failed or stopped one, or a finished one that did nothing outside. */
@@ -492,12 +504,26 @@ export class Chat {
       const size = skillsOf.reduce((sum, { body }) => sum + body.length, 0);
       const onDemand =
         size > INLINE_SKILL_CHARS && !given.specs.some(({ name }) => name === READ_SKILL);
-      const tools = limited(onDemand ? withSkills(given, skillsOf) : given);
+      const skilled = onDemand ? withSkills(given, skillsOf) : given;
+      const library = skilled.specs.some(({ name }) => name === READ_DOCUMENT)
+        ? []
+        : documentsOf(this.#db, bot.id);
+      const tools = limited(
+        library.length > 0
+          ? withLibrary(
+              skilled,
+              this.#db,
+              bot.id,
+              library.map(({ name }) => name),
+            )
+          : skilled,
+      );
       const request = {
         model: bot.model,
         ...(bot.effort && { effort: bot.effort }),
         ...(await this.#buildPrompt(message, bot, signal, {
-          hasTools: given.specs.length > 0,
+          hasTools: given.specs.length > 0 || library.length > 0,
+          documents: library,
           skills: onDemand
             ? skillsOf.map(({ name, description }) => ({ name, description }))
             : skillsOf,
@@ -673,13 +699,17 @@ export class Chat {
     message: Message,
     bot: Bot,
     signal: AbortSignal,
-    given: { hasTools: boolean; skills: { name: string; description: string; body?: string }[] },
+    given: {
+      hasTools: boolean;
+      documents: { name: string; chars: number }[];
+      skills: { name: string; description: string; body?: string }[];
+    },
   ) {
     const { summary, history } = this.#history(message.threadId, message.id);
     const shown = newest(history);
     const hasFiles = shown.some(({ files }) => files.length > 0);
     const accepts = hasFiles ? await this.#acceptedBy(bot, signal) : undefined;
-    const { messages: named, ids } = nameFiles(shown, accepts);
+    const { messages: named, ids } = nameFiles(shown, accepts, (id) => this.#words(id));
     const known = this.#memories(bot.id);
     const prompt = buildPrompt({
       bot,
@@ -700,10 +730,19 @@ export class Chat {
     if (ids.length === 0) return prompt;
     const files = ids.map((id): Attachment => {
       const file = this.#db.select().from(messageFiles).where(eq(messageFiles.id, id)).get();
-      if (!file || file.type === VOICE_TYPE) throw new ChatError("A file of this chat is gone.");
+      if (!file || file.type === VOICE_TYPE || isDocument(file.type)) {
+        throw new ChatError("A file of this chat is gone.");
+      }
       return { name: file.name, type: file.type, data: file.data };
     });
     return { ...prompt, files };
+  }
+
+  /** The words of a text, Word or Excel file of the chat. */
+  #words(id: string): { text: string; cut: boolean } {
+    const file = this.#db.select().from(messageFiles).where(eq(messageFiles.id, id)).get();
+    if (!file) throw new ChatError("A file of this chat is gone.");
+    return extract(file.data, file.name, FILE_CHARS);
   }
 
   /** What the bot's model can look at, or nothing when its provider does not say. */
@@ -913,14 +952,28 @@ const withNotes = (text: string, notes: string[]) =>
  * Picks the files for the model, the newest first, and names every file in its message. The numbers
  * follow the chat, and so does the order of the ids.
  */
-function nameFiles(shown: Omit<Past, "id">[], accepts: Accepts[] | undefined) {
+function nameFiles(
+  shown: Omit<Past, "id">[],
+  accepts: Accepts[] | undefined,
+  words: (id: string) => { text: string; cut: boolean },
+) {
+  // The words of the newest files first, until their share of the prompt is used up.
+  const read = new Map<string, { text: string; cut: boolean }>();
+  let room = ALL_FILES_CHARS;
+  for (const { id, type } of shown.flatMap(({ files }) => files).toReversed()) {
+    if (!isDocument(type) || room <= 0) continue;
+    const { text, cut } = words(id);
+    const part = clip(text, room);
+    read.set(id, { text: part, cut: cut || part.length < text.length });
+    room -= part.length;
+  }
   const canSee = ({ type }: FileInfo) =>
     !accepts || accepts.includes(isImage(type) ? "image" : "pdf");
   const picked = new Set<string>();
   let bytes = 0;
   for (const file of shown
     .flatMap(({ files }) => files)
-    .filter(canSee)
+    .filter((file) => !isDocument(file.type) && canSee(file))
     .reverse()) {
     bytes += file.size;
     if (picked.size >= MAX_FILES || bytes > MAX_FILE_BYTES) break;
@@ -932,6 +985,7 @@ function nameFiles(shown: Omit<Past, "id">[], accepts: Accepts[] | undefined) {
     text: withNotes(
       text,
       files.map((file) => {
+        if (isDocument(file.type)) return fileNote(file, read.get(file.id) ?? "left out");
         if (!canSee(file)) return fileNote(file, "unseen");
         if (!picked.has(file.id)) return fileNote(file, "left out");
         return fileNote(file, { number: ids.push(file.id) });

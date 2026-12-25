@@ -31,6 +31,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover.tsx";
 import { SectionHeading } from "../ui/section-heading.tsx";
 import { Textarea } from "../ui/textarea.tsx";
 import { BotAvatar, readLook, writeLook } from "./avatar.tsx";
+import { Documents } from "./documents.tsx";
 import { InlineName } from "./inline-name.tsx";
 import { LookPicker } from "./look-picker.tsx";
 import { ModelPicker } from "./model-picker.tsx";
@@ -146,6 +147,7 @@ export function BotPanel({
             {thread.summary ? <Summary thread={thread} /> : null}
           </>
         ) : null}
+        {tab === "Library" ? <Documents bot={bot} /> : null}
         {tab === "Library" ? (
           <div className="space-y-2">
             {artifacts.data?.map((artifact) => (

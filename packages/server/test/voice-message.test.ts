@@ -89,5 +89,5 @@ it("does not take a voice message as an ordinary file", async () => {
   const { id: threadId } = await server.api.threads.create({ title: "Kit", botIds: [botId] });
   await expect(
     server.api.messages.send({ threadId, text: "", files: [recording(1)] }),
-  ).rejects.toThrow("Only photos");
+  ).rejects.toThrow("cannot be read");
 });

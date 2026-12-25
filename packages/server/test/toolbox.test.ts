@@ -442,3 +442,27 @@ it("does not ask again for a change it just made, and keeps the record apart fro
   await settled(threadId);
   expect(again[1]).toContain("NOT been done");
 });
+
+it("lets a look be allowed until the owner writes again, and never a change", async () => {
+  const { api, ask, engine, source, settled, threadId } = await setup("look", { to: "a" });
+  const [action] = await ask();
+  const earlier = engine.script;
+  const answers: string[] = [];
+  engine.script = async function* (request) {
+    answers.push((await request.tools?.call("mail_look", { to: "a" }))?.text ?? "");
+    yield* earlier(request);
+  };
+  await api.approvals.approve({ id: action?.id ?? "", forTask: true });
+  await settled(threadId);
+  expect(answers[0]).toContain("It worked.");
+  expect(source.call).toHaveBeenCalledTimes(2);
+  await api.messages.send({ threadId, text: "again" });
+  await settled(threadId);
+  expect(answers[1]).toContain("NOT been done");
+
+  const change = await setup("send", { to: "a" });
+  const [send] = await change.ask();
+  await expect(change.api.approvals.approve({ id: send?.id ?? "", forTask: true })).rejects.toThrow(
+    "Only looking",
+  );
+});

@@ -9,6 +9,8 @@ export interface Choices {
   /** How large everything is, 1 being normal. */
   zoom: number;
   login: boolean;
+  /** The daily check for a newer version. Missing in an older app. */
+  updates?: boolean;
   /** False while the app is not installed. */
   canLogin: boolean;
 }
@@ -23,6 +25,8 @@ export interface Desktop {
   saveKey: (key: string) => Promise<null>;
   /** Reads what the owner chose for the app, after changing it when something is given. */
   choices: (change?: Partial<Omit<Choices, "canLogin">>) => Promise<Choices>;
+  /** The app's version and a newer one if there is one. "open" also shows its release page. */
+  update?: (open?: "open") => Promise<{ version: string; newer: string | null }>;
   window: (action: "close" | "minimize" | "maximize" | "show") => Promise<null>;
 }
 

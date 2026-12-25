@@ -31,5 +31,11 @@ Nothing has been released yet. Go through this in order. Stop at the first step 
 
 ## Publish
 
+- [ ] Tag the commit `vX.Y.Z`, the same three numbers as the version in
+      `packages/desktop/package.json`. Any other form of tag is ignored by the update check.
+- [ ] Make a GitHub release of that tag in `HackX-IN/RightThere` and attach the installers. It must
+      not be a draft or a pre-release: the app asks only for the latest full release.
+- [ ] The repository must be public. While it is private the check gets 404 and shows nothing.
+      If the repository moves, change `REPOSITORY` in `packages/desktop/src/updates.ts`.
 - [ ] Checksums of every file are in the release notes.
 - [ ] The owner says yes. Publishing is their decision each time.

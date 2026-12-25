@@ -164,3 +164,15 @@ it("a backup is downloaded and brings everything back on another server", async 
   // The page starts again by itself with what was brought back.
   await log(second.page).getByText("Remember this chat").waitFor();
 });
+
+it("a document is added to a bot's library and removed again", async () => {
+  const { page } = await openApp({ bots: ["Kit"] });
+  await page.getByRole("button", { name: "Bot details" }).click();
+  const panel = page.getByRole("complementary", { name: "Details" });
+  await panel.getByRole("tab", { name: "Library" }).click();
+  await panel
+    .locator('input[aria-label="Documents to add"]')
+    .setInputFiles({ name: "facts.md", mimeType: "text/markdown", buffer: Buffer.from("Milk") });
+  await panel.getByRole("button", { name: "Remove facts.md" }).click();
+  await expect.poll(() => panel.getByText("facts.md").count()).toBe(0);
+});

@@ -2,14 +2,17 @@ import { ORPCError } from "@orpc/server";
 import { EngineError } from "@rightthere/llm";
 import { and, asc, desc, eq, gt, inArray, lt, max, sql } from "drizzle-orm";
 import { z } from "zod";
+import { editArtifact } from "./artifact-edit.ts";
 import { createBackup, MAX_BACKUP_BYTES, restoreBackup } from "./backup.ts";
 import { filesOf, readFiles } from "./files.ts";
+import { addDocuments, documentsOf } from "./library.ts";
 import { ownerRoutes, usageRoutes } from "./owner.ts";
 import { KEYS, LOCAL_ADDRESS, localAddress } from "./providers.ts";
 import { base, id, requireRow, type Services } from "./rpc.ts";
 import {
   approvals,
   artifacts,
+  botDocuments,
   botSkills,
   bots,
   botToolSources,
@@ -238,6 +241,15 @@ export const router = {
             .where(eq(memories.botId, bot.id))
             .all()) {
             tx.insert(memories).values({ botId: copyId, text }).run();
+          }
+          for (const { id: _id, ...document } of tx
+            .select()
+            .from(botDocuments)
+            .where(eq(botDocuments.botId, bot.id))
+            .all()) {
+            tx.insert(botDocuments)
+              .values({ ...document, botId: copyId })
+              .run();
           }
         });
         events.changed();
@@ -478,6 +490,22 @@ export const router = {
       .handler(({ context: { chat }, input }) => chat.stop(input.threadId)),
   },
 
+  documents: {
+    list: base
+      .input(z.object({ botId: id }))
+      .handler(({ context: { db }, input }) => documentsOf(db, input.botId)),
+    add: base
+      .input(z.object({ botId: id, files: z.array(z.instanceof(File)).min(1) }))
+      .handler(async ({ context: { db, events }, input }) => {
+        await addDocuments(db, input.botId, input.files);
+        events.changed();
+      }),
+    remove: base.input(z.object({ id })).handler(({ context: { db, events }, input }) => {
+      db.delete(botDocuments).where(eq(botDocuments.id, input.id)).run();
+      events.changed();
+    }),
+  },
+
   memories: {
     list: base
       .input(z.object({ botId: id }))
@@ -531,6 +559,12 @@ export const router = {
   },
 
   artifacts: {
+    edit: base
+      .input(z.object({ id, content: z.string().max(1_000_000) }))
+      .handler(({ context: { db, events }, input }) => {
+        editArtifact(db, input.id, input.content);
+        events.changed();
+      }),
     list: base
       .input(z.object({ threadId: id }))
       .handler(({ context: { db }, input }) =>

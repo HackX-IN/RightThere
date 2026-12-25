@@ -28,7 +28,9 @@ export function AttachmentTray({
                 <span className="block truncate text-body-sm font-medium text-ink">
                   {file.name}
                 </span>
-                <span className="block text-label text-ink-secondary">PDF · {size(file.size)}</span>
+                <span className="block text-label text-ink-secondary">
+                  {kindOf(file.name)} · {size(file.size)}
+                </span>
               </span>
             </span>
           )}
@@ -45,6 +47,10 @@ export function AttachmentTray({
     </ul>
   );
 }
+
+/** "PDF", "DOCX" and so on, from the end of the name. */
+export const kindOf = (name: string) =>
+  /\.([A-Za-z0-9]{1,5})$/.exec(name)?.[1]?.toUpperCase() ?? "File";
 
 export const size = (bytes: number) =>
   bytes < 1024 * 1024

@@ -27,6 +27,7 @@ import {
 import { handleInstaller } from "./installer.ts";
 import { LocalServer, ServerError } from "./local-server.ts";
 import { Restarts } from "./restarts.ts";
+import { Updates } from "./updates.ts";
 
 const windowAction = z.enum(["close", "minimize", "maximize", "show"]);
 const PERMISSIONS = ["clipboard-sanitized-write", "notifications", "media"];
@@ -165,6 +166,22 @@ async function start(): Promise<void> {
     else if (window?.isMaximized()) window.unmaximize();
     else window?.maximize();
     return null;
+  });
+
+  const updates = new Updates({
+    file: join(app.getPath("userData"), "updates.json"),
+    version: app.getVersion(),
+    enabled: () => choices.read().updates,
+  });
+  // Looked at every hour, for an app that runs for days. It asks GitHub once a day at most.
+  setInterval(() => void updates.check(), 60 * 60 * 1000).unref();
+  void updates.check();
+  handle("update", async (_from, input) => {
+    const newer = await updates.check();
+    // The page cannot name an address: only the release page found here is opened.
+    const address = input === "open" ? updates.page() : null;
+    if (address) shell.openExternal(address).catch(() => {});
+    return { version: app.getVersion(), newer };
   });
 
   handle("choices", (_from, input) => {

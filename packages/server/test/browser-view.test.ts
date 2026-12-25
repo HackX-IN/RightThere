@@ -17,8 +17,17 @@ const page = {
   viewportSize: () => ({ width: 1000, height: 500 }),
   screenshot: async () => Buffer.from("first picture"),
   context: () => ({ newCDPSession: async () => session }),
-  mouse: { move: vi.fn(async () => {}), down: vi.fn(async () => {}), up: vi.fn(), wheel: vi.fn() },
-  keyboard: { down: vi.fn(async () => {}), up: vi.fn(), insertText: vi.fn(async () => {}) },
+  mouse: {
+    move: vi.fn(async () => {}),
+    down: vi.fn(async () => {}),
+    up: vi.fn(),
+    wheel: vi.fn(),
+  },
+  keyboard: {
+    down: vi.fn(async () => {}),
+    up: vi.fn(),
+    insertText: vi.fn(async () => {}),
+  },
   goto: vi.fn(async () => {}),
 };
 const release = vi.fn();
@@ -28,6 +37,7 @@ const tools = {
   start: vi.fn(async () => {}),
   hold: vi.fn(() => release),
   used: vi.fn(),
+  watch: vi.fn(() => () => {}),
 };
 
 let views: BrowserViews;
@@ -38,7 +48,10 @@ beforeEach(async () => {
   views = new BrowserViews(tools as unknown as BrowserTools);
   server = createServer();
   server.on("upgrade", (request: IncomingMessage, socket: Duplex, head: Buffer) =>
-    views.upgrade(request, socket, head, { hosts: [host], origins: [`http://${host}`] }),
+    views.upgrade(request, socket, head, {
+      hosts: [host],
+      origins: [`http://${host}`],
+    }),
   );
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
@@ -69,7 +82,11 @@ async function view() {
 
 it("shows the page to whoever holds a ticket, and only once per ticket", async () => {
   const { pictures, texts } = await view();
-  expect(texts[0]).toMatchObject({ type: "page", address: "https://example.com/", control: false });
+  expect(texts[0]).toMatchObject({
+    type: "page",
+    address: "https://example.com/",
+    control: false,
+  });
   expect(pictures).toEqual(["first picture"]);
 
   const ticket = views.ticket("bot");

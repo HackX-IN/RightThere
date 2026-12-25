@@ -43,6 +43,10 @@ const MAX_NAME = 46;
 const MAX_STEPS = 20;
 const MAX_ABOUT = 200;
 
+/** The same look, by the same bot, in the same chat: a program's window has to be the same one too. */
+const taskKey = (thread: string, bot: string, source: string, tool: string, input: unknown) =>
+  JSON.stringify([thread, bot, source, tool, (input as { window?: unknown }).window ?? null]);
+
 /** The programs on the owner's computer: no rule lets a bot look at or use one without asking. */
 const everyTime = ({ kind, name }: { kind: string; name: string }) =>
   kind === "builtin" && name === "apps";
@@ -79,6 +83,8 @@ export class Toolbox {
   readonly #open: (row: SourceRow) => Promise<ToolSource>;
   readonly #sources = new Map<string, Promise<ToolSource>>();
   readonly #running = new Set<Promise<unknown>>();
+  /** Looking that the owner allowed until their next message. Forgotten on a restart, which asks again. */
+  readonly #forTask = new Map<string, number>();
   readonly work: LiveWork;
 
   constructor(db: Db, events: Events, open: (row: SourceRow) => Promise<ToolSource>) {
@@ -234,8 +240,20 @@ export class Toolbox {
     if (wrong) return refuse(`Nothing was done. Correct the arguments: ${wrong}`);
     const checked = input as Record<string, unknown>;
 
-    if (tool.rule === "allow" && !this.#asksAlways(caller.bot.id) && !everyTime(source)) {
-      const id = this.#log({ ...audit, decision: "allowed", by: "rule", result: "started" });
+    const lookedBefore =
+      !tool.changes &&
+      this.#forTask.get(taskKey(caller.threadId, caller.bot.id, source.id, name, checked)) ===
+        this.#askedAt(caller.threadId);
+    if (
+      lookedBefore ||
+      (tool.rule === "allow" && !this.#asksAlways(caller.bot.id) && !everyTime(source))
+    ) {
+      const id = this.#log({
+        ...audit,
+        decision: "allowed",
+        by: lookedBefore ? "owner, for this task" : "rule",
+        result: "started",
+      });
       const finish = this.work.start(caller.threadId, {
         messageId: caller.messageId,
         botId: caller.bot.id,
@@ -311,13 +329,6 @@ export class Toolbox {
   }
 
   #doneSinceAsked(threadId: string, sourceId: string, tool: string, input: string): boolean {
-    const asked = this.#db
-      .select({ id: messages.id })
-      .from(messages)
-      .where(and(eq(messages.threadId, threadId), eq(messages.author, "owner")))
-      .orderBy(desc(messages.id))
-      .limit(1)
-      .get();
     return this.#db
       .select({ input: approvals.input })
       .from(approvals)
@@ -327,11 +338,46 @@ export class Toolbox {
           eq(approvals.sourceId, sourceId),
           eq(approvals.tool, tool),
           inArray(approvals.status, ["running", "done", "unknown"]),
-          gt(approvals.messageId, asked?.id ?? 0),
+          gt(approvals.messageId, this.#askedAt(threadId)),
         ),
       )
       .all()
       .some((one) => JSON.stringify(one.input) === input);
+  }
+
+  /**
+   * Remembers, for one waiting request that only looks, that the same look need not be asked again
+   * until the owner writes something new. Nothing that changes anything can be allowed this way.
+   */
+  allowForTask(approvalId: string): void {
+    const row = this.#db.select().from(approvals).where(eq(approvals.id, approvalId)).get();
+    const tool =
+      row?.sourceId &&
+      this.#db
+        .select()
+        .from(tools)
+        .where(and(eq(tools.sourceId, row.sourceId), eq(tools.name, row.tool)))
+        .get();
+    if (row?.status !== "waiting" || !row.sourceId || !tool) {
+      throw new ToolboxError("This request is no longer waiting.");
+    }
+    if (tool.changes || !onlyLooks({ source: row.source, tool: row.tool })) {
+      throw new ToolboxError("Only looking can be allowed for a whole task.");
+    }
+    const key = taskKey(row.threadId, row.botId ?? "", row.sourceId, row.tool, row.input);
+    this.#forTask.set(key, this.#askedAt(row.threadId));
+  }
+
+  /** The owner's newest message in a chat. */
+  #askedAt(threadId: string): number {
+    const asked = this.#db
+      .select({ id: messages.id })
+      .from(messages)
+      .where(and(eq(messages.threadId, threadId), eq(messages.author, "owner")))
+      .orderBy(desc(messages.id))
+      .limit(1)
+      .get();
+    return asked?.id ?? 0;
   }
 
   sources(): SourceRow[] {

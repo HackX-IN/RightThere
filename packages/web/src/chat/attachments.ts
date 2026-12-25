@@ -1,6 +1,5 @@
 import { useQueries } from "@tanstack/react-query";
 import { type Bot, modelsOf } from "../lib/api.ts";
-import { fileBlock } from "./file-blocks.ts";
 
 type Accepts = "image" | "pdf";
 export const MAX_FILES = 5;
@@ -12,7 +11,8 @@ const MAX_PNG_BYTES = 2 * 1024 * 1024;
 export interface Attached {
   id: string;
   file: File;
-  kind: Accepts;
+  /** A "file" is one whose words the server takes out, so every model can read it. */
+  kind: Accepts | "file";
   /** Shows a picture before it is sent. */
   preview?: string;
 }
@@ -45,25 +45,36 @@ export function useAccepts(members: Bot[]): Record<Accepts, boolean> {
   });
 }
 
-/** Words that the message can hold, a file to send beside it, or what is wrong with it. */
-export type Prepared = { text: string } | { attached: Attached } | { problem: string };
+/** A file to send beside the message, or what is wrong with it. */
+export type Prepared = { attached: Attached } | { problem: string };
 
-export async function prepare(file: File, maxChars: number): Promise<Prepared> {
+export async function prepare(file: File): Promise<Prepared> {
   const name = file.name.replace(/[\n`]/g, " ").slice(0, 120) || "file";
   if (file.type === "application/pdf" || /\.pdf$/i.test(name)) {
     if (file.size > MAX_BYTES) return { problem: `${name} is larger than 10 MB.` };
     return { attached: { id: crypto.randomUUID(), file, kind: "pdf" } };
   }
   if (file.type.startsWith("image/") && file.type !== "image/svg+xml") return picture(file, name);
-  const text = file.size > 4 * maxChars ? null : await file.text().catch(() => null);
-  if (text === null || text.length > maxChars) {
-    return { problem: `${name} is too long for one message.` };
+  if (file.size > MAX_BYTES) return { problem: `${name} is larger than 10 MB.` };
+  // Said at once for a program or an archive. The server checks the whole file.
+  if (!/\.(docx|xlsx)$/i.test(name) && (await looksBinary(file))) {
+    return { problem: `${name} cannot be read. ${READABLE}` };
   }
-  if (text.includes("\0")) {
-    return { problem: `${name} cannot be read. Photos, PDFs and text files work.` };
-  }
-  return { text: fileBlock(name, text) };
+  return { attached: { id: crypto.randomUUID(), file, kind: "file" } };
 }
+
+const READABLE = "Photos, PDFs, text, Word and Excel files work.";
+
+/** Text has no empty bytes, except when it says at its start that it is UTF-16. */
+async function looksBinary(file: File): Promise<boolean> {
+  const start = new Uint8Array(await file.slice(0, 4096).arrayBuffer());
+  const wide = (start[0] === 0xff && start[1] === 0xfe) || (start[0] === 0xfe && start[1] === 0xff);
+  return !wide && start.includes(0);
+}
+
+/** What the file picker offers, beside PDFs. */
+export const FILE_ENDINGS =
+  "text/*,.txt,.md,.csv,.tsv,.json,.xml,.yaml,.yml,.toml,.ini,.log,.docx,.xlsx,.html,.css,.js,.jsx,.ts,.tsx,.py,.rb,.go,.rs,.java,.kt,.swift,.c,.h,.cpp,.cs,.php,.sh,.ps1,.sql,.r,.lua,.dart,.vue,.svelte";
 
 /** Drawn again, so that it gets smaller and loses hidden data such as the place it was taken. */
 async function picture(file: File, name: string): Promise<Prepared> {

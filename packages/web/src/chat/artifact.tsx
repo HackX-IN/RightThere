@@ -7,12 +7,13 @@ import {
   Download,
   FileText,
   type LucideIcon,
+  Pencil,
   Table2,
   Trash2,
   X,
 } from "lucide-react";
 import { memo, useRef, useState } from "react";
-import { type Artifact, api, useSave } from "../lib/api.ts";
+import { type Artifact, api, errorText, useArtifacts, useSave } from "../lib/api.ts";
 import { chartRows, parseChart } from "../lib/chart-data.ts";
 import { parseCsv, toCsv } from "../lib/csv.ts";
 import { saveFile } from "../lib/save-file.ts";
@@ -21,6 +22,7 @@ import { Button } from "../ui/button.tsx";
 import { ConfirmInline } from "../ui/confirm-inline.tsx";
 import { Dialog, DialogClose, DialogContent, DialogTitle } from "../ui/dialog.tsx";
 import { IconTooltip } from "../ui/icon-tooltip.tsx";
+import { Textarea } from "../ui/textarea.tsx";
 import { Chart } from "./chart.tsx";
 import { CardFace } from "./file-card.tsx";
 import { Markdown } from "./markdown.tsx";
@@ -151,10 +153,31 @@ function ArtifactDialog({ artifact, onClose }: { artifact: Artifact; onClose: ()
   const [deleting, setDeleting] = useState(false);
   const [source, setSource] = useState(false);
   const remove = useSave(() => api.artifacts.delete({ id: artifact.id }), onClose);
+  /** What the owner is writing, or null while only reading. */
+  const [draft, setDraft] = useState<string | null>(null);
+  const save = useSave(
+    (content: string) => api.artifacts.edit({ id: artifact.id, content }),
+    () => setDraft(null),
+  );
+  const all = useArtifacts(artifact.threadId);
+  // Only the newest version reaches the bot, so only that one can be changed.
+  const editable =
+    (artifact.kind === "document" || artifact.kind === "table") &&
+    !all.data?.some(
+      (other) => other.title === artifact.title && other.messageId > artifact.messageId,
+    );
+  const stopEditing = () => {
+    setDraft(null);
+    save.reset();
+  };
   const action = "rounded-full text-ink-secondary";
   const { icon: Icon, label } = KINDS[artifact.kind];
   return (
-    <Dialog open onOpenChange={(open) => !open && onClose()}>
+    <Dialog
+      open
+      // Escape or a click outside must not throw away what was typed.
+      onOpenChange={(open) => !open && (draft === null || draft === artifact.content) && onClose()}
+    >
       <DialogContent
         showCloseButton={false}
         className="flex h-[min(90vh,960px)] w-[min(1040px,94vw)] flex-col gap-0 overflow-hidden p-0 sm:max-w-none"
@@ -182,7 +205,35 @@ function ArtifactDialog({ artifact, onClose }: { artifact: Artifact; onClose: ()
                 </DialogTitle>
                 <p className="truncate text-label text-ink-tertiary">{about(artifact)}</p>
               </div>
-              <fieldset className="me-1 flex rounded-full bg-ink/[0.06] p-0.5">
+              {draft !== null ? (
+                <>
+                  <Button variant="ghost" size="sm" onClick={stopEditing}>
+                    Cancel
+                  </Button>
+                  <Button
+                    size="sm"
+                    disabled={save.isPending || !draft.trim() || draft === artifact.content}
+                    onClick={() => save.mutate(draft)}
+                  >
+                    Save
+                  </Button>
+                </>
+              ) : null}
+              {source && editable && draft === null ? (
+                <Button
+                  variant="ghost"
+                  size="icon-lg"
+                  className={action}
+                  aria-label="Edit"
+                  onClick={() => setDraft(artifact.content)}
+                >
+                  <Pencil />
+                </Button>
+              ) : null}
+              <fieldset
+                disabled={draft !== null}
+                className="me-1 flex rounded-full bg-ink/[0.06] p-0.5 disabled:opacity-50"
+              >
                 <legend className="sr-only">View</legend>
                 {[false, true].map((asSource) => (
                   <button
@@ -219,11 +270,13 @@ function ArtifactDialog({ artifact, onClose }: { artifact: Artifact; onClose: ()
                 size="icon-lg"
                 className="rounded-full"
                 aria-label="Delete"
+                disabled={draft !== null}
                 onClick={() => setDeleting(true)}
               >
                 <Trash2 />
               </Button>
               <DialogClose
+                disabled={draft !== null && draft !== artifact.content}
                 aria-label="Close"
                 render={<Button variant="ghost" size="icon-lg" className={action} />}
               >
@@ -233,7 +286,27 @@ function ArtifactDialog({ artifact, onClose }: { artifact: Artifact; onClose: ()
           </ConfirmInline>
         </header>
         <section aria-label={label} className="min-h-0 flex-1 overflow-auto bg-ink/[0.03]">
-          {source ? <Source text={artifact.content} /> : <Preview artifact={artifact} />}
+          {draft !== null ? (
+            <div className="flex h-full flex-col gap-2 p-4">
+              {save.isError ? (
+                <p role="alert" className="text-body-sm text-danger">
+                  {errorText(save.error, "Could not save it.")}
+                </p>
+              ) : null}
+              <Textarea
+                aria-label={`Edit ${artifact.title}`}
+                autoFocus
+                spellCheck={artifact.kind === "document"}
+                className="min-h-0 flex-1 resize-none bg-dialog font-mono text-body-sm"
+                value={draft}
+                onChange={(event) => setDraft(event.target.value)}
+              />
+            </div>
+          ) : source ? (
+            <Source text={artifact.content} />
+          ) : (
+            <Preview artifact={artifact} />
+          )}
         </section>
       </DialogContent>
     </Dialog>
