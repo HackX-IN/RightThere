@@ -40,7 +40,7 @@ interface Props {
 }
 
 /** Every typed word has to be there. The built-in filter also takes letters far apart. */
-function rank(_value: string, search: string, keywords: string[] = []): number {
+export function rank(_value: string, search: string, keywords: string[] = []): number {
   const [name = "", ...rest] = keywords.map((text) => text.toLowerCase());
   const words = search.toLowerCase().split(/\s+/).filter(Boolean);
   if (words.every((word) => ` ${name}`.includes(` ${word}`)))
@@ -240,9 +240,13 @@ function Palette({ bots, threads = [], openId, onDone, ...props }: Props & { onD
         ) : searching ? null : (
           <Cmdk.Empty className="grid justify-items-center gap-1 px-6 py-14 text-center">
             <Search aria-hidden="true" className="mb-2 size-7 text-ink-tertiary" />
-            <span className="text-body font-medium text-ink">Nothing found</span>
+            <span className="text-body font-medium text-ink">
+              {found.isError ? "Could not search your messages" : "Nothing found"}
+            </span>
             <span className="max-w-full truncate text-body-sm text-ink-secondary">
-              No chat, message or setting has “{typed}”.
+              {found.isError
+                ? "RightThere's server did not answer."
+                : `No chat, message or setting has “${typed}”.`}
             </span>
           </Cmdk.Empty>
         )}

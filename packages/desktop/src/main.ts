@@ -251,6 +251,19 @@ function createWindow(): BrowserWindow {
   created.webContents.on("did-finish-load", () =>
     created.webContents.setZoomFactor(choices.read().zoom),
   );
+  // Nothing else brings a page back whose process is gone, and the window would stay empty.
+  const reloads = new Restarts();
+  created.webContents.on("render-process-gone", (_event, { reason }) => {
+    if (quitting || reason === "clean-exit") return;
+    const reopen = () => {
+      if (!quitting && !created.isDestroyed() && current) void open(current);
+    };
+    const delay = reloads.next();
+    if (delay !== undefined) return void setTimeout(reopen, delay);
+    void ask("The window of RightThere keeps stopping.", "Try again", "Quit").then((again) =>
+      again ? reopen() : app.quit(),
+    );
+  });
   created.on("close", (event) => {
     // The bots keep working. The icon in the tray, or menu bar, brings the window back.
     if (quitting || !choices.read().background) return;

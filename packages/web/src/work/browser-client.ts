@@ -20,6 +20,9 @@ const START: BrowserState = {
   drawn: false,
 };
 
+/** How long a browser may take to start before the owner can ask again. */
+const START_MS = 30_000;
+
 /** The live picture of a bot's browser, and what the owner does in it. */
 export class BrowserClient {
   readonly #botId: string;
@@ -28,6 +31,9 @@ export class BrowserClient {
   #state = START;
   #socket: WebSocket | undefined;
   #ended = false;
+  /** The owner asked for the browser, and it has not answered yet. It takes seconds to start. */
+  #opening = false;
+  #patience: ReturnType<typeof setTimeout> | undefined;
   #picture = 0;
   #waiting: Record<string, unknown>[] = [];
 
@@ -39,6 +45,15 @@ export class BrowserClient {
   }
 
   send(input: Record<string, unknown>): void {
+    if (input.type === "open") {
+      this.#opening = true;
+      if (this.#state.phase === "closed") this.#set({ phase: "connecting", problem: "" });
+      clearTimeout(this.#patience);
+      this.#patience = setTimeout(() => {
+        this.#opening = false;
+        if (this.#state.phase === "connecting") this.#set({ phase: "closed" });
+      }, START_MS);
+    }
     if (this.#socket?.readyState === WebSocket.OPEN) this.#socket.send(JSON.stringify(input));
     // Opening the browser may be asked for before the line is there. Clicks are not kept.
     else if (input.type === "open" || input.type === "control") this.#waiting.push(input);
@@ -46,6 +61,7 @@ export class BrowserClient {
 
   close(): void {
     this.#ended = true;
+    clearTimeout(this.#patience);
     this.#socket?.close();
   }
 
@@ -78,10 +94,16 @@ export class BrowserClient {
 
   #read(text: string): void {
     const message = JSON.parse(text);
-    if (message.type === "closed")
-      this.#set({ phase: "closed", address: "", title: "", drawn: false });
-    else if (message.type === "problem") this.#set({ problem: String(message.text) });
-    else if (message.type === "page") {
+    if (message.type === "closed") {
+      const phase = this.#opening ? "connecting" : "closed";
+      this.#set({ phase, address: "", title: "", drawn: false });
+    } else if (message.type === "problem") {
+      this.#opening = false;
+      const { phase } = this.#state;
+      const problem = String(message.text);
+      this.#set({ problem, phase: phase === "connecting" ? "closed" : phase });
+    } else if (message.type === "page") {
+      this.#opening = false;
       const { address, title, control } = message;
       const isNew = address !== this.#state.address;
       this.#set({ phase: "open", address, title, control, ...(isNew && { problem: "" }) });

@@ -100,7 +100,7 @@ it("the page comes back by itself after the server restarts", async () => {
   await say(page, "Before");
   await log(page).getByText("Hello from the bot.").waitFor();
   await close();
-  await page.getByText("Reconnecting…").waitFor();
+  await page.getByText("Reconnecting…").first().waitFor();
   const second = await serveWorld(options, port);
   try {
     await expect.poll(() => page.getByText("Reconnecting…").count(), { timeout: 15_000 }).toBe(0);

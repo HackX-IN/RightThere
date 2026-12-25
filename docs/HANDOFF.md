@@ -14,8 +14,12 @@ The code is in a **private** repository: https://github.com/HackX-IN/RightThere.
 
 ## Proven, and how
 
-- **Checks:** `pnpm check` (392 tests) and `pnpm e2e` (24 journeys in a real browser) pass on Windows.
+- **Checks:** `pnpm check` (396 tests) and `pnpm e2e` (35 journeys in a real browser) pass on Windows.
   CI ran on Windows, macOS and Ubuntu.
+- **Sweep of the app with made-up data:** a script clicked the controls of every screen (about 820
+  clicks, wide and 375 px), axe looked at them in dark and light, and a chat with 2,000 messages among
+  100 chats stayed quick (a chat opens in about 0.5 s). The desktop window coming back after its
+  page process crashed was tried with a small stand-in app, not in RightThere itself.
 - **Installer on the owner's PC:** installs, makes its Start menu entry, starts, shows the first run.
   Installing over an older copy keeps the bots. Uninstalling was not tried.
 - **Packaged app with throwaway data:** the first run with a local stand-in model, a chat, hiding to the

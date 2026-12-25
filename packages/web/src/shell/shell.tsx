@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReadyBot } from "../bots/ready-bots.ts";
 import { ChatColumn } from "../chat/chat-column.tsx";
 import { api, type Bot, isLive, useMeetings, useSave, useThreads, useVoice } from "../lib/api.ts";
+import { shortcutKey } from "../lib/keys.ts";
 import { Lazy, lazyPart, loadParts } from "../lib/lazy-part.tsx";
 import { useLive } from "../lib/live.ts";
 import type { SettingsSection } from "../settings/sections.ts";
@@ -10,7 +11,7 @@ import { CallClient } from "../voice/call-client.ts";
 import { useShowBrowser, useWork } from "../work/work.ts";
 import { openThread, useOpenThreadId } from "./route.ts";
 import { SidePanel } from "./side-panel.tsx";
-import { Sidebar } from "./sidebar.tsx";
+import { Offline, Sidebar } from "./sidebar.tsx";
 import { useSeen } from "./unread.ts";
 
 const BotPanel = lazyPart(async () => (await import("../bots/bot-panel.tsx")).BotPanel);
@@ -153,7 +154,7 @@ export function Shell({ bots, onSignOut }: { bots: Bot[]; onSignOut: () => void 
   useEffect(() => {
     const press = (event: KeyboardEvent) => {
       if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
-      const key = event.key.toLowerCase();
+      const key = shortcutKey(event);
       const run = shortcuts.current[event.shiftKey && key !== "/" ? `shift+${key}` : key];
       if (!run) return;
       event.preventDefault();
@@ -186,6 +187,10 @@ export function Shell({ bots, onSignOut }: { bots: Bot[]; onSignOut: () => void 
         onSkills={() => setSkillsOpen(true)}
         onSignOut={onSignOut}
       />
+      {/* On a phone the chat list, which says it too, is out of sight. */}
+      <div className="pointer-events-none absolute inset-x-0 top-16 z-20 flex justify-center md:hidden">
+        <Offline connected={connected} mini={false} />
+      </div>
       <ChatColumn
         key={thread?.id ?? "none"}
         thread={thread}

@@ -19,6 +19,7 @@ import { BotAvatar, GroupAvatar, type Mood, readLook } from "../bots/avatar.tsx"
 import { READY_BOTS, type ReadyBot } from "../bots/ready-bots.ts";
 import { api, type Bot, type Thread, useSave } from "../lib/api.ts";
 import { desktop } from "../lib/desktop.ts";
+import { shortcutKey } from "../lib/keys.ts";
 import { setPreference, usePreference } from "../lib/preferences.ts";
 import { rosterTime } from "../lib/time.ts";
 import { cn } from "../lib/utils.ts";
@@ -51,8 +52,8 @@ import { IconTooltip } from "../ui/icon-tooltip.tsx";
 import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover.tsx";
 import { previewOf } from "./describe.ts";
 import { ConfirmDialog, RenameDialog } from "./dialogs.tsx";
-import { openThread } from "./route.ts";
-import { SearchPalette } from "./search-palette.tsx";
+import { openThread, useOpenThreadId } from "./route.ts";
+import { rank, SearchPalette } from "./search-palette.tsx";
 import { isUnread } from "./unread.ts";
 import { useWidth } from "./use-width.ts";
 import { WindowButtons } from "./window-buttons.tsx";
@@ -103,7 +104,7 @@ export function Sidebar(props: Props) {
   useEffect(() => {
     const open = (event: KeyboardEvent) => {
       if (!(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey) return;
-      const key = event.key.toLowerCase();
+      const key = shortcutKey(event);
       if (key !== "k" && key !== "b") return;
       event.preventDefault();
       if (key === "k") setSearching((shown) => !shown);
@@ -119,6 +120,7 @@ export function Sidebar(props: Props) {
       {...props}
       thread={thread}
       shape={mini ? "mini" : pins.includes(thread.id) ? "tile" : "row"}
+      pinned={pins.includes(thread.id)}
       onPin={() => togglePin(thread.id)}
     />
   );
@@ -336,10 +338,16 @@ function Row({
   openId,
   seen,
   shape,
+  pinned,
   connected,
   onOpen,
   onPin,
-}: Props & { thread: Thread; shape: "row" | "tile" | "mini"; onPin: () => void }) {
+}: Props & {
+  thread: Thread;
+  shape: "row" | "tile" | "mini";
+  pinned: boolean;
+  onPin: () => void;
+}) {
   const [dialog, setDialog] = useState<"rename" | "delete" | null>(null);
   const members = thread.botIds.flatMap((id) => bots.find((bot) => bot.id === id) ?? []);
   const [bot] = members;
@@ -356,7 +364,6 @@ function Row({
   const mood = moodOf(thread, connected);
   const selected = thread.id === openId;
   const size = shape === "tile" ? 60 : 36;
-  const pinned = shape === "tile";
   const face = (
     <span className="relative shrink-0">
       {direct ? (
@@ -368,7 +375,7 @@ function Row({
           mood={mood}
         />
       )}
-      <Badge thread={thread} unread={unread} tile={pinned} />
+      <Badge thread={thread} unread={unread} tile={shape === "tile"} />
     </span>
   );
   const button = (
@@ -488,10 +495,11 @@ function Row({
 }
 
 export function DeleteChatDialog({ thread, onClose }: { thread: Thread; onClose: () => void }) {
+  const openId = useOpenThreadId();
   const remove = useSave(
     () => api.threads.delete({ id: thread.id }),
     () => {
-      openThread(null);
+      if (openId === thread.id) openThread(null);
       onClose();
     },
   );
@@ -536,18 +544,23 @@ function CreateMenu({
         align="end"
         className="w-[min(320px,calc(100vw-2rem))] gap-0 overflow-hidden p-0"
       >
-        <Command className="h-auto rounded-none border-0 bg-transparent p-0">
-          <CommandInput placeholder="Search" aria-label="Search bots" />
+        <Command
+          label="Search bots"
+          filter={rank}
+          className="h-auto rounded-none border-0 bg-transparent p-0"
+        >
+          <CommandInput placeholder="Search" />
           <CommandList className="p-1">
             <CommandEmpty>No bots match</CommandEmpty>
             <CommandGroup>
-              <CommandItem className="gap-2" onSelect={run(onCreateBot)}>
+              <CommandItem keywords={["New bot"]} className="gap-2" onSelect={run(onCreateBot)}>
                 <span className={SLOT}>
                   <Plus size={16} strokeWidth={1.8} aria-hidden="true" />
                 </span>
                 New bot
               </CommandItem>
               <CommandItem
+                keywords={["New group chat"]}
                 className="gap-2"
                 disabled={bots.length < 2}
                 onSelect={run(onCreateGroup)}
@@ -563,7 +576,8 @@ function CreateMenu({
               {bots.map((bot) => (
                 <CommandItem
                   key={bot.id}
-                  value={`${bot.name} ${bot.id}`}
+                  value={bot.id}
+                  keywords={[bot.name]}
                   className="gap-2"
                   onSelect={run(() => start.mutate(bot, { onSuccess: ({ id }) => onOpen(id) }))}
                 >
@@ -638,7 +652,7 @@ function Footer({ mini, onSettings, onSkills, onSignOut }: Props & { mini: boole
   );
 }
 
-function Offline({ connected, mini }: { connected: boolean; mini: boolean }) {
+export function Offline({ connected, mini }: { connected: boolean; mini: boolean }) {
   const [shown, setShown] = useState(false);
   // A short break is not worth telling.
   useEffect(() => {
@@ -649,7 +663,7 @@ function Offline({ connected, mini }: { connected: boolean; mini: boolean }) {
   return (
     <div role="status" className="px-3">
       {shown ? (
-        <p className="flex items-center gap-2 rounded-xl border border-edge px-3 py-2 text-body-sm text-ink-secondary">
+        <p className="flex items-center gap-2 rounded-xl border border-edge bg-panel px-3 py-2 text-body-sm text-ink-secondary">
           <span className="size-2 shrink-0 animate-pulse rounded-full bg-warning" />
           <span className={mini ? "sr-only" : ""}>Reconnecting…</span>
         </p>

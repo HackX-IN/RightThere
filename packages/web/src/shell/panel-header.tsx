@@ -20,7 +20,7 @@ export function PanelHeader({
     <div
       className={`drag sticky top-0 z-10 -mx-4 flex h-[60px] items-center px-4 ${title ? "justify-between bg-panel" : "pointer-events-none justify-end gap-2 bg-linear-to-b from-panel from-55% to-transparent *:pointer-events-auto"}`}
     >
-      {title ? <span className="min-w-0 text-body-lg font-medium">{title}</span> : null}
+      {title ? <h2 className="min-w-0 text-body-lg font-medium">{title}</h2> : null}
       <div className="flex gap-2">
         {actions}
         <Button variant="round" size="icon-lg" aria-label={closeLabel} onClick={onClose}>
