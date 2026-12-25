@@ -28,7 +28,9 @@ The build of 25 December 2026, 13:42, is installed on the owner's PC, with their
 - **Meetings:** real Chrome on stand-in Meet and Teams pages. Never a real meeting.
 - **Listening along:** speech played on the computer was written down; the microphone was a stand-in.
 - **App control:** the real Windows Calculator. The macOS helper `apps-mac.js` has never run.
-- **Stand-ins only:** a Telegram chat, Codex, Anthropic API, OpenAI, Gemini, OpenRouter, real local
+- **Telegram:** in the installed app, one real message from the owner got a real reply, recorded as sent.
+  Approvals, files and calls over Telegram: stand-ins only.
+- **Stand-ins only:** Codex, Anthropic API, OpenAI, Gemini, OpenRouter, real local
   servers, ElevenLabs and Gemini voices, every connected app (MCP), Activepieces.
 - **Not tried:** paste and drag-and-drop of files, real models writing charts, a voice call.
 - **Hosting:** CI builds the Docker image. Caddy and a real server were never run.
@@ -44,7 +46,7 @@ The build of 25 December 2026, 13:42, is installed on the owner's PC, with their
 
 ## Waiting on the owner
 
-- **Telegram:** one person is allowed. Send the bot a message, then ask for something that needs approval.
+- **Telegram:** the chat works. Ask it for something that needs approval, then answer with the buttons.
   A call needs an https address, see `docs/hosting.md`.
 - **A call** with a bot, and **a sign-in** to a site in the panel.
 - **Meeting:** add a Google Meet and a Teams link in Settings, Meetings, and let the bot in.
