@@ -112,3 +112,23 @@ it("fits a narrow phone", async () => {
   await settings.waitFor();
   expect(await overflow()).toBe(0);
 });
+
+it("a first bot can be made before the list of models has arrived", async () => {
+  const { page, api } = await openApp({ bots: [] });
+  let arrive = () => {};
+  const arrived = new Promise<void>((resolve) => {
+    arrive = resolve;
+  });
+  await page.route("**/rpc/engines/models", async (route) => {
+    await arrived;
+    await route.continue();
+  });
+  await page.getByRole("button", { name: "Create your first bot" }).click();
+  await page.getByRole("textbox", { name: "Name" }).fill("Pip");
+  await page.getByRole("button", { name: "Create", exact: true }).click();
+  expect(await api.bots.list()).toHaveLength(0);
+  expect(await page.getByText("Choose a model.").count()).toBe(0);
+  arrive();
+  await composer(page).waitFor();
+  expect(await api.bots.list()).toMatchObject([{ name: "Pip" }]);
+});

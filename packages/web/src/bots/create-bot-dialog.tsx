@@ -1,6 +1,16 @@
 // Adapted from Rakazo (https://github.com/elie222/rakazo), commit a167bc0, and OpenMausBot (https://github.com/milind-soni/openmausbot), commit 5998f3b, both Apache-2.0. Changed for RightThere; see NOTICE.
+import { ORPCError } from "@orpc/client";
 import { useRef, useState } from "react";
-import { api, errorText, useEngines, useModels, useSave } from "../lib/api.ts";
+import {
+  api,
+  enginesNow,
+  errorText,
+  modelsOf,
+  queryClient,
+  useEngines,
+  useModels,
+  useSave,
+} from "../lib/api.ts";
 import { NAME } from "../lib/names.ts";
 import { PROVIDERS, startingEngine } from "../lib/providers.ts";
 import {
@@ -34,19 +44,17 @@ export function CreateBotDialog({
   const [picked, setPicked] = useState<ModelChoice | null>(null);
   const engine = picked?.engine ?? startingEngine(engines.data) ?? "claude";
   const models = useModels(engine);
-  // The first choice of a plan or of the owner's own server costs nothing extra. A key is billed by use, so its owner picks.
-  const isFree = PROVIDERS[engine]?.cli || engine === "local";
-  const model = picked?.model ?? (isFree ? (models.data?.[0]?.id ?? null) : null);
+  const model = picked?.model ?? (isFree(engine) ? (models.data?.[0]?.id ?? null) : null);
+  const loading = !picked && (engines.isPending || (isFree(engine) && models.isPending));
   const choices = engines.data?.filter(({ state }) => state === "ready").length ?? 0;
   const create = useSave(
     async () => {
-      if (!model) throw new Error("No model is chosen.");
+      const chosen = model && !loading ? { engine, model } : await firstChoice();
       const bot = await api.bots.create({
         name: name.trim(),
         avatar: writeLook(look),
         ...(ready && { role: ready.role }),
-        engine,
-        model,
+        ...chosen,
       });
       return api.threads.create({ title: name.trim(), botIds: [bot.id] });
     },
@@ -105,7 +113,7 @@ export function CreateBotDialog({
                 )}
               </FormField>
               {choices > 1 || !PROVIDERS[engine]?.cli ? (
-                <FormField label="Thinks with" missing={!model && "Choose a model."}>
+                <FormField label="Thinks with" missing={!model && !loading && "Choose a model."}>
                   <ModelPicker value={{ engine, model }} onChange={setPicked} />
                 </FormField>
               ) : null}
@@ -115,4 +123,15 @@ export function CreateBotDialog({
       </DialogContent>
     </Dialog>
   );
+}
+
+/** The first choice of a plan or of the owner's own server costs nothing extra. A key is billed by use, so its owner picks. */
+const isFree = (engine: string) => PROVIDERS[engine]?.cli || engine === "local";
+
+/** For an owner who was faster than the list of models. */
+async function firstChoice() {
+  const engine = startingEngine(await queryClient.ensureQueryData(enginesNow)) ?? "claude";
+  const [first] = isFree(engine) ? await queryClient.ensureQueryData(modelsOf(engine)) : [];
+  if (!first) throw new ORPCError("CONFLICT", { message: "Choose a model first." });
+  return { engine, model: first.id };
 }
