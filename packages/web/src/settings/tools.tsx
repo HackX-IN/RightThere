@@ -907,7 +907,7 @@ function ToolRules({
         />
       ) : null}
       {[
-        { title: "What it can look at", list: found.filter(({ changes }) => !changes) },
+        { title: "Looking and other steps", list: found.filter(({ changes }) => !changes) },
         { title: "What it can change", list: found.filter(({ changes }) => changes) },
       ].map(({ title, list }) =>
         list.length > 0 ? (

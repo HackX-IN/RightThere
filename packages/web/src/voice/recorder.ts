@@ -23,20 +23,21 @@ export async function record(heard: (level: number) => void): Promise<Recording>
     for (const track of stream.getTracks()) track.stop();
     if (context.state !== "closed") void context.close();
   };
+  // Whatever fails here, the microphone must not stay open.
   try {
     await context.audioWorklet.addModule("/mic.js");
+    const ear = new AudioWorkletNode(context, "mic");
+    ear.port.onmessage = ({ data }: MessageEvent<Float32Array>) => {
+      if (length >= MAX_SECONDS * RATE) return;
+      pieces.push(data);
+      length += data.length;
+      heard(loudness(data));
+    };
+    context.createMediaStreamSource(stream).connect(ear);
   } catch (error) {
     cancel();
     throw error;
   }
-  const ear = new AudioWorkletNode(context, "mic");
-  ear.port.onmessage = ({ data }: MessageEvent<Float32Array>) => {
-    if (length >= MAX_SECONDS * RATE) return;
-    pieces.push(data);
-    length += data.length;
-    heard(loudness(data));
-  };
-  context.createMediaStreamSource(stream).connect(ear);
   return {
     seconds: () => length / RATE,
     finish: () => {

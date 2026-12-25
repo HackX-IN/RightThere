@@ -101,8 +101,7 @@ const TOOLS: Record<keyof typeof inputs, { description: string; safe?: true; cha
   },
   expand: {
     description:
-      "Opens or closes a menu, a tab or a folded part of the page, and returns the page. Needs no approval, so prefer it to click for these.",
-    safe: true,
+      "Opens or closes a menu, a tab or a folded part of the page, and returns the page. It asks the owner, unless they allowed it.",
   },
   tabs: {
     description:

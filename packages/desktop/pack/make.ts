@@ -175,7 +175,8 @@ if (process.platform === "win32") {
     setupExe: `RightThere-${version}-setup.exe`,
     setupIcon: join(icons, "icon.ico"),
     // The icon of the shortcuts and of the list of installed programs. Without it: Electron's own.
-    iconUrl: pathToFileURL(join(icons, "icon.ico")).href,
+    // A published installer needs a public address: see docs/release.md.
+    iconUrl: process.env.ICON_URL ?? pathToFileURL(join(icons, "icon.ico")).href,
     noMsi: true,
   });
   console.log(`Installer: ${join(out, "installer")}`);

@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { outside } from "../src/outside.ts";
 import { approvals } from "../src/schema.ts";
 import { NotStartedError, type ToolInfo, type ToolSource } from "../src/tool-source.ts";
+import { onlyLooks } from "../src/toolbox.ts";
 import { visible, visibleText } from "../src/visible.ts";
 import { type Script, start } from "./helpers.ts";
 
@@ -412,4 +413,13 @@ describe("reading without asking", () => {
     expect(await rules(true)).toEqual({ failed: "", rules: ["look allow", "send ask"] });
     expect(await rules(false)).toMatchObject({ rules: ["look ask", "send ask"] });
   });
+});
+
+it("counts a tool as having acted unless its name says that it only looks", () => {
+  for (const tool of ["search", "get_task", "clickup_clickup_get_task", "list-pages", "run"]) {
+    expect(onlyLooks({ source: "clickup", tool }), tool).toBe(true);
+  }
+  for (const tool of ["create_list", "click", "fill", "open", "clickup_clickup_add_tag"]) {
+    expect(onlyLooks({ source: "clickup", tool }), tool).toBe(false);
+  }
 });

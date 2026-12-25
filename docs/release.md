@@ -16,6 +16,9 @@ Nothing has been released yet. Go through this in order. Stop at the first step 
 - [ ] Install it on a PC without Node. Create a bot, get a reply, make a call, restart the PC, uninstall.
 - [ ] It is unsigned, so Windows warns the person who opens it. Say so in the release notes.
 
+- [ ] Set `ICON_URL` to the public https address of `packages/desktop/icons/icon.ico` when building.
+      Without it the installer points at a file on the build machine.
+
 ## macOS
 
 - [ ] `pnpm package` on a Mac. This has never been run.

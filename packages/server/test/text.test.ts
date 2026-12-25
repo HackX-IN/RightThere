@@ -105,6 +105,13 @@ describe("buildPrompt", () => {
     expect(next.prompt.startsWith(first.prompt.split("\n\nNow:")[0] as string)).toBe(true);
   });
 
+  it("holds every bot to a teammate's standard, with or without tools", () => {
+    for (const hasTools of [true, false]) {
+      expect(system({ hasTools })).toContain("not a chat companion");
+      expect(system({ hasTools })).toContain("check the result before you report it");
+    }
+  });
+
   it("tells the bot how it is heard or read", () => {
     expect(system({ via: "call" })).toContain("voice call");
     expect(system({ via: "telegram" })).toContain("Telegram");

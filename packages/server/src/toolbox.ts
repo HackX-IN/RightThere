@@ -43,6 +43,18 @@ const MAX_NAME = 46;
 const MAX_STEPS = 20;
 const MAX_ABOUT = 200;
 
+/**
+ * Whether a tool's name says that it only looks. A tool the owner allowed may act without saying that
+ * it changes things, so anything not plainly named this way counts as having acted.
+ */
+export function onlyLooks({ source, tool }: { source: string; tool: string }): boolean {
+  let name = tool.toLowerCase().replaceAll("-", "_");
+  const app = `${source.toLowerCase().replaceAll("-", "_")}_`;
+  while (name.startsWith(app)) name = name.slice(app.length);
+  return /^(search|read|get|list|find|fetch|query|view|look|lookup|follow|back|forward|reload|more|scroll|wait|hover|tabs|windows|run)(_|$)/.test(
+    name,
+  );
+}
 export class ToolboxError extends Error {
   override name = "ToolboxError";
 }
@@ -404,7 +416,8 @@ export class Toolbox {
       .from(messages)
       .where(eq(messages.id, messageId))
       .get();
-    if (!kept || kept.steps.length >= MAX_STEPS) return;
+    // One that may have acted is always kept: it decides whether the reply may run again.
+    if (!kept || (kept.steps.length >= MAX_STEPS && onlyLooks(step))) return;
     this.#db
       .update(messages)
       .set({ steps: [...kept.steps, step] })

@@ -14,6 +14,7 @@ export function LookPicker({ value, onChange }: { value: Look; onChange: (look: 
   const plain = { kind: value.kind, color: value.color };
   const face = (look: Look, size: number) => <BotAvatar look={look} size={size} />;
   const wear = (next: ArtStyle | null) => {
+    if (next === style) return;
     setStyle(next);
     // The preview shows the style at once, without a second click.
     onChange(next ? { ...plain, art: { style: next, seed: seeds[0] as string } } : plain);

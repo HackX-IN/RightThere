@@ -205,16 +205,25 @@ export function useWaiting(threadId: string) {
 
 /** Words in a tool's name after which nothing can be called back. */
 const LASTING =
-  /(^|_)(delete|remove|trash|send|forward|reply|pay|purchase|buy|publish|post|share|merge)/i;
+  /\b(delete|remove|trash|send|forward|reply|pay|purchase|buy|publish|post|share|merge)/i;
+/** Names that only look. A tool can act without saying that it changes things, so nothing else does. */
+const LOOKING =
+  /\b(get|list|read|search|find|fetch|query|view|lookup|windows|tabs|more|scroll|wait|hover|expand)\b/i;
 
 const RISKS = {
   look: "Only looks. What it reads goes to the bot's model.",
+  act: "This does something. Check the details first.",
   change: "Changes something. Check the details first.",
   lasting: "This may not be something you can take back.",
 };
 
-export const riskOf = (tool: string, harmless: boolean): keyof typeof RISKS =>
-  harmless ? "look" : LASTING.test(tool) ? "lasting" : "change";
+export function riskOf(tool: string, harmless: boolean): keyof typeof RISKS {
+  // "notion-delete-page" and "bulkDelete" say it too.
+  const words = readable(tool.replace(/([a-z])([A-Z])/g, "$1 $2"));
+  if (LASTING.test(words)) return "lasting";
+  if (!harmless) return "change";
+  return LOOKING.test(words) ? "look" : "act";
+}
 
 /** A card that appears under the pointer must not be allowed by a click meant for something else. */
 function useSettled(id: string | undefined): boolean {
@@ -244,7 +253,7 @@ export function ApprovalBar({ waiting }: { waiting: ReturnType<typeof useWaiting
   // A tool that changes things always asks, so this is not offered for it.
   const harmless = source?.tools.find(({ name }) => name === action.tool)?.changes === false;
   const risk = riskOf(action.tool, harmless);
-  const RiskIcon = risk === "look" ? Eye : risk === "change" ? PencilLine : TriangleAlert;
+  const RiskIcon = risk === "look" ? Eye : risk === "lasting" ? TriangleAlert : PencilLine;
   const busy = approve.isPending || decline.isPending || always.isPending;
   const problem = approve.error ?? decline.error ?? always.error;
   return (

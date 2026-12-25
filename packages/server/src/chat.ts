@@ -27,7 +27,7 @@ import {
   threadBots,
   threads,
 } from "./schema.ts";
-import type { Approval, Toolbox } from "./toolbox.ts";
+import { type Approval, onlyLooks, type Toolbox } from "./toolbox.ts";
 import { VOICE_TYPE, type VoiceMessage } from "./voice-message.ts";
 
 const MAX_HOPS = 6;
@@ -238,6 +238,7 @@ export class Chat {
   #requireNothingDone(rows: Message[]): void {
     const acted = ["running", "done", "failed", "unknown"];
     if (
+      rows.some(({ steps }) => steps.some((step) => !onlyLooks(step))) ||
       this.#toolbox
         .forMessages(rows.map(({ id }) => id))
         .some(({ status }) => acted.includes(status))

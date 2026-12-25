@@ -5,7 +5,8 @@ page says what each part is for. The ready-made bots are in `packages/web/src/bo
 
 ## Layers, in this order
 
-1. **Core:** the same for every bot: brief answers, honesty, who gives instructions, privacy, saving a
+1. **Core:** the same for every bot: brief answers, the teammate's standard (a greeting gets one line
+   and an offer; work is finished, checked and reported with what is still open), honesty, who gives instructions, privacy, saving a
    memory, making an artifact.
 2. **Tools:** how to use them and how approvals work, or that the bot has none.
 3. **Chat:** alone with the owner, or a group with the name and the start of the role of each other bot.

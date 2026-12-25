@@ -82,7 +82,14 @@ if (!installing && app.requestSingleInstanceLock()) {
 }
 
 async function start(): Promise<void> {
-  if (process.platform !== "darwin") Menu.setApplicationMenu(null);
+  if (process.platform !== "darwin") {
+    Menu.setApplicationMenu(null);
+    // macOS keeps its own icon in the dock and tints the one in the menu bar itself.
+    nativeTheme.on("updated", () => {
+      window?.setIcon(themed("icon"));
+      tray?.setImage(themed("tray"));
+    });
+  }
   // Only our own page gets these, never a frame with something a bot made. The camera is for
   // the photo that the owner takes for a message.
   const own = (address: string) => current && URL.parse(address)?.origin === current.origin;
@@ -162,10 +169,6 @@ async function start(): Promise<void> {
 
   handle("choices", (_from, input) => {
     if (input !== undefined) choices.save(changedChoices.parse(input));
-    nativeTheme.on("updated", () => {
-      window?.setIcon(themed("icon"));
-      if (process.platform !== "darwin") tray?.setImage(themed("tray"));
-    });
     showTray();
     const { zoom, ...rest } = choices.read();
     window?.webContents.setZoomFactor(zoom);

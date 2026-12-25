@@ -237,7 +237,8 @@ export class Schedules {
 
   #next(rule: ScheduleRule, timeZone: string): number {
     const next = nextRun(rule, timeZone, Date.now());
-    if (next === null) throw new ToolboxError("This time is already over.");
+    if (next === null)
+      throw new ToolboxError("This time is already over. Check the time and the last day.");
     return next;
   }
 

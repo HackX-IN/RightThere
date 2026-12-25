@@ -112,12 +112,19 @@ function Recorder({ threadId, onClose }: { threadId: string; onClose: () => void
         tabIndex={-1}
         aria-label="Voice message"
         onKeyDown={(event) => {
-          if (event.key === "Escape") onClose();
+          // Once it is on its way it cannot be called back, so the bar does not pretend to.
+          if (event.key === "Escape" && !send.isPending) onClose();
           if (event.key === "Enter" && event.target === event.currentTarget) finish();
         }}
         className={`${BOX} outline-none`}
       >
-        <Button variant="ghost" size="icon-sm" aria-label="Discard recording" onClick={onClose}>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label="Discard recording"
+          disabled={send.isPending}
+          onClick={onClose}
+        >
           <X />
         </Button>
         {send.isPending ? (
