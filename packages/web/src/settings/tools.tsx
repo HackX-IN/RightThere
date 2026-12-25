@@ -281,7 +281,7 @@ function Tile({
   const bots = useBots();
   const users = (bots.data ?? []).filter(({ id }) => botIds.includes(id));
   return (
-    <div className="settings-card flex flex-col justify-center rounded-xl bg-menu px-3.5 py-3">
+    <div className="settings-card flex min-h-20 flex-col justify-center rounded-xl bg-menu px-3.5 py-3">
       <div className="flex items-center gap-3">
         {logo}
         <span className="min-w-0 flex-1">

@@ -6,8 +6,9 @@ Snapshot of the work. Rewrite it with the `handoff` skill; do not append to it.
 
 **Phases 1 to 5 are built.** Phase 6 (a virtual computer for bots) waits until the owner asks.
 The code is in a **private** repository: https://github.com/HackX-IN/RightThere. Nothing is released.
-The build of 25 December 2026, 15:12 (commit 0972057), is installed on the owner's PC, with their data kept.
-Not committed: `packages/web/src/settings/activity.tsx` writes actions in plain words. Types and lint pass.
+The build of 25 December 2026, evening, is installed on the owner's PC, with their data kept.
+Newest in it: 16 more apps connected through their own MCP address, tool lookup for large apps, every tool
+explained, drawn avatars, voice messages, nine more abilities for the bots' browser, a tree for grouped chats.
 
 - Desktop app from source: `pnpm --filter @rightthere/web build`, then `pnpm desktop`.
 - Windows installer: `pnpm package`, result in `packages/desktop/dist/installer`. Unsigned.
@@ -16,17 +17,19 @@ Not committed: `packages/web/src/settings/activity.tsx` writes actions in plain 
 
 ## Proven, and how
 
-- **Checks on Windows:** 507 unit tests pass. All 47 browser journeys passed before the last small edits
-  (search names, step names); after them only the 11 of `shell.e2e.ts` ran again. CI results: not looked at.
+- **Checks on Windows:** 515 unit tests and all 50 browser journeys pass. CI results: not looked at.
 - **Packaged app, throwaway data, stand-in model:** first run, a camera photo (made-up camera) sent to the
   model, a rich reply, "Always ask", every settings page, the browser in the panel. First screen after 2.4 s.
-  Earlier build: hiding to the tray and a real Windows notification; its click was only simulated.
-- **Installed app, by hand with Haiku:** one-click Google Drive (through the owner's Claude), the connect card
-  in a chat, web search with the live panel, a table and code, a schedule approval that was denied, search,
-  grouped chats, the call block. The owner connected Gmail and ClickUp; ClickUp signs in by itself (MCP).
-  Not read: anything in Gmail or Drive. Data counts were the same after the update.
-- **Tools remembered per reply** (`messages.steps`): a unit test only. Pip had wrongly said it never checked the
-  web; the real chat that should confirm the fix was interrupted.
+- **Installed app, by hand with Haiku:** search, follow and unfolding a part of a real page with the live
+  panel; the ClickUp page with its 84 tools; Pip found a ClickUp tool with `find_tools` and did not run it;
+  Pip knows after a restart that it searched the web (`messages.steps`). Before: one-click Google Drive, the
+  connect card, a schedule approval that was denied. Not read: anything in Gmail or Drive.
+- **Voice messages:** the real speech model wrote down 45 s of computer speech in 3.7 s without losing a word.
+  Recording, sending and playing: only with a made-up microphone, never with a real one.
+- **Bots' browser:** `node packages/server/test/browser-live-more.ts` passes on real sites (tabs, keys, lists,
+  scrolling, hovering, folds, long pages). A bot cannot upload, download or read a PDF page yet.
+- **New apps in the catalogue:** their addresses answer and accept a sign-in from any app. No sign-in was tried
+  except ClickUp, by the owner. "Read without asking" on ClickUp was not pressed.
 - **Claude Code:** real chat, memory and web search in the installed app before this update. From source it
   read a made-up photo and PDF, and `@path` in a message opened no local file.
 - **Live work panel, bots' browser, code sandbox:** real Chrome and real sites. No real sign-in was tried.
@@ -44,15 +47,8 @@ Not committed: `packages/web/src/settings/activity.tsx` writes actions in plain 
 
 ## Next
 
-The owner asked for this list on 25 December. None of it is started; they were asked whether to go on.
-
-1. More apps connected directly through their own MCP address instead of through Claude. Check each service's
-   documents, then `packages/server/src/app-catalog.ts`. Decisions 28 to 32 say why Google goes through Claude.
-   Also: each tool explained in full with a capital, and the odd padding on a connected app
-   (`packages/web/src/settings/tools.tsx`); tree lines and icons for grouped chats (`shell/sidebar.tsx`);
-   an avatar picker with DiceBear (check the licence of each style); voice messages in the chat box;
-   the bots' browser: add what is missing and test it on real sites (`packages/server/src/browser.ts`).
-   Then all checks, commit, installer, install, and test in the app. The screen has to be asked for again.
+1. Decide at release whether RightThere registers its own client at Google, Slack, GitHub, HubSpot and Asana.
+   They accept no unknown apps, so Google goes through the owner's Claude until then (decisions 28 to 32).
 2. Then `docs/release.md`: Windows and Mac together, signing at that time, repository public last.
    Before that: the commits carry the owner's private email address, so decide whether to rewrite them.
 3. Ideas, not promised: an end date for schedules, loading only the older messages of a long chat, the
@@ -69,7 +65,7 @@ The owner asked for this list on 25 December. None of it is started; they were a
 - **Meeting:** add a Google Meet and a Teams link in Settings, Meetings, and let the bot in.
 - **Mac:** `pnpm check`, `pnpm desktop`, then `pnpm package`.
 - **Codex:** `codex login`, then a chat with a Codex model.
-- `~/.rightthere-before-update`, `-2` and `-3` are copies of the data from before updates; the owner may
+- `~/.rightthere-before-update`, `-2`, `-3` and `-4` are copies of the data from before updates; the owner may
   delete them.
 
 ## Watch out
