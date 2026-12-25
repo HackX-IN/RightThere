@@ -37,19 +37,99 @@ function number(text: string): string {
 }
 
 const SIGNS: Record<string, string> = { $: "dollars", "€": "euros", "£": "pounds", "₹": "rupees" };
+const SCALE_WORDS: Record<string, string> = {
+  k: "thousand",
+  K: "thousand",
+  M: "million",
+  B: "billion",
+};
+const UNITS: Record<string, string> = {
+  ms: "milliseconds",
+  KB: "kilobytes",
+  MB: "megabytes",
+  GB: "gigabytes",
+  TB: "terabytes",
+  km: "kilometres",
+  kg: "kilograms",
+  am: "a m",
+  pm: "p m",
+  x: "times",
+  k: "thousand",
+};
+const SHORT: [RegExp, string][] = [
+  [/\be\.g\./gi, "for example"],
+  [/\bi\.e\./gi, "that is"],
+  [/\betc\./gi, "and so on."],
+  [/\bvs\.?(?=\s)/gi, "versus"],
+  [/\bjson\b/gi, "jason"],
+];
+const MONTHS =
+  "January February March April May June July August September October November December".split(
+    " ",
+  );
+const NTH: Record<string, string> = {
+  one: "first",
+  two: "second",
+  three: "third",
+  five: "fifth",
+  eight: "eighth",
+  nine: "ninth",
+  twelve: "twelfth",
+};
+
+/** 1 is "first" and 25 is "twenty fifth". */
+function ordinal(value: number): string {
+  const parts = whole(value).split(" ");
+  const last = parts.pop() as string;
+  parts.push(NTH[last] ?? (last.endsWith("y") ? `${last.slice(0, -1)}ieth` : `${last}th`));
+  return parts.join(" ");
+}
+
+/** Day first, as most of the world writes it, unless only the other order can be a date. */
+function date(found: string, first: string, second: string, year: string): string {
+  const [day, month] = Number(second) > 12 ? [second, first] : [first, second];
+  const name = MONTHS[Number(month) - 1];
+  return name && Number(day) <= 31 ? `${Number(day)} ${name} ${year}` : found;
+}
+
+/** Turns the ways in which work is written down into the ways in which it is said. */
+function written(text: string): string {
+  let said = text;
+  for (const [short, long] of SHORT) said = said.replace(short, long);
+  return (
+    said
+      .replace(
+        /([$€£₹])\s?(\d(?:[\d,]*\d)?(?:\.\d+)?)(?:\s?([kKMB])\b)?/g,
+        (_, sign, value, scale) =>
+          `${value} ${scale ? `${SCALE_WORDS[scale]} ` : ""}${SIGNS[sign]}`,
+      )
+      .replace(/\b(\d{1,2})\/(\d{1,2})\/(\d{4})\b/g, date)
+      .replace(/\bv(?=\d+\.\d)/g, "version ")
+      // Versions and addresses of machines: "2.3.1" is not a decimal number.
+      .replace(/\d+(?:\.\d+){2,}/g, (found) => found.replaceAll(".", " point "))
+      .replace(/(\d{1,2}):(\d{2})(?!\d)/g, (_, hour, minute) => {
+        const rest = minute === "00" ? "o'clock" : minute[0] === "0" ? `oh ${minute[1]}` : minute;
+        return `${hour} ${rest}`;
+      })
+      .replace(/\b(\d{1,3})(?:st|nd|rd|th)\b/g, (_, value) => ordinal(Number(value)))
+      .replace(/(?<![\d-])(\d{1,3})\s?[-–]\s?(\d{1,3})(?![\d-])/g, "$1 to $2")
+      .replace(
+        /(\d)(ms|KB|MB|GB|TB|km|kg|am|pm|x|k)\b/g,
+        (_, digit, unit) => `${digit} ${UNITS[unit]}`,
+      )
+      .replace(/#(?=\d)/g, "number ")
+      .replace(/@/g, " at ")
+      .replace(/(?<=[\p{L}\d])\.(?=\p{Ll})/gu, " dot ")
+      .replace(/(?<![\p{L}\d])\/(?=\p{L})|(?<=\p{L})\/(?=\p{L})/gu, " slash ")
+      // "getUserById" is four words.
+      .replace(/(?<=\p{Ll})(?=\p{Lu}\p{Ll})|(?<=\p{Ll}{2})(?=\p{Lu})/gu, " ")
+      .replace(/%/g, " percent")
+      .replace(/&/g, " and ")
+  );
+}
 
 export function pronounce(text: string, knows: (word: string) => boolean): string {
-  return text
-    .replace(
-      /([$€£₹])\s?(\d(?:[\d,]*\d)?(?:\.\d+)?)/g,
-      (_, sign, value) => `${value} ${SIGNS[sign]}`,
-    )
-    .replace(/(\d{1,2}):(\d{2})(?!\d)/g, (_, hour, minute) => {
-      const rest = minute === "00" ? "o'clock" : minute[0] === "0" ? `oh ${minute[1]}` : minute;
-      return `${hour} ${rest}`;
-    })
-    .replace(/%/g, " percent")
-    .replace(/&/g, " and ")
+  return written(text)
     .replace(/\d[\d,]*\d(?:\.\d+)?|\d(?:\.\d+)?/g, (found) => ` ${number(found)} `)
     .replace(/[\p{L}][\p{L}\p{M}']*/gu, (word) => {
       if (knows(word.toLowerCase())) return word;
@@ -59,5 +139,6 @@ export function pronounce(text: string, knows: (word: string) => boolean): strin
       return [...plain].filter((letter) => /[a-z]/i.test(letter)).join(" ");
     })
     .replace(/\s+/g, " ")
+    .replace(/ (?=[.,!?;:](\s|$))/g, "")
     .trim();
 }

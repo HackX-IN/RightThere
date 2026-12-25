@@ -33,6 +33,26 @@ describe("words for the local voice", () => {
     );
   });
 
+  it("says work as people say it, not as it is typed", () => {
+    const all = () => true;
+    const said = (text: string) => pronounce(text, all);
+    expect(said("v2.3.1 on 26/12/2026")).toBe(
+      "version two point three point one on twenty six December two thousand twenty six",
+    );
+    expect(said("$1.2M, 3x in 450ms, 2GB")).toBe(
+      "one point two million dollars, three times in four hundred fifty milliseconds, two gigabytes",
+    );
+    expect(said("The 1st and 22nd, 9-10%, #128")).toBe(
+      "The first and twenty second, nine to ten percent, number one hundred twenty eight",
+    );
+    expect(said("Mail a.b@example.com about getUserById in /users/profile, e.g. now.")).toBe(
+      "Mail a dot b at example dot com about get User By Id in slash users slash profile, for example now.",
+    );
+    // Not a date in either order, and a phone number is not a range.
+    expect(said("40/40/2026")).toContain("/");
+    expect(said("98765-43210")).not.toContain(" to ");
+  });
+
   it("spells a word it does not know, so that no name is left out", () => {
     expect(pronounce("José and Zorvyn", knows)).toBe("Jose and Z o r v y n");
   });

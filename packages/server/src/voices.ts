@@ -172,12 +172,16 @@ export function readWav(file: Buffer): Sound {
 
 /** What can be read out loud: no code, no signs, no addresses. */
 export function speakable(text: string): string {
-  return text
-    .replace(/```[\s\S]*?(```|$)/g, " ")
-    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/https?:\/\/\S+/g, "a link")
-    .replace(/^\s*(#{1,6}|[-*>]|\|)\s*/gm, "")
-    .replace(/[*_`|]/g, "")
-    .replace(/\s+/g, " ")
-    .trim();
+  return (
+    text
+      .replace(/```[\s\S]*?(```|$)/g, " ")
+      .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+      .replace(/https?:\/\/\S+/g, "a link")
+      .replace(/^\s*(#{1,6}|[-*>]|\|)\s*/gm, "")
+      // "user_id" is two words. Other underscores only mark emphasis.
+      .replace(/(?<=[\p{L}\d])_(?=[\p{L}\d])/gu, " ")
+      .replace(/[*_`|]/g, "")
+      .replace(/\s+/g, " ")
+      .trim()
+  );
 }
