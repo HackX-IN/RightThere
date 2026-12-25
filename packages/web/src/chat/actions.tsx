@@ -27,6 +27,11 @@ export const readable = (tool: string) =>
 
 /** What a tool does, after "wants to". Anything not listed here is named as its service names it. */
 const DEEDS: Record<string, string> = {
+  "apps windows": "see which programs are open",
+  "apps read": "read a program's window",
+  "apps open": "open a program",
+  "apps click": "press something in a program",
+  "apps fill": "type into a program",
   "schedules add": "add a schedule",
   "schedules remove": "remove a schedule",
   "schedules list": "look at its schedules",
