@@ -3,6 +3,7 @@ import { ChartNoAxesColumn } from "lucide-react";
 import { useId, useState } from "react";
 import { BotAvatar, readLook } from "../bots/avatar.tsx";
 import { api, useBots } from "../lib/api.ts";
+import { Button } from "../ui/button.tsx";
 import { OptionSelect } from "../ui/option-select.tsx";
 import { EmptyState } from "../ui/scene.tsx";
 import { SettingsCard, SettingsGroup, SettingsRow } from "./rows.tsx";
@@ -50,7 +51,16 @@ export function Usage() {
           }
         />
       </SettingsGroup>
-      {usage.data && replies === 0 ? (
+      {usage.isError && !usage.data ? (
+        <SettingsCard>
+          <div role="alert" className="grid justify-items-center gap-3 py-8 text-body">
+            Could not count the replies.
+            <Button variant="outline" size="sm" onClick={() => void usage.refetch()}>
+              Try again
+            </Button>
+          </div>
+        </SettingsCard>
+      ) : usage.data && replies === 0 ? (
         <SettingsCard>
           <EmptyState
             look={{ kind: "bear", color: "#19c2a5" }}
@@ -99,7 +109,7 @@ export function Usage() {
                   label={
                     <span className="flex items-center gap-2">
                       {bot ? <BotAvatar look={readLook(bot.avatar, bot.id)} size={26} /> : null}
-                      {bot?.name ?? row.name}
+                      <span className="min-w-0 break-words">{bot?.name ?? row.name}</span>
                     </span>
                   }
                   control={

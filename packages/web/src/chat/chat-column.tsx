@@ -22,6 +22,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import { BotAvatar, chatColors, GroupAvatar, readLook } from "../bots/avatar.tsx";
 import { ModelMenu } from "../bots/model-menu.tsx";
@@ -45,6 +46,17 @@ import { Spinner } from "../ui/spinner.tsx";
 import { Composer } from "./composer.tsx";
 import { MessageView } from "./message-view.tsx";
 
+const PHONE = "(max-width: 40rem)";
+const usePhone = () =>
+  useSyncExternalStore(
+    (changed) => {
+      const query = matchMedia(PHONE);
+      query.addEventListener("change", changed);
+      return () => query.removeEventListener("change", changed);
+    },
+    () => matchMedia(PHONE).matches,
+  );
+
 export const COLUMN = "mx-auto w-full max-w-[45rem] max-[52rem]:max-w-none";
 
 interface Props {
@@ -55,6 +67,8 @@ interface Props {
   connected: boolean;
   panelOpen: boolean;
   drawerOpen: boolean;
+  /** A panel is open. On a phone it lies over the chat. */
+  covered: boolean;
   onOpenDrawer: () => void;
   onTogglePanel: () => void;
   workOpen: boolean;
@@ -77,6 +91,7 @@ export function ChatColumn(props: Props) {
   const [first] = looks;
   const [bot] = members;
   const fill = useRef<((text: string) => void) | null>(null);
+  const phone = usePhone();
   // A chat without a word yet has its text box in the middle, with ideas below.
   const welcome = thread?.kind === "direct" && !thread.last;
   const mood = thread ? moodOf(thread, connected) : "idle";
@@ -84,7 +99,7 @@ export function ChatColumn(props: Props) {
   const tint = direct && first ? chatColors(first) : undefined;
   return (
     <main
-      inert={props.drawerOpen}
+      inert={props.drawerOpen || (props.covered && phone)}
       style={tint}
       className="relative isolate flex min-w-0 flex-1 flex-col bg-app"
     >

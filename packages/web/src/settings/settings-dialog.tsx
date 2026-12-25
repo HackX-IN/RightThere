@@ -202,7 +202,7 @@ function MemoryOverview() {
           title={
             <span className="flex items-center gap-2">
               <BotAvatar look={readLook(bot.avatar, bot.id)} size={26} />
-              {bot.name}
+              <span className="min-w-0 break-words">{bot.name}</span>
             </span>
           }
         />

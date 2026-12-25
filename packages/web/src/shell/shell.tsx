@@ -200,6 +200,7 @@ export function Shell({ bots, onSignOut }: { bots: Bot[]; onSignOut: () => void 
         connected={connected}
         panelOpen={panel === "details"}
         drawerOpen={drawer}
+        covered={panel === "create-group" || (panel !== null && thread !== undefined)}
         onOpenDrawer={() => setDrawer(true)}
         onTogglePanel={() => toggle("details")}
         workOpen={panel === "work"}

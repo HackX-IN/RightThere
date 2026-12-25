@@ -143,7 +143,15 @@ export function Composer({
   const [fileProblem, setFileProblem] = useState("");
   const sees = useAccepts(members);
   const who = members.length === 1 ? (members[0]?.name ?? "This bot") : "These bots";
-  const addFiles = async (added: File[]) => {
+  const adding = useRef(Promise.resolve());
+  /** One after the other, so that a small file does not overtake a large photo. */
+  const addFiles = (added: File[]) => {
+    adding.current = adding.current
+      .then(() => addNow(added))
+      .catch(() => setFileProblem("This file could not be added."));
+    return adding.current;
+  };
+  const addNow = async (added: File[]) => {
     setFileProblem("");
     for (const file of added) {
       const ready = await prepare(file, MAX_CHARS);
