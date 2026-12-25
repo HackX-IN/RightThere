@@ -5,10 +5,9 @@ import { log, openApp, openSettings, say } from "./world.ts";
 it("every page of the settings opens without an error", async () => {
   const { page } = await openApp();
   const settings = await openSettings(page);
-  const names = await settings
-    .getByRole("navigation", { name: "Settings" })
-    .getByRole("button")
-    .allTextContents();
+  const pages = settings.getByRole("navigation", { name: "Settings" }).getByRole("button");
+  await pages.first().waitFor();
+  const names = await pages.allTextContents();
   expect(names.length).toBeGreaterThan(12);
   for (const name of names) {
     await settings.getByRole("button", { name, exact: true }).click();

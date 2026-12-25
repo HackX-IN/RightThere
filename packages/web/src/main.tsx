@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import { App } from "./app.tsx";
 import { accessKey, queryClient } from "./lib/api.ts";
 import { desktop } from "./lib/desktop.ts";
+import { Crash } from "./shell/crash.tsx";
 import "./styles.css";
 import { TooltipProvider } from "./ui/tooltip.tsx";
 
@@ -14,7 +15,9 @@ createRoot(root).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
       <TooltipProvider delay={400}>
-        <App />
+        <Crash>
+          <App />
+        </Crash>
       </TooltipProvider>
     </QueryClientProvider>
   </StrictMode>,

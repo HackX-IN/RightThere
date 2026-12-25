@@ -1,7 +1,7 @@
 // Adapted from Rakazo (https://github.com/elie222/rakazo), commit a167bc0, and OpenMausBot (https://github.com/milind-soni/openmausbot), commit 5998f3b, both Apache-2.0. Changed for RightThere; see NOTICE.
 "use client";
 
-import { Command as CommandPrimitive } from "cmdk";
+import { Command as CommandPrimitive, useCommandState } from "cmdk";
 import { CheckIcon, SearchIcon } from "lucide-react";
 import type * as React from "react";
 import { cn } from "../lib/utils.ts";
@@ -116,16 +116,11 @@ function CommandGroup({
   );
 }
 
-function CommandSeparator({
-  className,
-  ...props
-}: React.ComponentProps<typeof CommandPrimitive.Separator>) {
-  return (
-    <CommandPrimitive.Separator
-      data-slot="command-separator"
-      className={cn("-mx-1 h-px bg-border", className)}
-      {...props}
-    />
+/** The library's own line has a role that a list of options may not contain. */
+function CommandSeparator({ className }: { className?: string }) {
+  const searching = useCommandState(({ search }) => search !== "");
+  return searching ? null : (
+    <div aria-hidden="true" className={cn("-mx-1 h-px bg-border", className)} />
   );
 }
 

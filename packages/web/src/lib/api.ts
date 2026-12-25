@@ -48,7 +48,10 @@ export const api: Api = createORPCClient(
 
 export const queryClient = new QueryClient({
   defaultOptions: {
+    // The server is mostly this same computer, so a lost internet connection stops nothing.
+    mutations: { networkMode: "always" },
     queries: {
+      networkMode: "always",
       staleTime: Number.POSITIVE_INFINITY,
       // An answer from the server, such as "not found", stays the same. Only a lost one is retried.
       retry: (count, error) => !(error instanceof ORPCError) && count < 2,

@@ -2,6 +2,7 @@ import { type ComponentType, useEffect, useState } from "react";
 
 /** A part of the app that the first screen does not need, loaded from its own file. */
 export interface Part<Props extends object> {
+  id: number;
   loaded: ComponentType<Props> | undefined;
   load: () => Promise<void>;
 }
@@ -13,6 +14,7 @@ export function lazyPart<Props extends object>(
 ): Part<Props> {
   let loading: Promise<void> | undefined;
   const part: Part<Props> = {
+    id: parts.length,
     loaded: undefined,
     load: () => {
       loading ??= fetchPart().then(
@@ -35,7 +37,12 @@ export function lazyPart<Props extends object>(
  * Shows a part. Unlike `React.lazy`, one that was loaded before shows at once, without an empty
  * moment, and one that could not be loaded is tried again.
  */
-export function Lazy<Props extends object>({ part, ...props }: { part: Part<Props> } & Props) {
+export function Lazy<Props extends object>(props: { part: Part<Props> } & Props) {
+  // Two parts that take turns at one place must not get each other's state.
+  return <Loaded key={props.part.id} {...props} />;
+}
+
+function Loaded<Props extends object>({ part, ...props }: { part: Part<Props> } & Props) {
   const [Shown, setShown] = useState(() => part.loaded);
   useEffect(() => {
     if (Shown) return;
