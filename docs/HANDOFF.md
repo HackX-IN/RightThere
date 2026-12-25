@@ -4,65 +4,53 @@ Snapshot of the work. Rewrite it with the `handoff` skill; do not append to it.
 
 ## Now
 
-**Phase 2, tools, is starting.** Phase 1 is built: server, web app, desktop app, Local/Remote switch and
-all model providers. Phase 0 is closed with three tests parked (see `docs/product.md`). No remote
-repository yet.
+**Phases 1 to 5 are built.** What is left needs the owner, a phone, a Mac or a real server. There is no
+remote repository and nothing is published.
 
-Desktop app: build the web app, then `pnpm desktop`.
-Run it: `pnpm --filter @rightthere/web build`, then `node packages/server/src/main.ts`, then open
-http://127.0.0.1:8786 and enter the key from `~/.rightthere/access-token`.
+- Desktop app from source: `pnpm --filter @rightthere/web build`, then `pnpm desktop`.
+- Windows installer: `pnpm package`, result in `packages/desktop/dist/installer`.
+- Screens with made-up data, no plan used: `node packages/server/test/preview.ts 8799`.
 
-## Done
+## Proven, and how
 
-- Phase 0: results are in the risk table in `docs/product.md`.
-- `packages/llm`: `ClaudeCliEngine` streams from the real Claude Code. It removes the account's email
-  from replies and stops `@path` from reading files; both were checked against the real CLI.
-- `packages/server`: SQLite, encrypted vault, encrypted backup, bots, chats, groups, memory, skills,
-  artifacts, chat summaries, and an oRPC API on 127.0.0.1 with a token.
-  `node packages/server/test/live.ts` ran two real bots through a handover, a saved memory, an artifact
-  and a hard kill in mid-reply. It uses a little of the owner's plan.
-- `packages/llm`, other engines: `CodexCliEngine` (real Codex answered status and model list; replies only
-  against a stand-in, because Codex is signed out), `AnthropicApiEngine` and `OpenAiApiEngine` for OpenAI,
-  Gemini, OpenRouter and local servers (stand-ins only, no real keys used).
-- `packages/desktop`: starts the server, hands the key to the page, switches to the owner's own server.
-  Driven for real on Windows with throwaway data, including a real Claude reply. Not run: macOS, a real
-  HTTPS server, the crash and port-in-use dialogs.
-- `packages/web`: every screen of Phase 1, following Rakazo (decision 18): sign-in, first run, chat list,
-  direct and group chats, bot and group panels, skills, artifacts with charts, settings, vault and
-  backup. Dark, light and phone sizes. The bot characters, the Peekers, are our own drawings.
-- `node packages/server/test/preview.ts 8799` runs the app with made-up data and scripted replies, so
-  screens can be checked without using a plan. `pnpm --filter @rightthere/web peekers` adds a sheet of
-  all characters at `/test/peekers.html`.
-- `pnpm check` passes on Windows. CI and macOS have never run.
-- Reviews: quick code reviews of the spikes, the server and the web app; findings fixed. The `security-review` skill
-  needs a remote and could not run, so the server had only our own `security-check`.
+- **Checks:** `pnpm check` passes on Windows. CI and macOS have never run.
+- **Packaged Windows app, driven for real** with throwaway data: first run, a bot, settings, zoom,
+  hiding to the tray, second start, quitting, and a call with a recorded voice, the real speech model
+  and real Claude Code. Not tried: the installer itself, start at login, notifications.
+- **Claude Code:** real replies, handover, memory, artifact, hard kill (`packages/server/test/live.ts`).
+- **Browser:** real Chrome (`browser-live.ts`).
+- **Meetings:** real Chrome on a stand-in Meet page (`meeting-live.ts`). Never a real meeting.
+- **Stand-ins only:** Telegram, replies from Codex, Anthropic API, OpenAI, Gemini, OpenRouter and local
+  servers, ElevenLabs and Gemini voices, every connected app (MCP).
+- **Hosting:** the server started on Windows in the layout the image would have. Docker, Caddy and a real
+  server were never run.
+- **Screens:** compared with OpenMausBot (decision 18) in dark, light and phone sizes.
+- **Reviews:** a code review of Phases 2 to 4; its findings are fixed and most have tests.
+  `security-review` needs a remote and has not run.
 
 ## Next
 
-1. Phase 2, in this order: policy gate, approvals and audit log; tool loop in the engines; MCP over HTTPS
-   and from the stdio allowlist; OpenAPI import; schedules; browser; code runner; connectors; diagnostics.
-2. Done means: no outside change happens without approval, shown by tests of the refusals.
-
-Not tested yet: a real phone, a screen reader, and restoring a backup from the settings screen.
+1. Do the owner's tests below together and fix what they show.
+2. Then follow `docs/release.md`.
 
 ## Waiting on the owner
 
-- Run `codex login`, then `pnpm codex` in `spikes/` tests a reply.
-- In `.env`, typed by them: `TELEGRAM_BOT_TOKEN`, `TELEGRAM_ALLOWED_USER_ID`, `MINIAPP_PUBLIC_URL` and
-  `MEET_URL`. Then run `pnpm miniapp` and `pnpm meeting:join` in `spikes/`.
-- Whether to put the repo on GitHub, public or private.
-- Whether Composio should be offered later as an optional connector.
+- **Telegram:** connect a bot in Settings, Telegram. Then test a chat, an approval and a call from a
+  phone. A call needs an https address, see `docs/hosting.md`.
+- **Meeting:** add a Google Meet link in Settings, Meetings, and let the bot in.
+- **Mac:** `pnpm check`, `pnpm desktop`, then `pnpm package`.
+- **Installer:** run it once on Windows.
+- **Codex:** `codex login`, then a chat with a Codex model.
+- **Decide:** GitHub, public or private; Composio later or not.
 
 ## Watch out
 
-- Windows has no San Francisco font, which Rakazo relies on. Inter ships with the app; keep it.
 - After changing `packages/web`, build it again; the server only serves `packages/web/dist`.
-- Bots have no tools yet. They save memory and artifacts with `<remember>` and `<artifact>` blocks in
-  the reply (`reply.ts`). Skills are sent in full until tools exist in Phase 2.
-- In a group, a message without a mention goes to the bot that spoke last.
+- The packaged app must keep `asar: false`: the speech engine cannot load from an archive.
 - pnpm refuses packages younger than a day. Do not let it add `minimumReleaseAgeExclude`; pin an older
   version instead.
-- sherpa-onnx 2 has no English pronunciation built in. Kokoro needs a word list we supply.
+- If Telegram does not say whether a message arrived, it may be sent twice to the owner's own chat.
+- Gemini Live is not used for calls. It would go around the bot's own model and its approvals.
 - Remote audio reaches Web Audio in Chrome only while a media element also plays it.
 - `claude` must be started as an `.exe`; `.cmd` shims are refused on purpose.
-- The owner's PC: Windows 11, Ryzen 5 5600GT, 16 GB, no Docker, Rust or CMake.
+- The owner's PC: Windows 11, Ryzen 5 5600GT, 16 GB, no Docker.

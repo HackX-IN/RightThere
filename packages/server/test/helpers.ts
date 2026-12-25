@@ -63,7 +63,12 @@ export function start(
   open?: (row: SourceRow) => Promise<ToolSource>,
   dataDir = "no-such-folder",
   callTelegram?: TelegramCall,
-  parts: { hearing?: Hearing; join?: JoinMeeting; voices?: MeetingParts["voices"] } = {},
+  parts: {
+    hearing?: Hearing;
+    join?: JoinMeeting;
+    voices?: MeetingParts["voices"];
+    addBuiltins?: () => Promise<void>;
+  } = {},
 ) {
   const db = openDatabase(path);
   const vault = new Vault(db, key);
@@ -103,6 +108,7 @@ export function start(
     meetings: new Meetings({ ...shared, join: parts.join ?? noRoom }),
     dataDir,
     reports: [] as string[],
+    addBuiltins: parts.addBuiltins ?? (async () => {}),
     origins: [`http://${HOST}`],
   };
   const { reports } = services;

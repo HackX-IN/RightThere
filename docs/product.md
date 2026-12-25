@@ -41,6 +41,10 @@ has not confirmed it yet.
 | 5. Release    | Docker Compose, HTTPS guide, installers, Mac testing                                                               | A clean server works from the docs alone                                             |
 | 6. Optional   | One shared Linux computer for bots, using WSL containers or Apple virtualization                                   | Decided after release                                                                |
 
+State on 2026-12-25: Phases 1 to 5 are built. Open before release, because they need the owner or a real
+service: a real Telegram bot, a call from a phone, a real Google Meet, macOS, and hosting on a real
+server. Meetings work with Google Meet only; Zoom and Teams are not built.
+
 ## Phase 0 risks
 
 The owner closed Phase 0 on 2026-12-25 with three tests still open: the phone microphone, a real Google

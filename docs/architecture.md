@@ -1,7 +1,7 @@
 # Architecture
 
-`packages/llm`, `server`, `web` and `desktop` exist today. The rest is the agreed plan; add each part in
-its phase.
+The code is in `packages/llm`, `server`, `web` and `desktop`. Everything below exists except the shared
+Linux computer of Phase 6.
 
 ```text
  Desktop (Electron)      Browser        Telegram chat / call page
@@ -23,8 +23,9 @@ its phase.
 ## Stack
 
 Electron, React, Vite, Tailwind and Base UI. Hono, oRPC and Zod. SQLite through `better-sqlite3`,
-Drizzle migrations and FTS5. grammY. Playwright. MCP SDK. pnpm, Biome and Vitest. Turborepo was
-planned; add it only if checks become slow.
+Drizzle migrations. Telegram through its HTTP API. `playwright-core` with the Chrome or Edge already on
+the PC. MCP SDK. sherpa-onnx for listening, Pyodide for code. pnpm, Biome and Vitest. The Windows
+installer is Squirrel, made by `packages/desktop/pack/make.ts`.
 
 ## Rules that keep it simple
 

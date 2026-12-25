@@ -26,3 +26,14 @@ This product also ships two fonts under the SIL Open Font License 1.1:
 
 Geist and Geist Mono, Copyright The Geist Project Authors (https://github.com/vercel/geist-font)
 Licence texts: packages/web/public/licenses
+
+It also includes:
+
+Pyodide (https://github.com/pyodide/pyodide), Mozilla Public License 2.0. Unchanged; the source is at
+that address.
+
+Simple Icons (https://github.com/simple-icons/simple-icons), CC0 1.0. The marks themselves belong to
+their owners and only show which service is meant.
+
+When you install the speech model, RightThere downloads Parakeet TDT 0.6B v3 by NVIDIA
+(https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3), CC BY 4.0, converted for sherpa-onnx.

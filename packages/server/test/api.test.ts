@@ -5,7 +5,9 @@ import { join } from "node:path";
 import { eq } from "drizzle-orm";
 import { afterAll, describe, expect, it } from "vitest";
 import { createApp } from "../src/app.ts";
+import { scheduleTools } from "../src/schedules.ts";
 import { secrets } from "../src/schema.ts";
+import { addBuiltins } from "../src/tool-settings.ts";
 import { Vault } from "../src/vault.ts";
 import { HOST, start, TOKEN } from "./helpers.ts";
 
@@ -120,6 +122,28 @@ describe("backup", () => {
     expect(target.vault.names()).toEqual([]);
     await target.api.backup.restore({ passphrase, file: full });
     expect(target.vault.get("key")).toBe(SECRET);
+  });
+
+  it("gives the bots our own tools again when the backup is older than they are", async () => {
+    const source = start(quiet);
+    const bot = await source.addBot("Remy");
+    const file = await source.api.backup.create({ passphrase, includeSecrets: false });
+    const addOwn = () => addBuiltins(target.db, target.toolbox, ["schedules"]);
+    const open = async () => scheduleTools(target.db, () => target.schedules);
+    const parts = { addBuiltins: addOwn };
+    const target: ReturnType<typeof start> = start(
+      quiet,
+      undefined,
+      undefined,
+      open,
+      undefined,
+      undefined,
+      parts,
+    );
+    await target.api.backup.restore({ passphrase, file });
+    expect((await target.api.tools.list()).map(({ kind, botIds }) => [kind, botIds])).toEqual([
+      ["builtin", [bot]],
+    ]);
   });
 
   it("changes nothing with a wrong passphrase or a damaged file", async () => {
