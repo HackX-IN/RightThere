@@ -88,6 +88,11 @@ export function ChatColumn(props: Props) {
           className="header-fade pointer-events-none absolute inset-x-0 top-0 z-[5] h-(--chat-top-clearance)"
         />
         <header className="drag absolute inset-x-0 top-0 z-10 grid h-[60px] grid-cols-[1fr_minmax(0,auto)_1fr] items-center gap-2 px-4">
+          {/* The button that folds the chat list hangs over this corner and must get its clicks. */}
+          <span
+            aria-hidden="true"
+            className="no-drag pointer-events-none absolute inset-y-0 start-0 w-8"
+          />
           <div className="flex items-center gap-3 md:hidden">
             <WindowButtons />
             <Button

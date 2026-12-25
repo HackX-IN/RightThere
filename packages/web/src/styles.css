@@ -213,12 +213,32 @@
   [data-slot="alert-dialog-overlay"][data-open] {
     animation: fade-in 140ms ease-out backwards;
   }
+  /* The few dialogs that stay mounted. The others leave with lib/leave.ts. */
+  [data-slot="dialog-content"][data-closed],
+  [data-slot="alert-dialog-content"][data-closed] {
+    animation: dialog-out 120ms ease-out forwards;
+  }
+  [data-slot="dialog-overlay"][data-closed],
+  [data-slot="alert-dialog-overlay"][data-closed] {
+    animation: fade-out 120ms ease-out forwards;
+  }
+  /* Two names for one motion, because only a new name starts it again. */
+  .animate-swap-a {
+    animation: swap-a 220ms ease-out backwards;
+  }
+  .animate-swap-b {
+    animation: swap-b 220ms ease-out backwards;
+  }
   .animate-rise {
     animation: rise 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
   }
 }
 /* biome-ignore-start lint/complexity/noImportantStyles: has to win over every other rule. */
-/* The owner asked for stillness in Settings. */
+/* What leaves must not play its entrance again. After it: the owner asked for stillness. */
+[data-leaving],
+[data-leaving] * {
+  animation: none !important;
+}
 :root[data-still] *,
 :root[data-still] *::before,
 :root[data-still] *::after {
@@ -242,6 +262,27 @@
   }
 }
 @keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes fade-out {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes dialog-out {
+  to {
+    opacity: 0;
+    scale: 0.98;
+  }
+}
+@keyframes swap-a {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes swap-b {
   from {
     opacity: 0;
   }

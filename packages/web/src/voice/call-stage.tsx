@@ -11,8 +11,9 @@ import {
   Square,
   UserRound,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { BotAvatar, type Mood, readLook } from "../bots/avatar.tsx";
+import { leave as leaveStage } from "../lib/leave.ts";
 import { cn } from "../lib/utils.ts";
 import { WindowButtons } from "../shell/window-buttons.tsx";
 import { Button } from "../ui/button.tsx";
@@ -63,6 +64,7 @@ export function CallStage({
   const [captions, setCaptions] = useState(true);
   const [history, setHistory] = useState(false);
   const stage = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => leaveStage(stage.current), []);
   const { phase, muted, level, lines, notice, approval } = state;
   const bot = state.bot ?? partner;
   const look = bot ? readLook(bot.avatar, bot.id) : undefined;

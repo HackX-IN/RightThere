@@ -93,6 +93,7 @@ const BLOCKED = new RegExp(
   `^(${[
     "rightthere|electron|node|claude|codex",
     "cmd|powershell|powershell_ise|pwsh|windowsterminal|wt|conhost|openconsole|wsl|bash|sh|zsh|mintty|git-.*",
+    "python.*|pyw?|idle|wscript|cscript|mshta|rundll32|regsvr32|msiexec|installer|java|javaw|docker desktop",
     "terminal|iterm2?|warp|alacritty|kitty|ghostty|hyper|wezterm.*|putty|tabby",
     "explorer|finder|taskmgr|regedit|mmc|control|systemsettings|system settings|system preferences|activity monitor|msconfig|services|applicationframehost|script editor|automator|shortcuts",
     "chrome|google chrome|msedge|microsoft edge|firefox|brave|brave browser|opera|vivaldi|arc|safari|chromium|zen|tor browser",

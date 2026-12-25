@@ -1,6 +1,8 @@
 // Adapted from Rakazo (https://github.com/elie222/rakazo), commit a167bc0, and OpenMausBot (https://github.com/milind-soni/openmausbot), commit 5998f3b, both Apache-2.0. Changed for RightThere; see NOTICE.
-import { type ReactNode, useEffect, useRef } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useWidth } from "./use-width.ts";
+
+const CLOSE_MS = 200;
 
 /** Beside the chat when there is room, over it when there is not. */
 export function SidePanel({
@@ -17,6 +19,16 @@ export function SidePanel({
   useEffect(() => {
     if (open) ref.current?.focus({ preventScroll: true });
   }, [open]);
+  // The content stays until the panel has slid shut.
+  const [filled, setFilled] = useState(open);
+  if (open && !filled) setFilled(true);
+  const last = useRef(children);
+  if (open) last.current = children;
+  useEffect(() => {
+    if (open) return;
+    const timer = setTimeout(() => setFilled(false), CLOSE_MS);
+    return () => clearTimeout(timer);
+  }, [open]);
   return (
     <aside
       ref={ref}
@@ -32,18 +44,22 @@ export function SidePanel({
         target.blur();
         onClose();
       }}
-      className={`absolute inset-y-0 end-0 z-20 flex min-h-0 max-w-full shrink-0 flex-col overflow-hidden bg-panel transition-[width] duration-200 ease-[cubic-bezier(.2,.8,.2,1)] focus:outline-none motion-reduce:transition-none lg:relative ${open ? "border-s-[0.5px] border-edge max-lg:shadow-2xl" : ""}`}
+      className={`absolute inset-y-0 end-0 z-20 flex min-h-0 max-w-full shrink-0 flex-col overflow-hidden bg-panel transition-[width] duration-200 ease-[cubic-bezier(.2,.8,.2,1)] focus:outline-none has-[[role=separator]:active]:transition-none motion-reduce:transition-none lg:relative ${open ? "border-s-[0.5px] border-edge max-lg:shadow-2xl" : ""}`}
       style={{ width: open ? width : 0 }}
     >
-      {open ? (
+      {filled ? (
         <>
           <hr
             {...handle}
             aria-label="Resize panel"
             className="absolute inset-y-0 start-0 z-30 m-0 hidden h-full w-2 cursor-col-resize touch-none border-0 bg-transparent hover:bg-edge focus-visible:bg-edge focus-visible:outline-none lg:block"
           />
-          <div className="thin-scroll h-full w-full animate-panel-in scroll-pt-15.5 overflow-y-auto px-4 pb-7">
-            {children}
+          <div
+            // Its own width, so that lines do not break anew while the panel moves.
+            style={{ width }}
+            className="thin-scroll h-full max-w-[100vw] animate-panel-in scroll-pt-15.5 overflow-y-auto px-4 pb-7"
+          >
+            {open ? children : last.current}
           </div>
         </>
       ) : null}

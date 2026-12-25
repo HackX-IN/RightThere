@@ -2,6 +2,7 @@
 import { AlertDialog as AlertDialogPrimitive } from "@base-ui/react/alert-dialog";
 import type * as React from "react";
 
+import { leave } from "../lib/leave.ts";
 import { cn, stateClassName } from "../lib/utils.ts";
 import { Button } from "./button.tsx";
 
@@ -20,6 +21,7 @@ function AlertDialogPortal({ ...props }: AlertDialogPrimitive.Portal.Props) {
 function AlertDialogOverlay({ className, ...props }: AlertDialogPrimitive.Backdrop.Props) {
   return (
     <AlertDialogPrimitive.Backdrop
+      ref={leave}
       data-slot="alert-dialog-overlay"
       className={stateClassName("fixed inset-0 isolate z-50 bg-overlay", className)}
       {...props}
@@ -38,6 +40,7 @@ function AlertDialogContent({
     <AlertDialogPortal>
       <AlertDialogOverlay />
       <AlertDialogPrimitive.Popup
+        ref={leave}
         data-slot="alert-dialog-content"
         data-size={size}
         className={stateClassName(

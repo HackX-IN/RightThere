@@ -4,6 +4,7 @@ import { insertMention, mentionQuery } from "../src/chat/mentions.ts";
 import { withAddresses } from "../src/chat/paste-links.ts";
 import { axisTicks, parseChart } from "../src/lib/chart-data.ts";
 import { parseCsv } from "../src/lib/csv.ts";
+import { lazyPart } from "../src/lib/lazy-part.tsx";
 import { needsSeparator, rosterTime, separatorTime } from "../src/lib/time.ts";
 
 describe("mentions", () => {
@@ -139,5 +140,21 @@ describe("pasted links", () => {
     expect(withAddresses("Nothing (here)", [{ text: "a+(b", address: "https://a.example" }])).toBe(
       "Nothing (here)",
     );
+  });
+});
+
+describe("parts that load later", () => {
+  it("load once, and again after a failure", async () => {
+    let tries = 0;
+    const part = lazyPart(async () => {
+      tries++;
+      if (tries === 1) throw new Error("offline");
+      return () => null;
+    });
+    await expect(part.load()).rejects.toThrow("offline");
+    expect(part.loaded).toBeUndefined();
+    await Promise.all([part.load(), part.load()]);
+    expect(part.loaded).toBeTypeOf("function");
+    expect(tries).toBe(2);
   });
 });

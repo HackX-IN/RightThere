@@ -9,6 +9,7 @@ const GROUPS = [
     title: "Everywhere",
     keys: [
       { label: "Search chats and settings", keys: [MOD, "K"] },
+      { label: "Fold or unfold the chat list", keys: [MOD, "B"] },
       { label: "New chat with the same bot", keys: [MOD, SHIFT, "O"] },
       { label: "Call the bot", keys: [MOD, SHIFT, "U"] },
       { label: "Open settings", keys: [MOD, ","] },

@@ -1,8 +1,9 @@
 // Adapted from OpenMausBot (https://github.com/milind-soni/openmausbot), commit 5998f3b, Apache-2.0. Changed for RightThere; see NOTICE.
 import { AudioLines, LogOut, Minimize2, UsersRound } from "lucide-react";
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { BotAvatar, readLook } from "../bots/avatar.tsx";
 import { api, type Bot, useSave } from "../lib/api.ts";
+import { leave as leaveStage } from "../lib/leave.ts";
 import { MEETING_STATUS, type Meeting } from "../settings/meetings.tsx";
 import { WindowButtons } from "../shell/window-buttons.tsx";
 import { Button } from "../ui/button.tsx";
@@ -29,6 +30,7 @@ export function MeetingStage({
   onMinimize: () => void;
 }) {
   const stage = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => leaveStage(stage.current), []);
   const leave = useSave(() => api.meetings.leave({ id: meeting.id }), onMinimize);
   const look = bot ? readLook(bot.avatar, bot.id) : undefined;
   const live = meeting.status === "live";

@@ -6,6 +6,7 @@ import type { VariantProps } from "class-variance-authority";
 import { cva } from "class-variance-authority";
 import { XIcon } from "lucide-react";
 import type * as React from "react";
+import { leave } from "../lib/leave.ts";
 import { cn, stateClassName } from "../lib/utils.ts";
 import { Button } from "./button.tsx";
 import { useKitLabels } from "./kit-labels.tsx";
@@ -31,6 +32,7 @@ function DialogClose({ ...props }: DialogPrimitive.Close.Props) {
 function DialogOverlay({ className, ...props }: DialogPrimitive.Backdrop.Props) {
   return (
     <DialogPrimitive.Backdrop
+      ref={leave}
       data-slot="dialog-overlay"
       className={stateClassName("fixed inset-0 isolate z-50 bg-overlay", className)}
       {...props}
@@ -78,6 +80,7 @@ function DialogContent({
     <DialogPortal>
       <DialogOverlay className={overlayClassName} />
       <DialogPrimitive.Popup
+        ref={leave}
         data-slot="dialog-content"
         className={stateClassName(dialogContentVariants({ size }), className)}
         {...props}

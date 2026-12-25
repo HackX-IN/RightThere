@@ -43,7 +43,7 @@ function ContextMenuContent({
         <ContextMenuPrimitive.Popup
           data-slot="context-menu-content"
           className={stateClassName(
-            "z-50 max-h-(--available-height) min-w-36 origin-(--transform-origin) overflow-x-hidden overflow-y-auto rounded-xl border border-hairline/50 bg-menu p-1.5 text-ink shadow-popover duration-100 ease-[cubic-bezier(.16,1,.3,1)] outline-none data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95",
+            "z-50 max-h-(--available-height) min-w-36 origin-(--transform-origin) overflow-x-hidden overflow-y-auto rounded-xl border border-hairline/50 bg-menu p-1.5 text-ink shadow-popover duration-[120ms] ease-[cubic-bezier(.16,1,.3,1)] outline-none data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
             className,
           )}
           {...props}

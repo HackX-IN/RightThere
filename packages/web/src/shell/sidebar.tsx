@@ -14,7 +14,7 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { type CSSProperties, useEffect, useRef, useState } from "react";
 import { BotAvatar, GroupAvatar, type Mood, readLook } from "../bots/avatar.tsx";
 import { READY_BOTS, type ReadyBot } from "../bots/ready-bots.ts";
 import { api, type Bot, type Thread, useSave } from "../lib/api.ts";
@@ -91,11 +91,20 @@ export function Sidebar(props: Props) {
     localStorage.setItem(PINS, JSON.stringify(next));
     setPins(next);
   };
+  const toggle = () => {
+    localStorage.setItem("sidebar", collapsed ? "full" : "mini");
+    setCollapsed(!collapsed);
+  };
+  const fold = useRef(toggle);
+  fold.current = toggle;
   useEffect(() => {
     const open = (event: KeyboardEvent) => {
-      if (event.key.toLowerCase() !== "k" || !(event.ctrlKey || event.metaKey)) return;
+      if (!(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey) return;
+      const key = event.key.toLowerCase();
+      if (key !== "k" && key !== "b") return;
       event.preventDefault();
-      setSearching((shown) => !shown);
+      if (key === "k") setSearching((shown) => !shown);
+      else fold.current();
     };
     addEventListener("keydown", open);
     return () => removeEventListener("keydown", open);
@@ -126,11 +135,11 @@ export function Sidebar(props: Props) {
           const inside = event.currentTarget.contains(event.target as Node);
           if (event.key === "Escape" && drawer && inside) onCloseDrawer();
         }}
-        style={{ width: drawer ? "min(calc(100% - 48px), 316px)" : mini ? MINI : width }}
-        className={`z-40 min-h-0 shrink-0 flex-col border-e-[0.5px] border-edge bg-panel text-ink md:relative md:flex ${drawer ? "absolute inset-y-0 start-0 flex animate-panel-in" : "hidden"}`}
+        style={{ "--sidebar": `${mini ? MINI : width}px` } as CSSProperties}
+        className={`z-40 flex min-h-0 w-(--sidebar) shrink-0 flex-col border-e-[0.5px] border-edge bg-panel text-ink duration-[240ms] ease-[cubic-bezier(.32,.72,0,1)] has-[[role=separator]:active]:transition-none motion-reduce:transition-none max-md:absolute max-md:inset-y-0 max-md:start-0 max-md:w-[min(calc(100%-48px),316px)] max-md:transition-[translate,visibility] md:relative md:transition-[width] ${drawer ? "max-md:shadow-2xl" : "max-md:invisible max-md:-translate-x-full"}`}
       >
         <div
-          className={`drag flex shrink-0 ${mini ? "flex-col items-center gap-2 pt-[18px] pb-2" : "h-[60px] items-center gap-2 px-4"}`}
+          className={`drag flex shrink-0 overflow-x-clip ${mini ? "flex-col items-center gap-2 pt-[18px] pb-2" : "h-[60px] items-center gap-2 px-4"}`}
         >
           <WindowButtons className={mini ? "mb-2" : "me-auto"} />
           {desktop?.platform === "darwin" ? (
@@ -159,7 +168,9 @@ export function Sidebar(props: Props) {
           )}
           <CreateMenu {...props} mini={mini} />
         </div>
-        <div className="thin-scroll flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-2 pb-2">
+        <div
+          className={`thin-scroll flex min-h-0 flex-1 flex-col gap-0.5 overflow-x-hidden overflow-y-auto px-2 pb-2 ${mini ? "animate-swap-a" : "animate-swap-b"}`}
+        >
           {pinned.length > 0 ? (
             <div className={mini ? "contents" : "mb-1 flex flex-wrap justify-center gap-1"}>
               {pinned.map(row)}
@@ -207,13 +218,13 @@ export function Sidebar(props: Props) {
         <button
           type="button"
           aria-label={mini ? "Expand sidebar" : "Collapse sidebar"}
-          onClick={() => {
-            localStorage.setItem("sidebar", collapsed ? "full" : "mini");
-            setCollapsed(!collapsed);
-          }}
-          className="absolute top-3.5 -end-3.5 z-50 hidden h-8 w-3.5 after:absolute after:-inset-y-1 after:start-0 after:-end-2.5 place-items-center rounded-e-md border-[0.5px] border-s-0 border-edge bg-panel text-ink-tertiary outline-none hover:text-ink focus-visible:text-ink focus-visible:outline-2 focus-visible:outline-focus md:grid"
+          onClick={toggle}
+          className="absolute top-3 -end-4 z-50 hidden h-9 w-4 cursor-pointer after:absolute after:-inset-y-1.5 after:-start-1 after:-end-3 place-items-center rounded-e-lg border-[0.5px] border-s-0 border-edge bg-panel text-ink-secondary transition-colors duration-150 outline-none hover:text-ink focus-visible:text-ink focus-visible:outline-2 focus-visible:outline-focus md:grid"
         >
-          <ChevronLeft className={`size-3 ${mini ? "rotate-180" : ""}`} aria-hidden="true" />
+          <ChevronLeft
+            className={`size-3.5 transition-transform duration-[240ms] motion-reduce:transition-none ${mini ? "rotate-180" : ""}`}
+            aria-hidden="true"
+          />
         </button>
       </nav>
       <CommandDialog open={searching} onOpenChange={setSearching} title="Search">

@@ -43,6 +43,9 @@ describe("the web app", () => {
   mkdirSync(join(dir, "dist"));
   writeFileSync(join(dir, "dist", "index.html"), "the app");
   writeFileSync(join(dir, "access-token"), SECRET);
+  mkdirSync(join(dir, "dist", "assets"));
+  writeFileSync(join(dir, "dist", "assets", "index-a1.js"), "the script");
+  writeFileSync(join(dir, "dist", "assets", "index-a1.js.br"), "small");
   const app = createApp({
     services,
     token: TOKEN,
@@ -53,6 +56,24 @@ describe("the web app", () => {
   const get = (path: string, headers = {}) =>
     app.request(`http://${HOST}${path}`, { headers: { host: HOST, ...headers } });
   afterAll(() => rmSync(dir, { recursive: true }));
+
+  it("lets a browser keep the files that never change, and nothing else", async () => {
+    const cache = async (path: string) => (await get(path)).headers.get("cache-control");
+    expect(await cache("/assets/index-a1.js")).toBe("private, max-age=31536000, immutable");
+    expect(await cache("/")).toBe("no-store");
+    expect(await cache("/assets/gone.js")).toBe("no-store");
+    expect(await cache("/viewer")).toBe("no-store");
+  });
+
+  it("sends the small copy to a browser that can read it, with the same protection", async () => {
+    const small = await get("/assets/index-a1.js", { "accept-encoding": "gzip, br" });
+    expect(await small.text()).toBe("small");
+    expect(small.headers.get("content-encoding")).toBe("br");
+    expect(small.headers.get("content-type")).toMatch(/javascript/);
+    expect(small.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(small.headers.get("content-security-policy")).toContain("script-src 'self';");
+    expect(await (await get("/assets/index-a1.js")).text()).toBe("the script");
+  });
 
   it("is served with a policy that allows only its own scripts", async () => {
     const page = await get("/");
