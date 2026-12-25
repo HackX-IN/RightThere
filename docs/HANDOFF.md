@@ -58,9 +58,7 @@ program (decision 38) instead of keeping a list, and may open one by its Start m
 ## Next
 
 0. Still open from the product review: real-service tests (the owner does them), Mac, signing (needs a paid
-   certificate), and publishing the repository, without which the update check finds nothing. AGENTS.md rule 3
-   names skills as the only gate exception; a bot's library (decision 41) is a second one: ask the owner to
-   let it be written there.
+   certificate), and publishing the repository, without which the update check finds nothing.
 
 1. Asked for, not built: several bots in one meeting. Needs one browser guest per bot, a rule for who
    speaks, and no bot hearing itself. The owner has to admit them in a real Meet.
