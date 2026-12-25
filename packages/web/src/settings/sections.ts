@@ -67,7 +67,7 @@ export const SECTIONS: Record<
     description: "The AI your bots think with.",
   },
   tools: {
-    label: "Apps and tools",
+    label: "Connectors",
     icon: Blocks,
     description: "What your bots can use. Anything that changes something asks you first.",
   },

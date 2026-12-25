@@ -21,6 +21,7 @@ import {
   threads,
   toolSources,
 } from "./schema.ts";
+import { aboutThread } from "./thread-about.ts";
 import { approvalRoutes, auditRoutes, toolRoutes } from "./tool-router.ts";
 import { visible } from "./visible.ts";
 import { callRoutes, meetingRoutes, voiceRoutes } from "./voice-router.ts";
@@ -272,6 +273,9 @@ export const router = {
   },
 
   threads: {
+    about: base
+      .input(z.object({ id }))
+      .handler(({ context: { db }, input }) => aboutThread(db, input.id)),
     list: base.handler(({ context: { db } }) => {
       const members = db.select().from(threadBots).orderBy(threadBots.position).all();
       const newest = db

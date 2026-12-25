@@ -201,8 +201,8 @@ export const toolSources = sqliteTable("tool_sources", {
   id: id(),
   /** Starts the names of its tools, so it has only small letters, digits and "_". */
   name: text().notNull().unique(),
-  kind: text({ enum: ["mcp", "program", "openapi", "builtin"] }).notNull(),
-  /** The address of a server, the program's name in the allowlist file, or our own part. */
+  kind: text({ enum: ["mcp", "program", "openapi", "builtin", "claude"] }).notNull(),
+  /** The address of a server, the program's name in the allowlist file, our own part, or an app of the catalog. */
   target: text().notNull(),
   /** The description of an imported API, as the owner gave it. */
   description: text().notNull().default(""),

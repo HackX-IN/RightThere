@@ -39,6 +39,9 @@ that newer ones pushed out is named with that reason. Summaries get only the nam
 - **Approvals:** call the tool instead of asking in the chat, say what is waiting, and never say that it
   is done. After the owner has answered every request of a reply, the bot gets one more turn with the
   results, if at least one was carried out.
+- **Do it now:** nothing runs after a reply ends, so the work is done with the tools before it, and a reply
+  never ends with a promise. What waits for approval is called waiting, not set up.
+- **Connect:** for a missing app the bot puts one button of our list into the chat. It cannot press it.
 - **Handover:** a name with `@` always makes that bot answer. Code limits it to 6 in a row and 12 in all.
 - **Voice:** one to three short sentences, no lists or signs, and names, numbers and times are repeated
   before acting on them.

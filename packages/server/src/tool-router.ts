@@ -40,6 +40,21 @@ export const toolRoutes = {
       events.changed();
       return { id: added };
     }),
+  /** Adds an app of the catalog, or says where the owner signs in first. */
+  connect: base
+    .input(z.object({ app: z.string().max(40), origin: z.string().max(300) }))
+    .handler(async ({ context: { toolSettings, events, origins }, input, signal }) => {
+      if (!origins.includes(input.origin)) throw new ORPCError("BAD_REQUEST");
+      const result = await toolSettings.connect(input.app, input.origin, signal);
+      events.changed();
+      return result;
+    }),
+  allowReading: base
+    .input(z.object({ id }))
+    .handler(({ context: { toolSettings, events }, input }) => {
+      toolSettings.allowReading(input.id);
+      events.changed();
+    }),
   remove: base.input(z.object({ id })).handler(async ({ context, input }) => {
     await context.toolSettings.remove(input.id);
     context.events.changed();

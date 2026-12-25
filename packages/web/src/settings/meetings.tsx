@@ -1,3 +1,5 @@
+import { APPS, type CatalogApp } from "@rightthere/server/app-catalog";
+import { useQuery } from "@tanstack/react-query";
 import { Headphones, NotebookPen, Plus, UserRoundPlus, Video } from "lucide-react";
 import { useState } from "react";
 import { BotAvatar, readLook } from "../bots/avatar.tsx";
@@ -15,11 +17,13 @@ import {
 import { AppLogo } from "../ui/app-logo.tsx";
 import { Button } from "../ui/button.tsx";
 import { ConfirmInline } from "../ui/confirm-inline.tsx";
-import { Form, FormChoice, FormField, FormPart, FormSelect } from "../ui/form.tsx";
+import { Form, FormChoice, FormField, FormLink, FormPart, FormSelect } from "../ui/form.tsx";
 import { Input } from "../ui/input.tsx";
+import { OptionSelect } from "../ui/option-select.tsx";
 import { EmptyState } from "../ui/scene.tsx";
 import { ListenError, startListening } from "../voice/listen-client.ts";
 import { TranscriptLine } from "../voice/stage.tsx";
+import { useConnect, waitingText } from "./connect.ts";
 import {
   SettingsCard,
   SettingsGroup,
@@ -92,6 +96,11 @@ export function MeetingSettings({
           />
         </SettingsGroup>
       ) : null}
+      <FromCalendar
+        bots={bots.data ?? []}
+        planned={meetings.data?.filter(({ status }) => status === "planned") ?? []}
+        deaf={deaf}
+      />
       {meetings.data?.length === 0 || meetings.isError ? (
         <SettingsCard>
           <EmptyState
@@ -161,6 +170,135 @@ export function MeetingSettings({
         />
       ) : null}
     </>
+  );
+}
+
+const CALENDAR = APPS.find(({ id }) => id === "calendar") as CatalogApp;
+
+/** The owner's next meetings. One switch sends a bot, so that no link has to be copied. */
+function FromCalendar({ bots, planned, deaf }: { bots: Bot[]; planned: Meeting[]; deaf: boolean }) {
+  const { source, state, tooLittle, url, problem, start, cancel } = useConnect(CALENDAR);
+  const [chosen, setChosen] = useState("");
+  const upcoming = useQuery({
+    queryKey: ["upcoming", source?.id],
+    queryFn: ({ signal }) => api.meetings.upcoming(undefined, { signal }),
+    enabled: source !== undefined,
+    staleTime: 60_000,
+  });
+  const bot = bots.find(({ id }) => id === chosen) ?? bots[0];
+  const send = useSave((next: { title: string; url: string; startsAt: number }) =>
+    api.meetings.add({ ...next, botId: bot?.id ?? "", speaks: false }),
+  );
+  const call = useSave((id: string) => api.meetings.remove({ id }));
+  const waiting = state === "waiting";
+  if (!source || waiting) {
+    return (
+      <SettingsGroup title="From your calendar">
+        <SettingsRow
+          leading={<AppLogo id="calendar" />}
+          label="Google Calendar"
+          description={
+            waiting
+              ? waitingText(CALENDAR, tooLittle)
+              : state === "unavailable"
+                ? "One click needs Claude Code, signed in on this computer. Connectors has the longer way."
+                : (problem ??
+                  "Connect it once. Your next Meet and Teams meetings appear here, each with a switch to send a bot.")
+          }
+          control={
+            waiting ? (
+              <span className="flex items-center gap-2">
+                {url ? <FormLink href={url}>Open the page again</FormLink> : null}
+                <Button variant="secondary" size="sm" onClick={cancel}>
+                  Cancel
+                </Button>
+              </span>
+            ) : (
+              <Button size="sm" disabled={state === "busy"} onClick={() => void start()}>
+                {state === "busy" ? "Connecting…" : "Connect"}
+              </Button>
+            )
+          }
+        />
+      </SettingsGroup>
+    );
+  }
+  const answer = upcoming.data;
+  const list = answer?.state === "ok" ? answer.meetings : [];
+  const trouble =
+    (send.error && errorText(send.error, "Could not plan it.")) ||
+    (call.error && errorText(call.error, "Could not call it off.")) ||
+    (answer?.state === "problem" && answer.problem) ||
+    (upcoming.isError && "Could not read your calendar.");
+  return (
+    <SettingsGroup
+      title="From your calendar"
+      action={
+        <Button
+          variant="ghost"
+          size="sm"
+          disabled={upcoming.isFetching}
+          onClick={() => void upcoming.refetch()}
+        >
+          {upcoming.isFetching ? "Looking…" : "Look again"}
+        </Button>
+      }
+    >
+      {bots.length > 1 && list.length > 0 ? (
+        <SettingsRow
+          label="Who joins"
+          control={
+            <OptionSelect
+              aria-label="Who joins"
+              size="sm"
+              className="w-36"
+              value={bot?.id ?? ""}
+              options={bots.map(({ id, name }) => ({ value: id, label: name }))}
+              onValueChange={setChosen}
+            />
+          }
+        />
+      ) : null}
+      {list.map((event) => {
+        const plan = planned.find(
+          (meeting) => meeting.url === event.url && meeting.startsAt === event.startsAt,
+        );
+        return (
+          <SettingsSwitchRow
+            key={event.id}
+            label={event.title}
+            description={`${new Date(event.startsAt).toLocaleString([], { weekday: "long", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })} · ${event.url.includes("meet.google") ? "Google Meet" : "Teams"}`}
+            checked={plan !== undefined}
+            disabled={deaf || !bot || send.isPending || call.isPending}
+            onCheckedChange={(on) =>
+              on
+                ? send.mutate({ title: event.title, url: event.url, startsAt: event.startsAt })
+                : plan && call.mutate(plan.id)
+            }
+          />
+        );
+      })}
+      {trouble ? (
+        <SettingsRow
+          label={
+            <span role="alert" className="text-danger">
+              {trouble}
+            </span>
+          }
+        />
+      ) : null}
+      {!trouble && list.length === 0 ? (
+        <SettingsRow
+          label={
+            <span className="text-ink-secondary">
+              {upcoming.isPending
+                ? "Reading your calendar…"
+                : "No Meet or Teams meeting in the next seven days"}
+            </span>
+          }
+        />
+      ) : null}
+    </SettingsGroup>
   );
 }
 

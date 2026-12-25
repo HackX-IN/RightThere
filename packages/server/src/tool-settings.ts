@@ -1,4 +1,7 @@
+import type { ClaudeConnectors } from "@rightthere/llm";
 import { and, asc, eq } from "drizzle-orm";
+import { APPS, appOf, type CatalogApp } from "./app-catalog.ts";
+import { ClaudeAppSource, lacksPermission } from "./claude-app.ts";
 import type { Db } from "./db.ts";
 import { guardedFetch, isLocalHost } from "./guarded-fetch.ts";
 import { McpSource, readPrograms } from "./mcp.ts";
@@ -17,12 +20,18 @@ export function sourceOpener(
   signIns: SignIns,
   dataDir: string,
   builtins: Record<string, ToolSource> = {},
+  connectors?: ClaudeConnectors,
 ) {
   return async ({ id, kind, target, description }: SourceRow): Promise<ToolSource> => {
     if (kind === "builtin") {
       const part = builtins[target];
       if (!part) throw new NotStartedError("This part of RightThere is not available here.");
       return part;
+    }
+    if (kind === "claude") {
+      const app = appOf({ kind, target });
+      if (!app || !connectors) throw new NotStartedError("This app is not available here.");
+      return new ClaudeAppSource(app, connectors);
     }
     if (kind === "program") {
       const programs = await readPrograms(dataDir);
@@ -65,6 +74,15 @@ export async function addBuiltins(db: Db, toolbox: Toolbox, names: string[]): Pr
   }
 }
 
+const CLAUDE_APPS_PAGE = "https://claude.ai/customize/connectors";
+
+export type Connecting =
+  | { state: "connected"; id: string }
+  /** `tooLittle`: it is connected, but without the permissions that the bots need. */
+  | { state: "sign_in"; url: string; tooLittle?: boolean }
+  /** There is no signed-in Claude Code here, so the owner needs the longer way. */
+  | { state: "unavailable" };
+
 /** What the owner can set up. Bots have no way to reach any of this. */
 export class ToolSettings {
   readonly #db: Db;
@@ -72,13 +90,22 @@ export class ToolSettings {
   readonly #toolbox: Toolbox;
   readonly #signIns: SignIns;
   readonly #dataDir: string;
+  readonly #connectors: ClaudeConnectors | undefined;
 
-  constructor(db: Db, vault: Vault, toolbox: Toolbox, signIns: SignIns, dataDir: string) {
+  constructor(
+    db: Db,
+    vault: Vault,
+    toolbox: Toolbox,
+    signIns: SignIns,
+    dataDir: string,
+    connectors?: ClaudeConnectors,
+  ) {
     this.#db = db;
     this.#vault = vault;
     this.#toolbox = toolbox;
     this.#signIns = signIns;
     this.#dataDir = dataDir;
+    this.#connectors = connectors;
   }
 
   list() {
@@ -135,6 +162,74 @@ export class ToolSettings {
     if (input.key) this.#vault.set(`tool.${row.id}.key`, input.key);
     if (input.client) this.#signIns.saveClient(row.id, input.client.id, input.client.secret);
     return row.id;
+  }
+
+  /**
+   * Connects an app of the catalog in one step. Answers with a page when the owner still has to sign
+   * in there; asking again afterwards finishes it. A new app is on for every bot, and its tools ask.
+   */
+  async connect(appId: string, origin: string, signal?: AbortSignal): Promise<Connecting> {
+    const app = APPS.find(({ id }) => id === appId);
+    if (app?.access === "claude") return this.#connectClaude(app, signal);
+    if (app?.access !== "sign-in") throw new ToolboxError("This app needs its own steps.");
+    const old = this.#find("mcp", app.address);
+    if (old && this.#db.select().from(tools).where(eq(tools.sourceId, old)).get()) {
+      return { state: "connected", id: old };
+    }
+    const id = old ?? this.#addApp(app, "mcp", app.address);
+    const url = await this.#signIns.start(id, app.address, origin);
+    if (url) return { state: "sign_in", url };
+    await this.refresh(id, signal);
+    return { state: "connected", id };
+  }
+
+  async #connectClaude(app: CatalogApp, signal?: AbortSignal): Promise<Connecting> {
+    const connectors = this.#connectors;
+    if (!connectors) return { state: "unavailable" };
+    // What was connected a moment ago is seen only after a new start.
+    await connectors.restart();
+    const all = await connectors.list(undefined, signal).catch(() => undefined);
+    if (!all) return { state: "unavailable" };
+    const listed = all.some(({ name }) => name === app.name)
+      ? (await connectors.list(app.name, signal)).find(({ name }) => name === app.name)
+      : undefined;
+    if (listed?.state !== "connected") return { state: "sign_in", url: CLAUDE_APPS_PAGE };
+    const probe = app.tools?.probe ?? "";
+    // Looks only whether the service lets us read. The answer is thrown away.
+    const tried = await connectors.call(app.name, probe, {}, signal);
+    if (lacksPermission(tried)) {
+      return { state: "sign_in", url: CLAUDE_APPS_PAGE, tooLittle: true };
+    }
+    const id = this.#find("claude", app.id) ?? this.#addApp(app, "claude", app.id);
+    await this.refresh(id, signal);
+    return { state: "connected", id };
+  }
+
+  #find(kind: SourceRow["kind"], target: string): string | undefined {
+    const where = and(eq(toolSources.kind, kind), eq(toolSources.target, target));
+    return this.#db.select().from(toolSources).where(where).get()?.id;
+  }
+
+  #addApp(app: CatalogApp, kind: SourceRow["kind"], target: string): string {
+    const taken = this.#db.select().from(toolSources).where(eq(toolSources.name, app.id)).get();
+    return this.#db.transaction((tx) => {
+      const name = taken ? `${app.id}_2` : app.id;
+      const { id } = tx.insert(toolSources).values({ name, kind, target }).returning().get();
+      for (const bot of tx.select({ id: bots.id }).from(bots).all()) {
+        tx.insert(botToolSources).values({ botId: bot.id, sourceId: id }).run();
+      }
+      return id;
+    });
+  }
+
+  /**
+   * Lets the reading tools of one app run without asking. The owner presses this. Only for apps whose
+   * tools we sorted ourselves: other services do not always say that a tool changes something.
+   */
+  allowReading(id: string): void {
+    if (this.#require(id).kind !== "claude") throw new ToolboxError("Choose for each tool.");
+    const reads = and(eq(tools.sourceId, id), eq(tools.changes, false), eq(tools.rule, "ask"));
+    this.#db.update(tools).set({ rule: "allow" }).where(reads).run();
   }
 
   /** Loads an API description for the owner to look at. Nothing is saved yet. */

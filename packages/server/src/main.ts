@@ -13,6 +13,8 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import type { Duplex } from "node:stream";
 import { serve } from "@hono/node-server";
+import { ClaudeConnectors } from "@rightthere/llm";
+import { eq } from "drizzle-orm";
 import { createApp } from "./app.ts";
 import { Apps } from "./apps.ts";
 import { BrowserTools } from "./browser.ts";
@@ -72,7 +74,10 @@ const vault = new Vault(
 const events = new Events();
 const engines = createEngines(vault);
 const signIns = new SignIns(vault);
-const browser = new BrowserTools(join(dataDir, "browser"));
+const browser = new BrowserTools(join(dataDir, "browser"), async (botId, query, signal) => {
+  const bot = db.select({ engine: bots.engine }).from(bots).where(eq(bots.id, botId)).get();
+  return engines[bot?.engine ?? ""]?.search?.(query, signal);
+});
 const browserViews = new BrowserViews(browser);
 const apps =
   process.platform === "win32" || process.platform === "darwin" ? new Apps(db) : undefined;
@@ -83,8 +88,13 @@ const builtins = {
   ...(apps && { apps }),
   meetings: meetingTools(() => meetings),
 };
-const toolbox = new Toolbox(db, events, sourceOpener(vault, signIns, dataDir, builtins));
-const toolSettings = new ToolSettings(db, vault, toolbox, signIns, dataDir);
+const connectors = new ClaudeConnectors();
+const toolbox = new Toolbox(
+  db,
+  events,
+  sourceOpener(vault, signIns, dataDir, builtins, connectors),
+);
+const toolSettings = new ToolSettings(db, vault, toolbox, signIns, dataDir, connectors);
 const chat = new Chat(db, engines, events, toolbox);
 const schedules = new Schedules(db, chat, events);
 const publicOrigin = process.env.RIGHTTHERE_PUBLIC_URL
@@ -211,6 +221,7 @@ async function close(): Promise<void> {
   await meetings.close();
   listening.close();
   await chat.close();
+  await connectors.close();
   server.close();
   if ("closeAllConnections" in server) server.closeAllConnections();
   db.$client.close();

@@ -17,6 +17,9 @@ import { isWide, settle } from "./rich.ts";
 import { SentFiles } from "./sent-files.tsx";
 import { useCopy } from "./use-copy.ts";
 
+/** More than this, and a bubble is a wall of grey. */
+const LONG = 420;
+
 /** How the owner's message came in. */
 const VIA = {
   schedule: "Schedule",
@@ -66,6 +69,8 @@ export const MessageView = memo(function MessageView({
   const wide = useMemo(() => isWide(text), [text]);
   const look = readLook(bot?.avatar ?? "", bot?.id ?? message.authorName);
   const structured = !own && /^(#{1,6} |[-*] |\d+[.)] |> |\||\s*[`~]{3})/m.test(text);
+  // Headings, lists, tables and code need room: such a reply stands on the page, without a bubble.
+  const free = structured || (!own && text.length > LONG);
   const time = (
     <time
       dateTime={new Date(message.createdAt).toISOString()}
@@ -94,18 +99,23 @@ export const MessageView = memo(function MessageView({
         <div
           className={cn(
             "relative w-fit max-[40rem]:max-w-[calc(100%-12px)]",
-            wide ? "max-w-[calc(100%-41px)]" : "max-w-[min(35rem,80%,calc(100%-82px))]",
+            free
+              ? "w-full max-w-full max-[40rem]:max-w-full"
+              : wide
+                ? "max-w-[calc(100%-41px)]"
+                : "max-w-[min(35rem,80%,calc(100%-82px))]",
           )}
         >
           <div
             dir="auto"
             className={cn(
-              "max-w-full min-w-9 rounded-[18px] px-3.5 py-2.5 text-body-lg",
-              own ? "user-bubble whitespace-pre-wrap wrap-anywhere" : "bg-bubble text-ink",
-              structured && "px-4 py-3",
+              "max-w-full min-w-9 text-body-lg",
+              free ? "free-reply px-1 text-ink" : "rounded-[18px] px-3.5 py-2.5",
+              own && "user-bubble whitespace-pre-wrap wrap-anywhere",
+              !own && !free && "bg-bubble text-ink",
               own
                 ? [!first && "rounded-se-md", !last && "rounded-ee-md"]
-                : [!first && "rounded-ss-md", !last && "rounded-es-md"],
+                : !free && [!first && "rounded-ss-md", !last && "rounded-es-md"],
             )}
           >
             {message.via === "meeting" && own ? (
@@ -121,7 +131,7 @@ export const MessageView = memo(function MessageView({
               <Markdown text={text} live={working} />
             )}
           </div>
-          {working ? null : <CopyButton message={message} />}
+          {working || free ? null : <CopyButton message={message} />}
         </div>
       ) : null}
       {working && !text && !waiting ? (
@@ -145,10 +155,11 @@ export const MessageView = memo(function MessageView({
         <Failure message={message} canRetry={latest} onOpenModels={onOpenModels} />
       ) : null}
       {working || (!last && message.status !== "stopped") ? null : (
-        <p className="mt-1 px-1 text-label text-ink-tertiary">
+        <div className="mt-1 flex min-h-5 items-center gap-1 px-1 text-label text-ink-tertiary">
           {time}
           {message.status === "stopped" ? " · Stopped" : null}
-        </p>
+          {free ? <CopyButton message={message} inline /> : null}
+        </div>
       )}
     </div>
   );
@@ -220,7 +231,7 @@ function Failure({
   );
 }
 
-function CopyButton({ message }: { message: Message }) {
+function CopyButton({ message, inline = false }: { message: Message; inline?: boolean }) {
   const own = message.author === "owner";
   const [copied, copy] = useCopy();
   return (
@@ -230,8 +241,13 @@ function CopyButton({ message }: { message: Message }) {
         aria-label={copied ? "Copied" : "Copy message"}
         onClick={() => copy(message.text)}
         className={cn(
-          "absolute top-1/2 z-10 grid size-7 -translate-y-1/2 place-items-center rounded-full text-ink-tertiary outline-none hover:bg-ink/[0.06] hover:text-ink focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-focus [@media(hover:none)]:hidden",
-          own ? "end-full me-1.5" : "start-full ms-1.5",
+          "grid size-7 place-items-center rounded-full text-ink-tertiary outline-none hover:bg-ink/[0.06] hover:text-ink focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-focus [@media(hover:none)]:hidden",
+          inline
+            ? "-my-1"
+            : [
+                "absolute top-1/2 z-10 -translate-y-1/2",
+                own ? "end-full me-1.5" : "start-full ms-1.5",
+              ],
           copied ? "" : "opacity-0 group-hover/message:opacity-100",
         )}
       >

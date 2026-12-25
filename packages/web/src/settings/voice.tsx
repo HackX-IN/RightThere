@@ -3,11 +3,12 @@ import { Check, Ear, Volume2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { BotAvatar, readLook } from "../bots/avatar.tsx";
 import { api, type Bot, errorText, useBots, useSave, useVoice } from "../lib/api.ts";
+import { setPreference, usePreference } from "../lib/preferences.ts";
 import { AppLogo } from "../ui/app-logo.tsx";
 import { Button } from "../ui/button.tsx";
 import { Form, FormField, FormLink, FormPart, SECRET_NOTE, SecretInput } from "../ui/form.tsx";
 import { Spinner } from "../ui/spinner.tsx";
-import { SettingsGroup, SettingsListRow, SettingsRow } from "./rows.tsx";
+import { SettingsGroup, SettingsListRow, SettingsRow, SettingsSwitchRow } from "./rows.tsx";
 import { Subpage } from "./subpage.tsx";
 
 type Kind = Bot["voice"]["kind"];
@@ -20,6 +21,7 @@ const megabytes = (bytes: number) => Math.round(bytes / 1_000_000);
 
 export function VoiceSettings({ onModels }: { onModels: () => void }) {
   const state = useVoice();
+  const calls = usePreference("calls");
   const bots = useBots();
   const [choosing, setChoosing] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
@@ -28,6 +30,14 @@ export function VoiceSettings({ onModels }: { onModels: () => void }) {
   return (
     <>
       <Hearing />
+      <SettingsGroup>
+        <SettingsSwitchRow
+          label="Voice calls"
+          description="An early version. It adds a call button to the top of each chat."
+          checked={calls === "on"}
+          onCheckedChange={(on) => setPreference("calls", on ? "on" : "off")}
+        />
+      </SettingsGroup>
       <SettingsGroup title="How your bots sound">
         {bots.data?.map((one) => (
           <SettingsListRow

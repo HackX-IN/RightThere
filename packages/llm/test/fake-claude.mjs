@@ -9,6 +9,18 @@ if (args[0] === "--version") {
 } else if (args[0] === "auth") {
   if (process.env.CLAUDE_CONFIG_DIR === "broken") console.log("not json");
   else print({ loggedIn: true, email: "owner@example.com", subscriptionType: "pro" });
+} else if (args.includes("WebSearch")) {
+  const query = readFileSync(0, "utf8");
+  const pages = [
+    { title: `About ${query}`, url: "https://example.com/a" },
+    { title: "Not a page", url: "javascript:alert(1)" },
+  ];
+  if (query !== "nothing") {
+    print({
+      type: "user",
+      tool_use_result: { query, results: [{ content: pages }, "They agree."] },
+    });
+  }
 } else if (args.includes("--input-format") && !args.includes("--model")) {
   const { type, request_id, request } = JSON.parse(readFileSync(0, "utf8"));
   const model = (value, displayName, description, supportedEffortLevels) => ({

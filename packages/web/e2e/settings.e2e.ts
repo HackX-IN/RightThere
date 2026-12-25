@@ -55,6 +55,7 @@ it("a new skill is off until the owner turns it on for a bot", async () => {
   expect(engine.requests[0]?.system).not.toContain("Three points, best first.");
 
   await page.getByRole("button", { name: "Bot details" }).click();
+  await page.getByRole("tab", { name: "Settings" }).click();
   await page.getByRole("switch", { name: "Weekly report" }).click();
   await expect
     .poll(() => page.getByRole("switch", { name: "Weekly report" }).isChecked())

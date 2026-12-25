@@ -225,7 +225,7 @@ export class Apps implements ToolSource {
     const allowed = readAllowed(this.#db);
     if (allowed.length === 0) {
       throw new NotStartedError(
-        "The owner has not allowed any program yet. They can in Settings, Apps and tools, Programs.",
+        "The owner has not allowed any program yet. They can in Settings, Connectors, Programs.",
       );
     }
     if (tool === "open") {

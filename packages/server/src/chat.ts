@@ -37,7 +37,7 @@ const MAX_ACTIVE_THREADS = 3;
 const MAX_MEMORIES = 200;
 const MAX_MEMORY_CHARS = 500;
 /** Longer threads get their oldest part replaced by a summary, down to the second number. */
-const HISTORY_CHARS = 60_000;
+export const HISTORY_CHARS = 60_000;
 const RECENT_CHARS = 20_000;
 /** When no summary could be made, the oldest messages are left out beyond this. */
 const MAX_PROMPT_CHARS = 120_000;
@@ -214,7 +214,14 @@ export class Chat {
           })
           .run();
       }
-      tx.update(threads).set({ updatedAt: Date.now() }).where(eq(threads.id, threadId)).run();
+      const thread = tx.select().from(threads).where(eq(threads.id, threadId)).get();
+      const unnamed =
+        thread?.kind === "direct" && [NEW_CHAT, members[0]?.name].includes(thread.title);
+      const title = unnamed ? topicOf(text) : "";
+      tx.update(threads)
+        .set({ updatedAt: Date.now(), ...(title && { title }) })
+        .where(eq(threads.id, threadId))
+        .run();
 
       const mentioned = findMentions(text, members);
       // Without a mention, the owner is most likely still talking to the bot that spoke last.
@@ -771,6 +778,27 @@ export class Chat {
       .run();
     this.#events.changed(threadId);
   }
+}
+
+/** What the app calls a chat until the first message says what it is about. */
+export const NEW_CHAT = "New chat";
+const MAX_TOPIC = 48;
+
+/** The first sentence that says something. A greeting alone names no topic. */
+export function topicOf(text: string): string {
+  const [line = ""] = text
+    .split(/\n|(?<=[.!?])\s/)
+    .map((part) =>
+      part
+        .replace(/^[\s#>*-]+/, "")
+        .replace(/\s+/g, " ")
+        .trim(),
+    )
+    .filter((part) => part.length > 3 && !/^(hi|hey|hello|hallo)\b.{0,12}$/i.test(part));
+  const topic = line.replace(/[.!:,;]+$/, "");
+  if (topic.length <= MAX_TOPIC) return topic;
+  const cut = topic.slice(0, MAX_TOPIC);
+  return `${cut.slice(0, Math.max(cut.lastIndexOf(" "), MAX_TOPIC / 2)).trimEnd()}…`;
 }
 
 const ENDINGS: Partial<Record<Message["status"], string>> = {

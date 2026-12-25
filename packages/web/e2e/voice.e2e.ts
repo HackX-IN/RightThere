@@ -1,9 +1,16 @@
 import { expect, it } from "vitest";
-import { openApp, openSettings } from "./world.ts";
+import { log, openApp, openSettings } from "./world.ts";
 
 /** Stands in for the speech model, which is a large download. */
 const hearing = { ready: () => true, transcribe: async () => "Which train should I take?" };
 const ready = { ready: true, loading: false, problem: "", done: 1, total: 1 };
+
+/** Calls are an early version, so the owner turns them on first. */
+async function callsOn(page: Parameters<typeof log>[0]) {
+  const settings = await openSettings(page, "Voice");
+  await settings.getByRole("switch", { name: "Voice calls" }).click();
+  await page.keyboard.press("Escape");
+}
 
 const withEars = async () => {
   const app = await openApp({ parts: { hearing } });
@@ -14,6 +21,7 @@ const withEars = async () => {
 
 it("a call hears the owner, answers, and ends in the chat", async () => {
   const { page, api, ids } = await withEars();
+  await callsOn(page);
   await page.getByRole("button", { name: "Call Kit" }).click();
   const call = page.getByRole("dialog", { name: "Call with Kit" });
   const words = call.getByRole("log", { name: "Transcript" });
@@ -24,10 +32,20 @@ it("a call hears the owner, answers, and ends in the chat", async () => {
   await expect.poll(() => page.getByRole("button", { name: "Hang up" }).count()).toBe(0);
   const { messages } = await api.messages.list({ threadId: ids.Kit?.threadId ?? "" });
   expect(messages[0]).toMatchObject({ author: "owner", text: "Which train should I take?" });
+
+  // One block, however much was said. What was said is inside.
+  const block = log(page).getByRole("region", { name: "Voice call" });
+  await block.waitFor();
+  expect(await block.count()).toBe(1);
+  expect(await log(page).getByText("Hello from the bot.").count()).toBe(0);
+  await block.getByRole("button", { name: /Voice call/ }).click();
+  await block.getByText("Hello from the bot.").first().waitFor();
 });
 
 it("a call without the speech model leads to the page that sets it up", async () => {
   const { page } = await openApp();
+  expect(await page.getByRole("button", { name: "Call Kit" }).count()).toBe(0);
+  await callsOn(page);
   await page.getByRole("button", { name: "Call Kit" }).click();
   await page.getByRole("dialog", { name: "Voice" }).getByText("Speech model").waitFor();
 });

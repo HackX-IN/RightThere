@@ -128,6 +128,21 @@ const token = "preview-key-that-opens-only-this-made-up-data";
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 let tried = false;
+/** Meetings of the next days, as Google Calendar lists them. */
+const madeUpCalendar = {
+  list: async () => [],
+  call: async () => ({
+    text: JSON.stringify({
+      events: ["Weekly planning", "Trip check-in", "Budget with Ana"].map((summary, index) => ({
+        id: String(index),
+        summary,
+        start: { dateTime: new Date(Date.now() + (index + 1) * 20 * 3_600_000).toISOString() },
+        conferenceUrl: `https://meet.google.com/abc-defg-hi${"jkl"[index]}`,
+      })),
+    }),
+  }),
+  close: async () => {},
+};
 const world = start(
   async function* ({ prompt }) {
     await wait(1500);
@@ -148,7 +163,10 @@ const world = start(
   },
   undefined,
   undefined,
-  (row) => sourceOpener(world.vault, world.signIns, "", builtins)(row),
+  async (row) =>
+    row.kind === "claude"
+      ? madeUpCalendar
+      : sourceOpener(world.vault, world.signIns, "", builtins)(row),
   undefined,
   undefined,
   {
@@ -367,6 +385,55 @@ if (isNew) {
       },
     ])
     .run();
+  const older = await api.threads.create({ title: "Plan a trip to Rome", botIds: [mira] });
+  await say(older.id, [
+    [null, "Plan a trip to Rome for four of us."],
+    [
+      mira,
+      "Two nights near Trastevere fit best. Prices are in [this overview](https://example.com/rome).",
+    ],
+    [null, "Can you put my mail in order every morning?"],
+    [
+      mira,
+      "I need your mail for that.\n\n[Connect Notion](#connect-notion)\n\n[Connect Gmail](#connect-gmail)\n\nThis is what I would do:\n\n- [x] Sort new mail\n- [ ] Draft answers\n- [ ] Tell you what is urgent",
+    ],
+  ]);
+  const asked = db.select().from(messages).all().at(-1);
+  db.insert(approvals)
+    .values({
+      ...{ ...ask, threadId: older.id, messageId: asked?.id ?? 0, source: "schedules" },
+      ...{ tool: "add", fingerprint: "add" },
+      input: {
+        title: "Morning mail",
+        task: "Sort new mail and tell me what is urgent.",
+        rule: { repeat: "weekly", days: [1, 2, 3, 4, 5], time: "08:00" },
+      },
+    })
+    .run();
+  const spoken = await api.threads.create({ title: "Quick call about Friday", botIds: [mira] });
+  await say(spoken.id, [
+    [null, "Which train should I take?"],
+    [mira, "The one at 9:12. It is cheaper and quieter."],
+    [null, "Good, and is there coffee on board?"],
+    [mira, "Yes, in coach 5."],
+  ]);
+  db.update(messages).set({ via: "call" }).where(eq(messages.threadId, spoken.id)).run();
+  await say(spoken.id, [
+    [null, "Thanks for the call!"],
+    [mira, "Any time."],
+  ]);
+  const calendar = db
+    .insert(toolSources)
+    .values({ name: "calendar", kind: "claude", target: "calendar" })
+    .returning()
+    .get();
+  db.insert(tools)
+    .values({
+      ...{ sourceId: calendar.id, name: "list_events", description: "Lists events." },
+      ...{ changes: false, inputSchema: { type: "object" }, fingerprint: "list_events" },
+    })
+    .run();
+  await api.tools.setBot({ id: calendar.id, botId: mira, on: true });
   const log = { bot: "Mira", source: "gmail", by: "rule" };
   db.insert(auditLog)
     .values([

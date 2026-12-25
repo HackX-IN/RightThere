@@ -1,7 +1,17 @@
 // Adapted from OpenMausBot (https://github.com/milind-soni/openmausbot), commit 5998f3b, Apache-2.0. Changed for RightThere; see NOTICE.
 
+import { APPS, appOf, type CatalogApp } from "@rightthere/server/app-catalog";
 import { useQuery } from "@tanstack/react-query";
-import { ChevronRight, Code2, Globe, type LucideIcon, Plus, SquareTerminal } from "lucide-react";
+import {
+  Check,
+  ChevronRight,
+  Code2,
+  Globe,
+  LoaderCircle,
+  Plus,
+  Search,
+  SquareTerminal,
+} from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { BotAvatar, readLook } from "../bots/avatar.tsx";
 import { readable } from "../chat/actions.tsx";
@@ -25,82 +35,141 @@ import { Input } from "../ui/input.tsx";
 import { OptionSelect } from "../ui/option-select.tsx";
 import { Textarea } from "../ui/textarea.tsx";
 import { showBrowser } from "../work/work.ts";
-import { SettingsGroup, SettingsListRow, SettingsRow, SettingsSwitchRow } from "./rows.tsx";
-import {
-  BUILTIN,
-  KIND_ICON,
-  PRESETS,
-  type Preset,
-  SourceLogo,
-  sourceLabel,
-} from "./source-look.tsx";
+import { useConnect, waitingText } from "./connect.ts";
+import { SettingsGroup, SettingsRow, SettingsSwitchRow } from "./rows.tsx";
+import { BUILTIN, KIND_ICON, SourceLogo, sourceLabel } from "./source-look.tsx";
 import { Subpage } from "./subpage.tsx";
 
-type Adding = Preset | "mcp" | "openapi" | "program" | null;
+type Adding = CatalogApp | "mcp" | "openapi" | "program" | null;
+
+const GROUPS = ["All", ...new Set(APPS.map(({ group }) => group))] as const;
+const OWN = [
+  { kind: "mcp", icon: Globe, label: "MCP server", about: "Any service with an MCP address" },
+  { kind: "openapi", icon: Code2, label: "Web API", about: "From an OpenAPI description" },
+  { kind: "program", icon: SquareTerminal, label: "Program", about: "On this computer" },
+] as const;
 
 export function ToolSettings() {
   const sources = useTools();
   const [adding, setAdding] = useState<Adding>(null);
   const [openId, setOpenId] = useState<string | null>(null);
+  const [group, setGroup] = useState<(typeof GROUPS)[number]>("All");
+  const [words, setWords] = useState("");
   const open = sources.data?.find(({ id }) => id === openId);
-  const free = PRESETS.filter(
-    ({ address }) => !sources.data?.some(({ target }) => target === address),
+  const query = words.trim().toLowerCase();
+  const fits = (...texts: string[]) => texts.join(" ").toLowerCase().includes(query);
+  const apps = APPS.filter(
+    (app) => (group === "All" || app.group === group) && fits(app.name, app.about, app.group),
   );
-  const own = [
-    { kind: "mcp", icon: Globe, label: "MCP server", about: "By its web address" },
-    { kind: "openapi", icon: Code2, label: "Web API", about: "From an OpenAPI description" },
-    { kind: "program", icon: SquareTerminal, label: "Program", about: "On this computer" },
-  ] as const;
+  const all = group === "All";
+  const parts = (sources.data ?? []).filter(
+    (source) =>
+      all &&
+      source.kind === "builtin" &&
+      fits(sourceLabel(source), BUILTIN[source.target]?.about ?? ""),
+  );
+  const mine = (sources.data ?? []).filter(
+    (source) => all && source.kind !== "builtin" && !appOf(source) && fits(source.name),
+  );
+  const own = all ? OWN.filter(({ label, about }) => fits(label, about)) : [];
   return (
     <>
-      <SettingsGroup title="Connected">
-        {sources.data?.map((source) => {
-          const count = source.tools.filter(({ rule }) => rule !== "off").length;
-          return (
-            <SettingsListRow
-              key={source.id}
-              leading={
-                <SourceLogo source={source} className="size-8 rounded-lg [&_svg]:size-[18px]" />
-              }
-              label={sourceLabel(source)}
-              onClick={() => setOpenId(source.id)}
-            >
-              <span className="text-body-sm text-ink-secondary">
-                {source.tools.length === 0
-                  ? "Needs you"
-                  : `${count} ${count === 1 ? "tool" : "tools"}`}
-              </span>
-            </SettingsListRow>
-          );
-        })}
-        {sources.data?.length ? null : (
-          <SettingsRow
-            label={
-              <span className="text-ink-secondary">
-                {sources.isError ? "Could not load your tools." : "Nothing connected yet"}
-              </span>
-            }
+      <div className="space-y-3">
+        <label className="flex h-9 items-center gap-2.5 rounded-full bg-ink/[0.06] px-3.5 focus-within:outline-2 focus-within:outline-focus">
+          <Search aria-hidden="true" className="size-4 shrink-0 text-ink-secondary" />
+          <input
+            type="search"
+            aria-label="Search connectors"
+            placeholder="Search apps"
+            value={words}
+            onChange={(event) => setWords(event.target.value)}
+            className="min-w-0 flex-1 bg-transparent text-body outline-none placeholder:text-ink-secondary"
           />
-        )}
-      </SettingsGroup>
-      {free.length > 0 ? (
-        <Tiles title="Apps">
-          {free.map((preset) => (
-            <Tile
-              key={preset.id}
-              logo={preset.id}
-              name={preset.name}
-              about={preset.about}
-              onAdd={() => setAdding(preset)}
+        </label>
+        <fieldset className="flex flex-wrap gap-1.5">
+          <legend className="sr-only">Kind of app</legend>
+          {GROUPS.map((name) => (
+            <button
+              key={name}
+              type="button"
+              aria-pressed={name === group}
+              onClick={() => setGroup(name)}
+              className={`h-7 rounded-full px-3 text-body-sm outline-none focus-visible:outline-2 focus-visible:outline-focus ${name === group ? "bg-ink font-medium text-app" : "bg-ink/[0.06] text-ink-secondary hover:bg-ink/[0.1] hover:text-ink"}`}
+            >
+              {name}
+            </button>
+          ))}
+        </fieldset>
+      </div>
+      {sources.isError ? (
+        <p role="alert" className="px-4 text-body-sm text-danger">
+          Could not load your connectors.
+        </p>
+      ) : null}
+      {apps.length > 0 ? (
+        <Tiles title={all ? "Apps" : group}>
+          {apps.map((app) => (
+            <AppTile
+              key={app.id}
+              app={app}
+              onManage={setOpenId}
+              onOwnSteps={() => setAdding(app)}
             />
           ))}
         </Tiles>
       ) : null}
-      <Tiles title="Your own">
-        {own.map(({ kind, icon, label, about }) => (
-          <Tile key={kind} icon={icon} name={label} about={about} onAdd={() => setAdding(kind)} />
-        ))}
-      </Tiles>
+      {parts.length > 0 ? (
+        <Tiles title="Part of RightThere">
+          {parts.map((source) => (
+            <Tile
+              key={source.id}
+              logo={<SourceLogo source={source} />}
+              name={sourceLabel(source)}
+              about={BUILTIN[source.target]?.about ?? ""}
+              botIds={source.botIds}
+              action={<Manage name={sourceLabel(source)} onClick={() => setOpenId(source.id)} />}
+            />
+          ))}
+        </Tiles>
+      ) : null}
+      {mine.length > 0 || own.length > 0 ? (
+        <Tiles title="Your own">
+          {mine.map((source) => (
+            <Tile
+              key={source.id}
+              logo={<SourceLogo source={source} />}
+              name={sourceLabel(source)}
+              about={source.tools.length ? source.target : "Needs a sign-in or a key"}
+              botIds={source.botIds}
+              connected={source.tools.length > 0}
+              action={<Manage name={sourceLabel(source)} onClick={() => setOpenId(source.id)} />}
+            />
+          ))}
+          {own.map(({ kind, icon, label, about }) => (
+            <Tile
+              key={kind}
+              logo={<AppLogo fallback={icon} />}
+              name={label}
+              about={about}
+              action={
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  aria-label={`Add ${label}`}
+                  onClick={() => setAdding(kind)}
+                >
+                  Add
+                </Button>
+              }
+            />
+          ))}
+        </Tiles>
+      ) : null}
+      {apps.length + parts.length + mine.length + own.length === 0 ? (
+        <p className="px-4 py-6 text-center text-body-sm text-ink-secondary">
+          Nothing fits “{words.trim()}”. Any service with an MCP address can be added under All.
+        </p>
+      ) : null}
       {adding ? (
         <AddPage
           what={adding}
@@ -120,34 +189,120 @@ function Tiles({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section>
       <h3 className="mb-2.5 px-4 text-body-sm font-medium">{title}</h3>
-      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">{children}</div>
+      <div className="grid grid-cols-1 gap-2.5 lg:grid-cols-2">{children}</div>
     </section>
+  );
+}
+
+function Manage({ name, onClick }: { name: string; onClick: () => void }) {
+  return (
+    <Button variant="secondary" size="sm" aria-label={`Manage ${name}`} onClick={onClick}>
+      Manage
+    </Button>
+  );
+}
+
+function AppTile({
+  app,
+  onManage,
+  onOwnSteps,
+}: {
+  app: CatalogApp;
+  onManage: (id: string) => void;
+  onOwnSteps: () => void;
+}) {
+  const { source, state, tooLittle, url, problem, start, cancel } = useConnect(app);
+  // Only here does the owner have to fetch something from the service first.
+  const steps = app.access === "key" || app.access === "client";
+  const waiting = state === "waiting";
+  return (
+    <Tile
+      logo={<AppLogo id={app.id} />}
+      name={app.name}
+      about={app.about}
+      botIds={source?.botIds ?? []}
+      connected={source !== undefined}
+      action={
+        source && !waiting ? (
+          <Manage name={app.name} onClick={() => onManage(source.id)} />
+        ) : (
+          <Button
+            variant="secondary"
+            size="sm"
+            aria-label={waiting ? `Stop connecting ${app.name}` : `Connect ${app.name}`}
+            disabled={state === "busy"}
+            onClick={() => (waiting ? cancel() : steps ? onOwnSteps() : void start())}
+          >
+            {state === "busy" ? (
+              <LoaderCircle aria-hidden="true" className="animate-spin" />
+            ) : waiting ? (
+              "Cancel"
+            ) : (
+              "Connect"
+            )}
+          </Button>
+        )
+      }
+    >
+      {waiting && url ? (
+        <p role="status" className="mt-2.5 border-t border-edge pt-2.5 text-body-sm">
+          {waitingText(app, tooLittle)} <FormLink href={url}>Open the page again</FormLink>
+        </p>
+      ) : null}
+      {state === "unavailable" ? (
+        <p role="status" className="mt-2.5 border-t border-edge pt-2.5 text-body-sm">
+          One click needs Claude Code, signed in on this computer.{" "}
+          <button type="button" className="underline underline-offset-2" onClick={onOwnSteps}>
+            Use my own Google client
+          </button>
+        </p>
+      ) : null}
+      {problem ? (
+        <p role="alert" className="mt-2.5 text-body-sm text-danger">
+          {problem}
+        </p>
+      ) : null}
+    </Tile>
   );
 }
 
 function Tile({
   logo,
-  icon,
   name,
   about,
-  onAdd,
+  action,
+  botIds = [],
+  connected = false,
+  children,
 }: {
-  logo?: string;
-  icon?: LucideIcon;
+  logo: ReactNode;
   name: string;
   about: string;
-  onAdd: () => void;
+  action: ReactNode;
+  botIds?: string[];
+  connected?: boolean;
+  children?: ReactNode;
 }) {
+  const bots = useBots();
+  const users = (bots.data ?? []).filter(({ id }) => botIds.includes(id));
   return (
-    <div className="settings-card flex items-center gap-3 rounded-xl bg-menu px-3.5 py-3">
-      <AppLogo id={logo} {...(icon && { fallback: icon })} />
-      <span className="min-w-0 flex-1">
-        <span className="block truncate text-body font-medium">{name}</span>
-        <span className="block text-body-sm text-pretty text-ink-secondary">{about}</span>
-      </span>
-      <Button variant="secondary" size="sm" aria-label={`Connect ${name}`} onClick={onAdd}>
-        Connect
-      </Button>
+    <div className="settings-card flex flex-col justify-center rounded-xl bg-menu px-3.5 py-3">
+      <div className="flex items-center gap-3">
+        {logo}
+        <span className="min-w-0 flex-1">
+          <span className="flex items-center gap-1.5">
+            <span className="min-w-0 text-body font-medium">{name}</span>
+            {connected ? (
+              <Check aria-label="Connected" className="size-3.5 shrink-0 text-success" />
+            ) : null}
+          </span>
+          <span className="line-clamp-2 text-body-sm text-pretty text-ink-secondary">
+            {users.length > 0 ? `On for ${users.map((bot) => bot.name).join(", ")}` : about}
+          </span>
+        </span>
+        {action}
+      </div>
+      {children}
     </div>
   );
 }
@@ -168,7 +323,7 @@ function AddPage({
   onBack: () => void;
   onAdded: (id: string) => void;
 }) {
-  const preset = typeof what === "object" ? what : undefined;
+  const preset: CatalogApp | undefined = typeof what === "object" ? what : undefined;
   const kind = typeof what === "object" ? "mcp" : what;
   const bots = useBots();
   const programs = useQuery({
@@ -262,7 +417,7 @@ function AddPage({
           </FormPart>
         ) : (
           <>
-            {preset?.access === "client" ? (
+            {preset?.access === "client" || preset?.access === "claude" ? (
               <FormPart>
                 <FormField
                   label="Return address to enter there"
@@ -389,6 +544,7 @@ function AddPage({
 const ACCESS_PAGES: Record<string, string> = {
   gmail: "https://console.cloud.google.com/apis/credentials",
   calendar: "https://console.cloud.google.com/apis/credentials",
+  drive: "https://console.cloud.google.com/apis/credentials",
   github: "https://github.com/settings/personal-access-tokens",
   slack: "https://api.slack.com/apps",
 };
@@ -483,12 +639,24 @@ function SourcePage({ source, onBack }: { source: ToolSource; onBack: () => void
     api.tools.setBot({ id: source.id, ...next }),
   );
   const remove = useSave(() => api.tools.remove({ id: source.id }), onBack);
+  const allowReading = useSave(() => api.tools.allowReading({ id: source.id }));
+  const app = appOf(source);
+  const viaClaude = source.kind === "claude";
+  const asksToRead = source.tools.some(({ changes, rule }) => !changes && rule === "ask");
   const problem =
-    signIn.error ?? refresh.error ?? saveKey.error ?? setRule.error ?? setBot.error ?? null;
+    allowReading.error ??
+    signIn.error ??
+    refresh.error ??
+    saveKey.error ??
+    setRule.error ??
+    setBot.error ??
+    null;
   return (
     <Subpage
       title={sourceLabel(source)}
-      description={(source.kind === "builtin" && BUILTIN[source.target]?.about) || source.target}
+      description={
+        (source.kind === "builtin" && BUILTIN[source.target]?.about) || app?.about || source.target
+      }
       leading={<SourceLogo source={source} />}
       busy={remove.isPending}
       onBack={onBack}
@@ -545,7 +713,30 @@ function SourcePage({ source, onBack }: { source: ToolSource; onBack: () => void
             }
           />
         ) : null}
-        {source.kind === "program" || source.kind === "builtin" ? null : (
+        {viaClaude ? (
+          <SettingsRow
+            label="Connected through your Claude account"
+            description="Claude keeps the sign-in. RightThere never sees it."
+            control={<FormLink href="https://claude.ai/customize/connectors">Open Claude</FormLink>}
+          />
+        ) : null}
+        {viaClaude ? (
+          <SettingsRow
+            label="Read without asking"
+            description="Sending, changing and deleting still ask you every time."
+            control={
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={!asksToRead || allowReading.isPending}
+                onClick={() => allowReading.mutate(undefined)}
+              >
+                {asksToRead ? "Allow" : "Allowed"}
+              </Button>
+            }
+          />
+        ) : null}
+        {source.kind === "program" || source.kind === "builtin" || viaClaude ? null : (
           <SettingsRow
             label="Key"
             description={
@@ -659,8 +850,8 @@ function SourcePage({ source, onBack }: { source: ToolSource; onBack: () => void
       {source.kind === "builtin" ? null : (
         <ConfirmInline
           asking={removing}
-          question={`Remove ${source.name}?`}
-          description="Your bots lose it, and its key or sign-in is deleted here."
+          question={`Remove ${sourceLabel(source)}?`}
+          description="Your bots lose it. A key or sign-in kept here is deleted."
           confirmLabel="Remove"
           className="px-4"
           busy={remove.isPending}
@@ -673,7 +864,7 @@ function SourcePage({ source, onBack }: { source: ToolSource; onBack: () => void
             className="mx-4"
             onClick={() => setRemoving(true)}
           >
-            Remove {source.name}
+            Remove {sourceLabel(source)}
           </Button>
         </ConfirmInline>
       )}

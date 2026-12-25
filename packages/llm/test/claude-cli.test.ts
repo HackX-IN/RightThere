@@ -213,3 +213,11 @@ describe("CLI helpers", () => {
     expect(findCli("rightthere-no-such-cli", { PATH: "." })).toBeUndefined();
   });
 });
+
+it("searches the web on the plan and keeps pages and summary apart", async () => {
+  const engine = new ClaudeCliEngine({ cli });
+  const found = await engine.search("night trains");
+  expect(found.pages[0]).toEqual({ title: "About night trains", url: "https://example.com/a" });
+  expect(found.summary).toBe("They agree.");
+  await expect(engine.search("nothing")).rejects.toThrow();
+});

@@ -1,5 +1,6 @@
 import { eq } from "drizzle-orm";
 import { z } from "zod";
+import { upcomingMeetings } from "./calendar.ts";
 import { listenFields, meetingFields } from "./meetings.ts";
 import { base, id, requireRow } from "./rpc.ts";
 import { bots } from "./schema.ts";
@@ -61,6 +62,8 @@ export const callRoutes = {
 
 export const meetingRoutes = {
   list: base.handler(({ context: { meetings } }) => meetings.list()),
+  /** From the owner's calendar, when it is connected. */
+  upcoming: base.handler(({ context: { toolbox }, signal }) => upcomingMeetings(toolbox, signal)),
   add: base
     .input(meetingFields)
     .handler(({ context: { meetings }, input }) => ({ id: meetings.add(input) })),

@@ -236,6 +236,35 @@ export class Toolbox {
     };
   }
 
+  sources(): SourceRow[] {
+    return this.#db.select().from(toolSources).all();
+  }
+
+  /**
+   * Reads something because the owner opened a page that shows it. No bot can reach this, and a tool
+   * that changes anything is refused here whatever its rule is.
+   */
+  async readForOwner(
+    sourceId: string,
+    name: string,
+    input: Record<string, unknown>,
+    signal?: AbortSignal,
+  ): Promise<{ status: "done" | "failed" | "unknown"; result: string }> {
+    const source = this.sources().find(({ id }) => id === sourceId);
+    const where = and(eq(tools.sourceId, sourceId), eq(tools.name, name));
+    const tool = this.#db.select().from(tools).where(where).get();
+    if (!source || !tool || tool.changes || tool.rule === "off") {
+      throw new ToolboxError("This tool is turned off or no longer offered.");
+    }
+    const id = this.#log({
+      ...{ bot: "RightThere", source: source.name, tool: name },
+      ...{ decision: "allowed", by: "owner, in the app", result: "started" },
+    });
+    const answer = await this.#run(sourceId, tool, input, undefined, signal);
+    this.#db.update(auditLog).set({ result: answer.status }).where(eq(auditLog.id, id)).run();
+    return answer;
+  }
+
   /**
    * Carries out one saved action. The status moves from waiting to running in one step, so an
    * action can start only once, however often this is called. Returns when it has finished.

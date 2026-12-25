@@ -1,12 +1,12 @@
 // Adapted from Rakazo (https://github.com/elie222/rakazo), commit a167bc0, and OpenMausBot (https://github.com/milind-soni/openmausbot), commit 5998f3b, both Apache-2.0. Changed for RightThere; see NOTICE.
 import { useQueryClient } from "@tanstack/react-query";
-import { Check, Server } from "lucide-react";
+import { Check } from "lucide-react";
 import { useState } from "react";
 import { api, type EngineInfo, errorText, useEngines, useSave } from "../lib/api.ts";
 import { PROVIDERS, providerName } from "../lib/providers.ts";
-import { AppLogo } from "../ui/app-logo.tsx";
 import { Button } from "../ui/button.tsx";
 import { ConfirmInline } from "../ui/confirm-inline.tsx";
+import { EngineLogo } from "../ui/engine-logo.tsx";
 import {
   addressProblem,
   Form,
@@ -37,9 +37,6 @@ function describe(info: EngineInfo): string {
 }
 
 /** Codex is an app of OpenAI. */
-function EngineLogo({ engine }: { engine: string }) {
-  return <AppLogo id={engine === "codex" ? "openai" : engine} fallback={Server} />;
-}
 
 /** `short` keeps the optional providers folded away, for the first run. */
 export function EngineRows({ short = false }: { short?: boolean }) {

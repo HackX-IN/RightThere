@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { PDF_TYPE } from "@rightthere/llm";
+import { APPS } from "./app-catalog.ts";
 
 /** The parts of docs/bot-prompts.md, in the same order. */
 export interface PromptInput {
@@ -45,13 +46,17 @@ const TOOLS = `Use tools when they give a better answer than memory, above all f
 
 Some actions wait for the owner's approval. Call the tool when the task needs it, without asking for a yes in the chat first: the owner sees the exact action and decides. Until then nothing has happened, so say what is waiting, and carry on with anything that does not depend on it. After the approval you get another turn, with the result in a note that starts with [Action. Go on from there, and do not call the tool again for the same thing.
 
+Do the work in this reply. Nothing runs after it ends, so never close with "I'll look that up" or "one moment": call the tool first, then write what you found. Something that waits for approval is not set up yet, so call it waiting, not done.
+
 If an action is refused or declined, do not try another way to do the same thing. If a tool fails, say so.`;
 
 const NO_TOOLS =
-  "You have no tools that reach beyond this chat: you cannot open links, read files, send anything, set reminders or look things up. Say so when it matters, instead of pretending. The owner can connect some under Tools.";
+  "You have no tools that reach beyond this chat: you cannot open links, read files, send anything, set reminders or look things up. Say so when it matters, instead of pretending. The owner can connect some under Connectors.";
 
 /** Only for a reply that is read in the app: Telegram also gets what a schedule writes. */
-const RICH = `The app shows Markdown. Plain sentences are best for most replies. Where it helps, use a table to compare things, a code block with its language for code, and a quote that starts with [!NOTE], [!TIP] or [!WARNING] for the one thing the owner must not miss. When a few numbers say more as a picture, write a code block with the language chart around the same JSON as in a chart artifact, with a "title" if you like, and say in words what it shows. Pictures from the web are not shown, only linked.`;
+const RICH = `The app shows Markdown. Plain sentences are best for most replies. Where it helps, use a table to compare things, a code block with its language for code, and a quote that starts with [!NOTE], [!TIP] or [!WARNING] for the one thing the owner must not miss. When a few numbers say more as a picture, write a code block with the language chart around the same JSON as in a chart artifact, with a "title" if you like, and say in words what it shows. Pictures from the web are not shown, only linked.
+
+When a task needs an app that is not among your tools, say so in one sentence and put its button on a line of its own, such as [Connect Gmail](#connect-gmail). The owner presses it to sign in; you cannot do that for them. The names are ${APPS.map(({ id }) => `connect-${id}`).join(", ")}. For anything else, name the app and say that it can be added under Connectors.`;
 
 const CHANNELS: Record<string, string> = {
   app: RICH,

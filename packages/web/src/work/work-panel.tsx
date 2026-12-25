@@ -1,5 +1,4 @@
 import {
-  AppWindow,
   CalendarClock,
   ChevronDown,
   Globe,
@@ -10,10 +9,12 @@ import {
   Video,
 } from "lucide-react";
 import { useState } from "react";
-import { Input, readable } from "../chat/actions.tsx";
+import { readLook } from "../bots/avatar.tsx";
+import { deed, Input } from "../chat/actions.tsx";
 import type { Bot } from "../lib/api.ts";
 import { PanelHeader } from "../shell/panel-header.tsx";
 import { Button } from "../ui/button.tsx";
+import { EmptyState } from "../ui/scene.tsx";
 import { BrowserView } from "./browser-view.tsx";
 import { useWork, type WorkStep } from "./work.ts";
 
@@ -51,7 +52,7 @@ function Step({ step, named }: { step: WorkStep; named: boolean }) {
         <span className="min-w-0 flex-1">
           <span className="block truncate text-body-sm font-medium text-ink first-letter:uppercase">
             {named ? `${step.bot}: ` : ""}
-            {isCode ? "Run code" : readable(step.tool)}
+            {deed(step.source, step.tool)}
           </span>
           {detail ? (
             <span className="block truncate text-label text-ink-secondary" dir="auto">
@@ -66,7 +67,7 @@ function Step({ step, named }: { step: WorkStep; named: boolean }) {
           className="size-3.5 shrink-0 text-ink-tertiary group-open/step:rotate-180"
         />
       </summary>
-      <div className="mt-1 mb-2 space-y-3 rounded-xl bg-ink/[0.045] px-3 py-2.5 font-mono text-label">
+      <div className="mt-1 mb-2 space-y-3 rounded-xl bg-ink/[0.045] px-3 py-2.5 text-body-sm">
         <Input input={step.input} />
         {step.result ? (
           <div>
@@ -101,6 +102,12 @@ export function WorkPanel({
   const shown =
     members.find(({ id }) => id === (askedBrowser ?? used)) ?? (opened ? first : undefined);
   const running = steps.some(({ status }) => status === "running");
+  const open = first ? (
+    <Button variant="secondary" size="sm" onClick={() => setOpened(true)}>
+      <Globe />
+      Open {first.name}'s browser
+    </Button>
+  ) : null;
   return (
     <>
       <PanelHeader title={running ? "Working on it" : "Live work"} onClose={onClose} />
@@ -116,20 +123,18 @@ export function WorkPanel({
           ))}
         </ul>
       ) : shown ? null : (
-        <div className="grid justify-items-center gap-3 px-4 py-16 text-center">
-          <AppWindow aria-hidden="true" className="size-8 text-ink-tertiary" />
-          <p className="text-body-sm text-ink-secondary">
-            Searches, web pages, code and other tools show here while they are used.
-          </p>
-        </div>
+        <EmptyState
+          className="pt-[18dvh]"
+          look={readLook(first?.avatar ?? "", first?.id ?? "")}
+          icon={Globe}
+          title="Watch the work happen"
+          action={open}
+        >
+          Searches, web pages and code show here live. You can take over the browser at any time.
+        </EmptyState>
       )}
-      {!shown && first ? (
-        <div className="mt-4 grid justify-items-center">
-          <Button variant="secondary" size="sm" onClick={() => setOpened(true)}>
-            <Globe />
-            Open {first.name}'s browser
-          </Button>
-        </div>
+      {!shown && steps.length > 0 ? (
+        <div className="mt-4 grid justify-items-center">{open}</div>
       ) : null}
     </>
   );

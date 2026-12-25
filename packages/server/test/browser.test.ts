@@ -72,3 +72,26 @@ it("removes the sign-ins of deleted bots and keeps those of the others", async (
   await new BrowserTools(join(dir, "never-made")).keepOnly([]);
   rmSync(dir, { recursive: true });
 });
+
+it("lists what a search found, opens only what was found, and only web pages", async () => {
+  const tools = new BrowserTools(tmpdir(), async () => ({
+    pages: [
+      { title: "Night trains", url: "https://example.com/trains" },
+      { title: "Trick", url: "javascript:alert(1)" },
+    ],
+    summary: "There are three.",
+  }));
+  const { text } = await tools.call("search", { query: "trains" }, undefined, "bot");
+  expect(text).toContain("[ref=r1] Night trains: https://example.com/trains");
+  expect(text).toContain("There are three.");
+  expect(text).not.toContain("javascript:");
+  // Nothing was found under this number, or by another bot.
+  for (const [ref, bot] of [
+    ["r2", "bot"],
+    ["r1", "other"],
+  ] as const) {
+    const failure = await tools.call("follow", { ref }, undefined, bot).catch((error) => error);
+    expect(failure).toBeInstanceOf(NotStartedError);
+  }
+  await tools.close();
+});

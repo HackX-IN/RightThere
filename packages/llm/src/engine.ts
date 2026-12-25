@@ -6,6 +6,8 @@ export interface Engine {
   models(signal?: AbortSignal): Promise<ModelInfo[]>;
   /** Streams one reply. Aborting the signal stops the work and rejects with the abort reason. */
   run(request: EngineRequest, signal?: AbortSignal): AsyncIterable<EngineEvent>;
+  /** Searches the web on the owner's plan. Left out where the provider has no such thing. */
+  search?(query: string, signal?: AbortSignal): Promise<FoundOnWeb>;
 }
 
 export interface ModelInfo {
@@ -84,6 +86,13 @@ export interface EngineRequest {
 
 export type EngineEvent =
   { type: "text"; text: string } | { type: "done"; inputTokens: number; outputTokens: number };
+
+/** What a provider's own web search found. All of it is text from outside. */
+export interface FoundOnWeb {
+  pages: { title: string; url: string }[];
+  /** What the pages say, in short. */
+  summary: string;
+}
 
 export type EngineErrorCode =
   | "not_installed"

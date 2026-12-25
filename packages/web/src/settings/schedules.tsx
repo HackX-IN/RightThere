@@ -4,6 +4,7 @@ import { CalendarClock, Plus } from "lucide-react";
 import { useState } from "react";
 import { BotAvatar, readLook } from "../bots/avatar.tsx";
 import { api, errorText, useBots, useSave } from "../lib/api.ts";
+import { DAYS, describeRule, nextText, WEEK, WORKDAYS } from "../lib/rule.ts";
 import { separatorTime } from "../lib/time.ts";
 import { AppLogo } from "../ui/app-logo.tsx";
 import { Button } from "../ui/button.tsx";
@@ -17,30 +18,6 @@ import { Subpage } from "./subpage.tsx";
 
 type Schedule = Awaited<ReturnType<typeof api.schedules.list>>[number];
 type Rule = Schedule["rule"];
-
-const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-const WORKDAYS = [1, 2, 3, 4, 5];
-/** The week starts on Monday, but Sunday is day 0. */
-const WEEK = [1, 2, 3, 4, 5, 6, 0];
-
-export function describeRule(rule: Rule): string {
-  if (rule.repeat === "hours") {
-    return rule.every === 1 ? "Every hour" : `Every ${rule.every} hours`;
-  }
-  if (rule.repeat === "once") {
-    const day = new Date(`${rule.date}T00:00`).toLocaleDateString([], { dateStyle: "medium" });
-    return `${day} at ${rule.time}`;
-  }
-  if (rule.repeat === "monthly") return `Every month on day ${rule.day} at ${rule.time}`;
-  const days = WEEK.filter((day) => rule.days.includes(day));
-  const which =
-    days.length === 7
-      ? "Every day"
-      : days.join() === WORKDAYS.join()
-        ? "Every weekday"
-        : days.map((day) => DAYS[day]).join(", ");
-  return `${which} at ${rule.time}`;
-}
 
 const OUTCOMES = {
   missed: { text: "Missed, the computer was off", dot: "bg-warning" },
@@ -96,9 +73,7 @@ export function ScheduleSettings({ onOpen }: { onOpen: (threadId: string) => voi
                   <span className="block truncate text-body">{schedule.title}</span>
                   <span className="block text-body-sm text-ink-secondary">
                     {describeRule(schedule.rule)}
-                    {schedule.nextAt
-                      ? ` · Next ${new Date(schedule.nextAt).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" })}`
-                      : ""}
+                    {schedule.nextAt ? ` · ${nextText(schedule.nextAt)}` : ""}
                   </span>
                 </button>
                 <Switch

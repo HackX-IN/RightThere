@@ -6,6 +6,7 @@ import { api, type Bot, isLive, useMeetings, useSave, useThreads, useVoice } fro
 import { shortcutKey } from "../lib/keys.ts";
 import { Lazy, lazyPart, loadParts } from "../lib/lazy-part.tsx";
 import { useLive } from "../lib/live.ts";
+import { preference } from "../lib/preferences.ts";
 import type { SettingsSection } from "../settings/sections.ts";
 import { CallClient } from "../voice/call-client.ts";
 import { useShowBrowser, useWork } from "../work/work.ts";
@@ -127,7 +128,7 @@ export function Shell({ bots, onSignOut }: { bots: Bot[]; onSignOut: () => void 
   const startCall = () => {
     const phase = call?.client.state().phase;
     if (phase && phase !== "ended") return setStage("call");
-    if (thread?.kind !== "direct" || !firstBot) return;
+    if (preference("calls") === "off" || thread?.kind !== "direct" || !firstBot) return;
     // Without the speech model there is nothing to talk to yet.
     if (!voice.data?.hearing.ready) return setSettings("voice");
     const client = new CallClient(() => api.calls.start({ threadId: thread.id }));
@@ -143,7 +144,16 @@ export function Shell({ bots, onSignOut }: { bots: Bot[]; onSignOut: () => void 
   const client = call?.client;
   useEffect(() => () => client?.hangUp(), [client]);
 
-  const startChat = () => firstBot && !newChat.isPending && newChat.mutate(firstBot.id);
+  const startChat = () => {
+    if (!firstBot || newChat.isPending) return;
+    // One that nobody has written in is as good as a new one.
+    const unused = threads.data?.find(
+      ({ kind, botIds, last, title }) =>
+        kind === "direct" && botIds[0] === firstBot.id && !last && title === "New chat",
+    );
+    if (unused) open(unused.id);
+    else newChat.mutate(firstBot.id);
+  };
   const shortcuts = useRef<Record<string, () => void>>({});
   shortcuts.current = {
     ",": () => setSettings("general"),
@@ -280,6 +290,9 @@ export function Shell({ bots, onSignOut }: { bots: Bot[]; onSignOut: () => void 
             onClose={() => setPanel(null)}
             onOpen={open}
             onOpenTools={() => setSettings("tools")}
+            onOpenSchedules={() => setSettings("schedules")}
+            onNewChat={startChat}
+            onOpenWork={() => toggle("work")}
           />
         ) : null}
       </SidePanel>

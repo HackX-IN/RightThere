@@ -34,6 +34,7 @@ import { BotAvatar, readLook, writeLook } from "./avatar.tsx";
 import { InlineName } from "./inline-name.tsx";
 import { LookPicker } from "./look-picker.tsx";
 import { ModelPicker } from "./model-picker.tsx";
+import { PanelHome } from "./panel-home.tsx";
 
 type Change = Omit<Parameters<typeof api.bots.update>[0], "id">;
 
@@ -43,21 +44,23 @@ export function BotPanel({
   onClose,
   onOpen,
   onOpenTools,
+  onOpenSchedules,
+  onNewChat,
+  onOpenWork,
 }: {
   bot: Bot;
   thread: Thread;
   onClose: () => void;
   onOpen: (threadId: string) => void;
   onOpenTools: () => void;
+  onOpenSchedules: () => void;
+  onNewChat: () => void;
+  onOpenWork: () => void;
 }) {
   const [dialog, setDialog] = useState<"duplicate" | "delete" | "delete-chat" | null>(null);
   const [tab, setTab] = useState<Tab>("Details");
   const artifacts = useArtifacts(thread.id);
   const save = useSave((change: Change) => api.bots.update({ id: bot.id, ...change }));
-  const newChat = useSave(
-    () => api.threads.create({ title: "New chat", botIds: [bot.id] }),
-    ({ id }) => onOpen(id),
-  );
   const remove = useSave(
     () => api.bots.delete({ id: bot.id }),
     () => openThread(null),
@@ -75,9 +78,7 @@ export function BotPanel({
               <MoreHorizontal />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-52">
-              <DropdownMenuItem onClick={() => newChat.mutate(undefined)}>
-                New chat with {bot.name}
-              </DropdownMenuItem>
+              <DropdownMenuItem onClick={onNewChat}>New chat with {bot.name}</DropdownMenuItem>
               <DropdownMenuItem onClick={() => setDialog("duplicate")}>
                 Duplicate bot
               </DropdownMenuItem>
@@ -116,6 +117,17 @@ export function BotPanel({
       <Tabs value={tab} onChange={setTab} />
       <div className="mt-5 space-y-6">
         {tab === "Details" ? (
+          <PanelHome
+            bot={bot}
+            thread={thread}
+            onOpen={onOpen}
+            onNewChat={onNewChat}
+            onOpenTools={onOpenTools}
+            onOpenSchedules={onOpenSchedules}
+            onOpenWork={onOpenWork}
+          />
+        ) : null}
+        {tab === "Settings" ? (
           <>
             <ModelSettings bot={bot} onChange={(change) => save.mutate(change)} />
             <LongText
@@ -182,7 +194,7 @@ export function BotPanel({
   );
 }
 
-const TABS = ["Details", "Memory", "Library"] as const;
+const TABS = ["Details", "Memory", "Library", "Settings"] as const;
 type Tab = (typeof TABS)[number];
 
 function Tabs({ value, onChange }: { value: Tab; onChange: (tab: Tab) => void }) {

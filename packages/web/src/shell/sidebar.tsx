@@ -1,6 +1,7 @@
 // Adapted from Rakazo (https://github.com/elie222/rakazo), commit a167bc0, and OpenMausBot (https://github.com/milind-soni/openmausbot), commit 5998f3b, both Apache-2.0. Changed for RightThere; see NOTICE.
 import {
   ChevronLeft,
+  ChevronRight,
   LogOut,
   MoreHorizontal,
   Pencil,
@@ -14,7 +15,7 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { type CSSProperties, useEffect, useRef, useState } from "react";
+import { type CSSProperties, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { BotAvatar, GroupAvatar, type Mood, readLook } from "../bots/avatar.tsx";
 import { READY_BOTS, type ReadyBot } from "../bots/ready-bots.ts";
 import { api, type Bot, type Thread, useSave } from "../lib/api.ts";
@@ -114,12 +115,12 @@ export function Sidebar(props: Props) {
     return () => removeEventListener("keydown", open);
   }, []);
   const pinned = pins.flatMap((id) => threads?.find((thread) => thread.id === id) ?? []);
-  const row = (thread: Thread) => (
+  const row = (thread: Thread, shape?: "sub") => (
     <Row
       key={thread.id}
       {...props}
       thread={thread}
-      shape={mini ? "mini" : pins.includes(thread.id) ? "tile" : "row"}
+      shape={shape ?? (mini ? "mini" : pins.includes(thread.id) ? "tile" : "row")}
       pinned={pins.includes(thread.id)}
       onPin={() => togglePin(thread.id)}
     />
@@ -178,16 +179,22 @@ export function Sidebar(props: Props) {
         >
           {pinned.length > 0 ? (
             <div className={mini ? "contents" : "mb-1 flex flex-wrap justify-center gap-1"}>
-              {pinned.map(row)}
+              {pinned.map((thread) => row(thread))}
             </div>
           ) : null}
-          {rest?.filter(({ kind }) => kind === "direct").map(row)}
+          {byBot(rest ?? []).map((chats) => {
+            const [newest] = chats;
+            if (!newest) return null;
+            if (chats.length === 1) return row(newest);
+            if (mini) return row(chats.find(({ id }) => id === props.openId) ?? newest);
+            return <BotChats key={newest.botIds[0]} {...props} chats={chats} row={row} />;
+          })}
           {groups.length > 0 && !mini ? (
             <h2 className="flex items-center gap-2 px-2 pt-4 pb-1.5 text-label font-medium text-ink-secondary after:h-px after:flex-1 after:bg-edge">
               Group chats
             </h2>
           ) : null}
-          {groups.map(row)}
+          {groups.map((thread) => row(thread))}
           {threads === undefined && !props.failed && !mini
             ? [0, 1, 2].map((index) => (
                 <div key={index} className="flex h-[54px] items-center gap-2.5 px-2">
@@ -331,6 +338,110 @@ function Badge({ thread, unread, tile }: { thread: Thread; unread: boolean; tile
   ) : null;
 }
 
+/** The chats with one bot together, in the order of their newest message. */
+export function byBot(threads: Thread[]): Thread[][] {
+  const groups = new Map<string, Thread[]>();
+  for (const thread of threads) {
+    if (thread.kind !== "direct") continue;
+    const key = thread.botIds[0] ?? thread.id;
+    groups.set(key, [...(groups.get(key) ?? []), thread]);
+  }
+  return [...groups.values()];
+}
+
+const SHOWN_CHATS = 5;
+
+/** One bot with several chats: its newest message, and the chats below when it is unfolded. */
+function BotChats({
+  chats,
+  row,
+  bots,
+  openId,
+  seen,
+  connected,
+  onOpen,
+}: Props & { chats: Thread[]; row: (thread: Thread, shape: "sub") => ReactNode }) {
+  const [newest] = chats;
+  const botId = newest?.botIds[0] ?? "";
+  const bot = bots.find(({ id }) => id === botId);
+  const inside = chats.some(({ id }) => id === openId);
+  // Unfolded while one of them is open, until the owner says otherwise.
+  const [choice, setChoice] = useState<boolean | null>(null);
+  const [all, setAll] = useState(false);
+  const unfolded = choice ?? inside;
+  const id = useId();
+  if (!newest || !bot) return null;
+  const unread = chats.filter((chat) => isUnread(chat, seen)).length;
+  const busy = chats.find(({ last }) => last?.status === "running" || last?.status === "queued");
+  const shown = chats.filter((chat, index) => all || index < SHOWN_CHATS || chat.id === openId);
+  return (
+    <div className="shrink-0">
+      <div
+        className={`group/row relative rounded-xl ${inside && !unfolded ? "bg-raised [--tile:var(--raised)]" : "[--tile:var(--panel)] hover:bg-ink/[0.06] hover:[--tile:color-mix(in_srgb,var(--panel),var(--ink)_6%)]"}`}
+      >
+        <button
+          type="button"
+          onClick={() => {
+            setChoice(true);
+            if (!inside) onOpen(newest.id);
+          }}
+          className="press flex h-[54px] w-full items-center gap-2.5 rounded-xl ps-2 pe-9 text-start outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus"
+        >
+          <span className="relative shrink-0">
+            <BotAvatar
+              look={readLook(bot.avatar, bot.id)}
+              size={36}
+              mood={moodOf(busy ?? newest, connected)}
+            />
+            <Badge thread={busy ?? newest} unread={unread > 0} tile={false} />
+          </span>
+          <span className="block min-w-0 flex-1">
+            <span className="flex items-center gap-1.5">
+              <span dir="auto" className="min-w-0 truncate text-body font-medium">
+                {bot.name}
+              </span>
+              {unread > 0 ? <span className="sr-only"> (unread)</span> : null}
+              <span className="ms-auto shrink-0 text-label text-ink-tertiary tabular-nums">
+                {rosterTime(newest.updatedAt)}
+              </span>
+            </span>
+            <span dir="auto" className="block truncate text-body-sm text-ink-secondary">
+              {unfolded ? `${chats.length} chats` : previewOf(newest)}
+            </span>
+          </span>
+        </button>
+        <button
+          type="button"
+          aria-expanded={unfolded}
+          aria-controls={id}
+          aria-label={`Chats with ${bot.name}`}
+          onClick={() => setChoice(!unfolded)}
+          className="absolute end-1.5 top-1/2 grid size-7 -translate-y-1/2 place-items-center rounded-lg text-ink-tertiary outline-none hover:bg-ink/[0.08] hover:text-ink focus-visible:outline-2 focus-visible:outline-focus"
+        >
+          <ChevronRight
+            aria-hidden="true"
+            className={`size-4 transition-transform duration-200 motion-reduce:transition-none ${unfolded ? "rotate-90" : "rtl:-scale-x-100"}`}
+          />
+        </button>
+      </div>
+      {unfolded ? (
+        <div id={id} className="mt-0.5 mb-1 animate-rise space-y-px ps-[46px]">
+          {shown.map((chat) => row(chat, "sub"))}
+          {chats.length > SHOWN_CHATS ? (
+            <button
+              type="button"
+              onClick={() => setAll(!all)}
+              className="h-7 rounded-lg px-2.5 text-label text-ink-secondary outline-none hover:text-ink focus-visible:outline-2 focus-visible:outline-focus"
+            >
+              {all ? "Show fewer" : `Show ${chats.length - SHOWN_CHATS} more`}
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 function Row({
   thread,
   bots,
@@ -344,7 +455,7 @@ function Row({
   onPin,
 }: Props & {
   thread: Thread;
-  shape: "row" | "tile" | "mini";
+  shape: "row" | "tile" | "mini" | "sub";
   pinned: boolean;
   onPin: () => void;
 }) {
@@ -381,7 +492,9 @@ function Row({
   const button = (
     <ContextMenuTrigger
       render={<button type="button" />}
-      aria-label={shape === "row" ? undefined : `${name}${unread ? " (unread)" : ""}`}
+      aria-label={
+        shape === "row" || shape === "sub" ? undefined : `${name}${unread ? " (unread)" : ""}`
+      }
       aria-current={selected ? "page" : undefined}
       onClick={() => onOpen(thread.id)}
       className={cn(
@@ -392,9 +505,31 @@ function Row({
         shape === "tile" && "h-[88px] w-[95px] flex-col justify-end px-2 pt-1 pb-1",
         shape === "mini" && "mx-auto size-13 shrink-0 justify-center",
         shape === "row" && "h-[54px] w-full gap-2.5 px-2",
+        shape === "sub" && "h-8 w-full gap-2 rounded-lg px-2.5",
       )}
     >
-      {face}
+      {shape === "sub" ? (
+        <>
+          {unread || mood === "thinking" ? (
+            <span
+              aria-hidden="true"
+              className={`size-1.5 shrink-0 rounded-full bg-blue ${unread ? "" : "animate-pulse"}`}
+            />
+          ) : null}
+          <span
+            dir="auto"
+            className={`min-w-0 flex-1 truncate text-body-sm ${selected || unread ? "font-medium text-ink" : "text-ink-secondary"}`}
+          >
+            {direct && thread.title === name ? "First chat" : thread.title}
+          </span>
+          {unread ? <span className="sr-only"> (unread)</span> : null}
+          <span className="shrink-0 text-label text-ink-tertiary tabular-nums group-focus-within/row:opacity-0 group-hover/row:opacity-0">
+            {rosterTime(thread.updatedAt)}
+          </span>
+        </>
+      ) : (
+        face
+      )}
       {shape === "tile" ? (
         <span dir="auto" className="w-full truncate text-center text-label">
           {name}
@@ -455,11 +590,11 @@ function Row({
             ))}
           </ContextMenuContent>
         </ContextMenu>
-        {shape === "row" ? (
+        {shape === "row" || shape === "sub" ? (
           <DropdownMenu>
             <DropdownMenuTrigger
               aria-label={`More for ${name}`}
-              className="absolute end-[5px] top-[7px] grid size-6 place-items-center rounded-lg text-ink-secondary opacity-0 outline-none group-hover/row:opacity-100 hover:bg-ink/[0.08] hover:text-ink focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-focus data-popup-open:opacity-100"
+              className={`absolute end-[5px] ${shape === "sub" ? "top-1" : "top-[7px]"} grid size-6 place-items-center rounded-lg text-ink-secondary opacity-0 outline-none group-hover/row:opacity-100 hover:bg-ink/[0.08] hover:text-ink focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-focus data-popup-open:opacity-100`}
             >
               <MoreHorizontal className="size-4" aria-hidden="true" />
             </DropdownMenuTrigger>

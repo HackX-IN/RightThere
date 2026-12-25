@@ -1,6 +1,7 @@
 import { EventEmitter } from "node:events";
 import { readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
+import type { FoundOnWeb } from "@rightthere/llm";
 import type { BrowserContext, Locator, Page } from "playwright-core";
 import { z } from "zod";
 import { browserEngine, PublicProxy, withInstalledBrowser } from "./chrome.ts";
@@ -12,14 +13,19 @@ const ACT_MS = 10_000;
 const MAX_PAGE_CHARS = 40_000;
 const CLOSED =
   "Your browser was closed before the page was ready. Tell the owner, and try again if they want.";
-/** DuckDuckGo asks a browser without a window whether it is a person. */
+/**
+ * Only for providers without a search of their own: it often finds little for a browser without a
+ * window, and DuckDuckGo and Brave ask whether it is a person.
+ */
 const SEARCH = "https://www.bing.com/search?q=";
 
 const ref = z.string().regex(/^(f\d+)?e\d+$/, "Use the ref from the page, such as e12.");
 const page = z.string().max(4000);
 const inputs = {
   search: z.object({ query: z.string().min(1).max(300) }),
-  follow: z.object({ ref }),
+  follow: z.object({
+    ref: z.string().regex(/^(r\d+|(f\d+)?e\d+)$/, "Use the ref of the link, such as r1 or e12."),
+  }),
   read: z.object({}),
   back: z.object({}),
   open: z.object({ address: z.string().max(4000) }),
@@ -29,11 +35,13 @@ const inputs = {
 
 const TOOLS: Record<keyof typeof inputs, { description: string; safe?: true; changes?: true }> = {
   search: {
-    description: "Searches the web in your own browser and returns the results as a page.",
+    description:
+      "Searches the web and returns what the pages say in short, with a ref for each page. Open the best one with follow when details matter.",
     safe: true,
   },
   follow: {
-    description: "Opens a link of the current page, given by its ref, and returns the new page.",
+    description:
+      "Opens a search result or a link of the current page, given by its ref, and returns the new page.",
     safe: true,
   },
   read: {
@@ -57,6 +65,13 @@ const TOOLS: Record<keyof typeof inputs, { description: string; safe?: true; cha
   },
 };
 
+/** Searches on the plan of the bot's own provider. Undefined when that has no search. */
+export type WebSearch = (
+  botId: string,
+  query: string,
+  signal?: AbortSignal,
+) => Promise<FoundOnWeb | undefined>;
+
 /**
  * One browser per bot, with its own sign-ins. It has no window of its own: the owner watches it and
  * takes over inside the app. See `BrowserViews`.
@@ -68,10 +83,14 @@ export class BrowserTools implements ToolSource {
   readonly #held = new Map<string, number>();
   readonly #open = new Map<string, Promise<BrowserContext>>();
   readonly #idle = new Map<string, NodeJS.Timeout>();
+  /** The addresses that each bot found last, so that it can open them without writing them itself. */
+  readonly #found = new Map<string, string[]>();
+  readonly #webSearch: WebSearch | undefined;
   #proxy: Promise<{ proxy: PublicProxy; server: string }> | undefined;
 
-  constructor(dir: string) {
+  constructor(dir: string, webSearch?: WebSearch) {
     this.#dir = dir;
+    this.#webSearch = webSearch;
   }
 
   async list() {
@@ -87,10 +106,17 @@ export class BrowserTools implements ToolSource {
   async call(
     tool: string,
     input: Record<string, unknown>,
-    _signal?: AbortSignal,
+    signal?: AbortSignal,
     botId?: string,
   ): Promise<CallResult> {
     if (!botId) throw new NotStartedError("No bot.");
+    if (tool === "search") {
+      const { query } = inputs.search.parse(input);
+      const found = await this.#webSearch?.(botId, query, signal).catch(() => {
+        signal?.throwIfAborted();
+      });
+      if (found?.pages.length) return { text: this.#results(botId, found) };
+    }
     if (this.#held.has(botId)) {
       throw new NotStartedError(
         "The owner is using your browser right now. Ask them to hand it back when they are done.",
@@ -107,6 +133,21 @@ export class BrowserTools implements ToolSource {
     }
   }
 
+  #results(botId: string, { pages, summary }: FoundOnWeb): string {
+    const shown = pages.flatMap(({ title, url }) => {
+      const address = URL.parse(url);
+      return address && /^https?:$/.test(address.protocol) ? [{ title, url: address.href }] : [];
+    });
+    this.#found.set(
+      botId,
+      shown.map(({ url }) => url),
+    );
+    const list = shown.map(({ title, url }, index) => `- [ref=r${index + 1}] ${title}: ${url}`);
+    // The marks point at passages that are not here.
+    const text = summary.replace(/\s*\(\[[\d\-, ]+\]\)/g, "").slice(0, MAX_PAGE_CHARS);
+    return `${text}\n\nPages:\n${list.join("\n")}`;
+  }
+
   async #act(tool: string, input: Record<string, unknown>, botId: string): Promise<CallResult> {
     const current = await this.#page(botId);
     if (tool === "search") {
@@ -115,11 +156,13 @@ export class BrowserTools implements ToolSource {
     } else if (tool === "open") {
       await visit(current, webAddress(inputs.open.parse(input).address));
     } else if (tool === "follow") {
-      const link = await find(current, inputs.follow.parse(input).ref);
-      const address = await link.evaluate((node) => {
-        const found = (node as Element).closest("a[href]");
-        return found ? (found as HTMLAnchorElement).href : "";
-      });
+      const wanted = inputs.follow.parse(input).ref;
+      const address = wanted.startsWith("r")
+        ? this.#found.get(botId)?.[Number(wanted.slice(1)) - 1]
+        : await (await find(current, wanted)).evaluate((node) => {
+            const found = (node as Element).closest("a[href]");
+            return found ? (found as HTMLAnchorElement).href : "";
+          });
       if (!address) throw new NotStartedError("This is not a link. Use click for it.");
       await visit(current, webAddress(unwrapped(address)));
     } else if (tool === "back") {

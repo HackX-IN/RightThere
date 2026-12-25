@@ -436,7 +436,7 @@ body,
   h4,
   h5,
   h6 {
-    margin: 18px 0 6px;
+    margin: 16px 0 6px;
     text-wrap: balance;
     font-size: 15px;
     font-weight: 600;
@@ -444,12 +444,12 @@ body,
   }
   h1 {
     font-size: 20px;
-    font-weight: 500;
+    font-weight: 600;
     line-height: 28px;
   }
   h2 {
     font-size: 17px;
-    font-weight: 500;
+    font-weight: 600;
     line-height: 24px;
   }
   ul {
@@ -478,6 +478,15 @@ body,
     position: relative;
     list-style: none;
   }
+  .connect-card {
+    display: block;
+    max-width: 25rem;
+    margin: 4px 0;
+    border-radius: 14px;
+    background: var(--menu);
+    padding: 12px 14px;
+    box-shadow: 0 0 0 0.5px var(--hairline);
+  }
   .task-box {
     position: absolute;
     inset-inline-start: -1.375rem;
@@ -486,11 +495,11 @@ body,
     width: 16px;
     height: 16px;
     place-items: center;
-    border-radius: 5px;
+    border-radius: 999px;
     box-shadow: inset 0 0 0 1.5px var(--ink-tertiary);
   }
   .task-box:has(svg) {
-    background: var(--ink);
+    background: var(--success);
     color: var(--app);
     box-shadow: none;
   }
@@ -685,6 +694,13 @@ body,
     color: var(--ink);
     white-space: normal;
   }
+  /* On the page itself a card needs a tone of its own. */
+  .free-reply & .rich-card {
+    background: color-mix(in srgb, var(--ink) 3.5%, var(--app));
+  }
+  .free-reply & th {
+    background: color-mix(in srgb, var(--ink) 7%, var(--app));
+  }
   /* Above the content, so that a coloured line or a table head does not cover it. */
   .rich-card::after {
     position: absolute;
@@ -696,6 +712,9 @@ body,
   }
   .chart-card {
     width: 40rem;
+  }
+  .free-reply & .chart-card {
+    width: 100%;
   }
   .chart-card :is(ul, li) {
     margin: 0;

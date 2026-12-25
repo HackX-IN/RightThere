@@ -14,6 +14,7 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "../ui/dropdown-menu.tsx";
+import { EngineLogo } from "../ui/engine-logo.tsx";
 import { effortName, SEARCH_FROM } from "./model-picker.tsx";
 
 type Model = NonNullable<ReturnType<typeof useModels>["data"]>[number];
@@ -70,7 +71,14 @@ export function ModelMenu({ bot }: { bot: Bot }) {
             className="max-w-60 min-w-0 gap-1.5 font-normal max-md:hidden"
             aria-label={`Model: ${label}${isLost ? ", not connected" : ""}`}
           >
-            {isLost ? <span className="size-2 shrink-0 rounded-full bg-warning" /> : null}
+            {isLost ? (
+              <span className="size-2 shrink-0 rounded-full bg-warning" />
+            ) : (
+              <EngineLogo
+                engine={bot.engine}
+                className="size-4 rounded-none bg-transparent [&_svg]:size-4"
+              />
+            )}
             <span className="truncate">{label}</span>
             {bot.effort ? (
               <span className="text-ink-tertiary">{effortName(bot.effort)}</span>

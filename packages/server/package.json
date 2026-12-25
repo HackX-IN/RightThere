@@ -6,6 +6,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./app-catalog": "./src/app-catalog.ts",
     "./server-origin": "./src/server-origin.ts"
   },
   "scripts": {

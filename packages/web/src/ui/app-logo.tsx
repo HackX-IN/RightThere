@@ -1,16 +1,23 @@
-import { Globe, type LucideIcon } from "lucide-react";
+import { CalendarClock, Globe, type LucideIcon, NotebookPen, Palette } from "lucide-react";
 import type { ReactNode } from "react";
 import {
+  siAirtable,
   siAnthropic,
+  siAtlassian,
   siClaude,
+  siClickup,
   siElevenlabs,
   siGithub,
   siGooglegemini,
   siGooglemeet,
+  siIntercom,
   siLinear,
+  siMiro,
   siNotion,
   siOpenrouter,
+  siSentry,
   siTelegram,
+  siVercel,
 } from "simple-icons";
 import { cn } from "../lib/utils.ts";
 
@@ -56,6 +63,34 @@ const LOGOS: Record<string, ReactNode> = {
       </text>
     </svg>
   ),
+  drive: (
+    <svg viewBox="0 0 87.3 78" aria-hidden="true">
+      <path
+        fill="#0066da"
+        d="m6.6 66.85 3.85 6.65c.8 1.4 1.95 2.5 3.3 3.3L27.5 53H0c0 1.55.4 3.1 1.2 4.5z"
+      />
+      <path
+        fill="#00ac47"
+        d="M43.65 25 29.9 1.2c-1.35.8-2.5 1.9-3.3 3.3l-25.4 44A9 9 0 0 0 0 53h27.5z"
+      />
+      <path
+        fill="#ea4335"
+        d="M73.55 76.8c1.35-.8 2.5-1.9 3.3-3.3l1.6-2.75 7.65-13.25c.8-1.4 1.2-2.95 1.2-4.5H59.798l5.852 11.5z"
+      />
+      <path
+        fill="#00832d"
+        d="M43.65 25 57.4 1.2C56.05.4 54.5 0 52.9 0H34.4c-1.6 0-3.15.45-4.5 1.2z"
+      />
+      <path
+        fill="#2684fc"
+        d="M59.8 53H27.5L13.75 76.8c1.35.8 2.9 1.2 4.5 1.2h50.8c1.6 0 3.15-.45 4.5-1.2z"
+      />
+      <path
+        fill="#ffba00"
+        d="m73.4 26.5-12.7-22c-.8-1.4-1.95-2.5-3.3-3.3L43.65 25 59.8 53h27.45c0-1.55-.4-3.1-1.2-4.5z"
+      />
+    </svg>
+  ),
   slack: (
     <svg viewBox="0 0 24 24" aria-hidden="true">
       <path
@@ -81,6 +116,18 @@ const LOGOS: Record<string, ReactNode> = {
   }),
   notion: plain(siNotion),
   linear: plain(siLinear, "#5e6ad2"),
+  atlassian: plain(siAtlassian, "#2684ff"),
+  clickup: plain(siClickup, "#7b68ee"),
+  airtable: plain(siAirtable, "#18bfff"),
+  intercom: plain(siIntercom),
+  miro: plain(siMiro),
+  vercel: plain(siVercel),
+  sentry: plain(siSentry),
+  // A word that nobody could read this small.
+  calcom: <CalendarClock className="text-ink-secondary" strokeWidth={1.75} />,
+  // Their marks are not free to use.
+  canva: <Palette className="text-ink-secondary" strokeWidth={1.75} />,
+  granola: <NotebookPen className="text-ink-secondary" strokeWidth={1.75} />,
   github: plain(siGithub),
   telegram: plain(siTelegram, "#26a5e4"),
   claude: plain(siClaude, "#d97757"),

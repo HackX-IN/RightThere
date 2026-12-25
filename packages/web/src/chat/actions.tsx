@@ -3,7 +3,9 @@ import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, ShieldCheck } from "lucide-react";
 import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import { api, errorText, type Message, useSave, useTools } from "../lib/api.ts";
+import { ruleText } from "../lib/rule.ts";
 import { clock } from "../lib/time.ts";
+import { SourceLogo, sourceLabel } from "../settings/source-look.tsx";
 import { Button } from "../ui/button.tsx";
 
 type Action = Message["actions"][number];
@@ -17,19 +19,84 @@ const STATES: Record<Exclude<Action["status"], "waiting">, { text: string; dot: 
   expired: { text: "Expired. Nothing was done", dot: "bg-ink-tertiary" },
 };
 
-export const readable = (tool: string) => tool.replace(/[_-]+/g, " ");
+export const readable = (tool: string) =>
+  tool
+    .replace(/([a-z])([A-Z])/g, "$1 $2")
+    .replace(/[_-]+/g, " ")
+    .toLowerCase();
+
+/** What a tool does, after "wants to". Anything not listed here is named as its service names it. */
+const DEEDS: Record<string, string> = {
+  "schedules add": "add a schedule",
+  "schedules remove": "remove a schedule",
+  "schedules list": "look at its schedules",
+  "meetings join": "join a meeting",
+  "meetings list": "look at its meetings",
+  "code run": "run code",
+  "browser search": "search the web",
+  "gmail create_draft": "draft an email",
+  "gmail send_message": "send an email",
+  "gmail reply": "answer an email",
+  "gmail trash_thread": "move an email to the trash",
+  "calendar create_event": "add an event to your calendar",
+  "calendar update_event": "change an event in your calendar",
+  "calendar delete_event": "delete an event from your calendar",
+  "calendar respond_to_event": "answer an invitation",
+};
+export const deed = (source: string, tool: string) => DEEDS[`${source} ${tool}`] ?? readable(tool);
+
+const isMoment = (value: unknown): value is string =>
+  typeof value === "string" && /^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(value);
+
+/** In words where that loses nothing. The owner has to be able to read all that they allow. */
+function Value({ name, value }: { name: string; value: unknown }): ReactNode {
+  if (typeof value === "boolean") return value ? "Yes" : "No";
+  if (isMoment(value) && !Number.isNaN(Date.parse(value))) {
+    const at = new Date(value);
+    return (
+      <span title={value}>{at.toLocaleString([], { dateStyle: "full", timeStyle: "short" })}</span>
+    );
+  }
+  if (typeof value === "string" || typeof value === "number") return String(value);
+  if (value === null || value === undefined) return "None";
+  if (name === "rule") {
+    const text = ruleText(value);
+    if (text) return text;
+  }
+  if (Array.isArray(value)) {
+    if (value.every((item) => typeof item !== "object")) return value.join(", ");
+    return value.map((item, index) => (
+      // biome-ignore lint/suspicious/noArrayIndexKey: what waits for approval never changes.
+      <span key={index} className="mt-1 block border-s-2 border-hairline ps-2.5">
+        <Value name="" value={item} />
+      </span>
+    ));
+  }
+  return Object.entries(value).map(([key, inner]) => (
+    <span key={key} className="block">
+      <span className="text-ink-tertiary">{readable(key)}: </span>
+      <Value name={key} value={inner} />
+    </span>
+  ));
+}
+
+const LABELS: Record<string, string> = { rule: "When", task: "What it does", url: "Link" };
 
 /** What the owner is about to allow, whole and unshortened. */
 export function Input({ input }: { input: Action["input"] }) {
   const entries = Object.entries(input);
   if (entries.length === 0) return <p className="text-ink-secondary">No further details.</p>;
   return (
-    <dl className="space-y-1.5">
+    <dl className="space-y-2">
       {entries.map(([name, value]) => (
         <div key={name}>
-          <dt className="text-ink-tertiary">{readable(name)}</dt>
-          <dd className="whitespace-pre-wrap wrap-anywhere">
-            {typeof value === "string" ? value : JSON.stringify(value, null, 2)}
+          <dt className="text-label text-ink-tertiary first-letter:uppercase">
+            {LABELS[name] ?? readable(name)}
+          </dt>
+          <dd
+            className={`whitespace-pre-wrap wrap-anywhere ${name === "code" ? "font-mono text-label" : ""}`}
+          >
+            <Value name={name} value={value} />
           </dd>
         </div>
       ))}
@@ -56,7 +123,7 @@ function Whole({ children }: { children: ReactNode }) {
     };
   }, []);
   return (
-    <div className="mt-2.5 rounded-xl bg-ink/[0.045] font-mono text-label">
+    <div className="mt-2.5 rounded-xl bg-ink/[0.045] text-body-sm">
       <div
         ref={box}
         className={`overflow-y-auto px-3 py-2 ${tall ? "max-h-[50dvh]" : "max-h-52"} ${more ? "[mask-image:linear-gradient(to_bottom,black_calc(100%-3rem),transparent)]" : ""}`}
@@ -84,10 +151,10 @@ export function Actions({ message }: { message: Message }) {
   );
   return settled.map(({ id, source, tool, input, state }) => (
     <details key={id} className="group/action mt-1.5 max-w-[35rem] text-body-sm">
-      <summary className="flex min-h-7 cursor-pointer list-none items-center gap-2 rounded-lg px-1 text-ink-secondary outline-none hover:text-ink focus-visible:outline-2 focus-visible:outline-focus">
+      <summary className="flex h-8 w-fit max-w-full cursor-pointer list-none items-center gap-2 rounded-full bg-ink/[0.035] px-3 text-ink-secondary shadow-[inset_0_0_0_0.5px_var(--hairline)] outline-none hover:bg-ink/[0.06] hover:text-ink focus-visible:outline-2 focus-visible:outline-focus">
         <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${state.dot}`} />
         <span className="truncate">
-          {readable(source)}: {readable(tool)}
+          {deed(source, tool).replace(/^./, (letter) => letter.toUpperCase())}
         </span>
         <span className="shrink-0 text-ink-tertiary">{state.text}</span>
         <ChevronDown
@@ -95,7 +162,7 @@ export function Actions({ message }: { message: Message }) {
           className="size-3.5 shrink-0 group-open/action:rotate-180"
         />
       </summary>
-      <div className="mt-1 rounded-xl bg-ink/[0.045] px-3 py-2 font-mono text-label">
+      <div className="mt-1 rounded-xl bg-ink/[0.045] px-3 py-2 text-body-sm">
         <Input input={input} />
       </div>
     </details>
@@ -143,13 +210,17 @@ export function ApprovalBar({ waiting }: { waiting: ReturnType<typeof useWaiting
         onClick={() => setOpen(!open)}
         className="flex w-full items-start gap-2.5 rounded-lg text-start outline-none focus-visible:outline-2 focus-visible:outline-focus"
       >
-        <ShieldCheck
-          aria-hidden="true"
-          className="mt-0.5 size-[18px] shrink-0 text-ink-secondary"
-        />
+        {source ? (
+          <SourceLogo source={source} />
+        ) : (
+          <ShieldCheck
+            aria-hidden="true"
+            className="mt-0.5 size-[18px] shrink-0 text-ink-secondary"
+          />
+        )}
         <span className="min-w-0 flex-1">
           <span className="block text-body-sm text-ink-secondary">
-            {readable(action.source)}
+            {source ? sourceLabel(source) : readable(action.source)}
             {waiting.length > 1 ? ` · 1 of ${waiting.length}` : ""} · Expires at{" "}
             <time dateTime={new Date(action.expiresAt).toISOString()} className="tabular-nums">
               {/* One from a scheduled task can wait until tomorrow. */}
@@ -159,7 +230,7 @@ export function ApprovalBar({ waiting }: { waiting: ReturnType<typeof useWaiting
             </time>
           </span>
           <span className="block text-body-lg font-medium wrap-anywhere">
-            {action.bot} wants to {readable(action.tool)}
+            {action.bot} wants to {deed(action.source, action.tool)}
           </span>
         </span>
         <ChevronDown
