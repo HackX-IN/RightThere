@@ -1,7 +1,7 @@
 # RightThere
 
 A free, open-source personal AI teammate for macOS and Windows. "I'm there, for anything."
-Owners run several bots that chat, remember, use tools, run on schedules, take voice calls, join
+Owners run several bots that chat, remember, use tools, run on schedules, hear voice messages, join
 meetings and answer on Telegram. Everything runs on the owner's PC unless they host it themselves.
 
 ## Start here

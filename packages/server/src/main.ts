@@ -19,7 +19,6 @@ import { createApp } from "./app.ts";
 import { Apps } from "./apps.ts";
 import { BrowserTools } from "./browser.ts";
 import { BROWSER_PATH, BrowserViews } from "./browser-view.ts";
-import { Calls } from "./calls.ts";
 import { Chat } from "./chat.ts";
 import { CodeRunner } from "./code-runner.ts";
 import { copyDaily, openOwnData } from "./db.ts";
@@ -28,11 +27,13 @@ import { Events } from "./events.ts";
 import { LISTEN_PATH, Listening } from "./listening.ts";
 import { meetJoiner } from "./meet.ts";
 import { Meetings, meetingTools } from "./meetings.ts";
+import { Mouth } from "./mouth.ts";
 import { createEngines } from "./providers.ts";
 import { Schedules, scheduleTools } from "./schedules.ts";
 import { bots } from "./schema.ts";
 import { serverOrigin } from "./server-origin.ts";
 import { SignIns } from "./sign-in.ts";
+import { refuse } from "./socket.ts";
 import { Telegram } from "./telegram.ts";
 import { addBuiltins, sourceOpener, ToolSettings } from "./tool-settings.ts";
 import { Toolbox } from "./toolbox.ts";
@@ -96,25 +97,10 @@ const toolbox = new Toolbox(
 const toolSettings = new ToolSettings(db, vault, toolbox, signIns, dataDir, connectors);
 const chat = new Chat(db, engines, events, toolbox);
 const schedules = new Schedules(db, chat, events);
-const publicOrigin = process.env.RIGHTTHERE_PUBLIC_URL
-  ? (serverOrigin(process.env.RIGHTTHERE_PUBLIC_URL) ?? undefined)
-  : undefined;
-const telegram = new Telegram(
-  { db, vault, chat, toolbox, events },
-  undefined,
-  publicOrigin && `${publicOrigin}/call.html`,
-);
+const telegram = new Telegram({ db, vault, chat, toolbox, events });
 const ears = new Ears(join(dataDir, "models", "parakeet-v3"), () => events.changed());
-const voices = new Voices(vault);
-const calls = new Calls({
-  db,
-  chat,
-  events,
-  toolbox,
-  ears,
-  voices,
-  fromTelegram: (data) => telegram.openPage(data),
-});
+const mouth = new Mouth(join(dataDir, "models", "piper"), () => events.changed());
+const voices = new Voices(vault, fetch, mouth);
 const listening = new Listening();
 const meetings = new Meetings({
   db,
@@ -159,7 +145,7 @@ const app = createApp({
     telegram,
     ears,
     voices,
-    calls,
+    mouth,
     meetings,
     browser,
     browserViews,
@@ -179,9 +165,11 @@ const upgrades = new Map<string, Listening | BrowserViews>([
   [LISTEN_PATH, listening],
   [BROWSER_PATH, browserViews],
 ]);
-server.on("upgrade", (request: IncomingMessage, socket: Duplex, head: Buffer) =>
-  (upgrades.get(request.url ?? "") ?? calls).upgrade(request, socket, head, { hosts, origins }),
-);
+server.on("upgrade", (request: IncomingMessage, socket: Duplex, head: Buffer) => {
+  const at = upgrades.get(request.url ?? "");
+  if (at) at.upgrade(request, socket, head, { hosts, origins });
+  else refuse(socket);
+});
 // One forgotten failure must not end every bot. Its message may hold content, so only its place is kept.
 process.on("unhandledRejection", (reason) => {
   const place =
@@ -214,7 +202,6 @@ async function close(): Promise<void> {
   closing = true;
   schedules.stop();
   telegram.close();
-  calls.close();
   browserViews.close();
   await stopCopies();
   await meetings.close();

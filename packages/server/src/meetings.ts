@@ -1,6 +1,5 @@
 import { and, desc, eq, inArray, lte } from "drizzle-orm";
 import { z } from "zod";
-import { isEcho } from "./calls.ts";
 import type { Chat } from "./chat.ts";
 import type { Db } from "./db.ts";
 import type { Hearing } from "./ears.ts";
@@ -66,7 +65,10 @@ export interface MeetingParts {
   chat: Chat;
   events: Events;
   ears: Hearing;
-  voices: { speak(voice: Bot["voice"], text: string, signal?: AbortSignal): Promise<Sound> };
+  voices: {
+    canSpeak(voice: Bot["voice"]): boolean;
+    speak(voice: Bot["voice"], text: string, signal?: AbortSignal): Promise<Sound>;
+  };
   join: JoinMeeting;
   listening: Pick<Listening, "begin">;
   quietMs?: number;
@@ -160,9 +162,9 @@ export class Meetings {
     for (const botId of chosen) {
       const bot = this.#bot(botId);
       if (!bot) throw new ToolboxError("This bot was deleted.");
-      if (input.speaks && bot.voice.kind === "system") {
+      if (input.speaks && !this.#parts.voices.canSpeak(bot.voice)) {
         throw new ToolboxError(
-          `To speak in a meeting, ${bot.name} needs an ElevenLabs or Gemini voice. Choose one under Voice.`,
+          `To speak in a meeting, ${bot.name} needs a voice. Download the one for this computer, or choose ElevenLabs or Gemini, under Voice.`,
         );
       }
     }
@@ -666,4 +668,15 @@ export function meetingTools(all: () => Meetings): ToolSource {
     },
     close: async () => {},
   };
+}
+
+/** Whether most of the words were just spoken by the bot itself, in the same order. */
+export function isEcho(heard: string, said: string): boolean {
+  const words = (text: string) => text.toLowerCase().match(/[\p{L}\p{N}']+/gu) ?? [];
+  const own = words(heard);
+  if (own.length < 3) return false;
+  const spoken = ` ${words(said).join(" ")} `;
+  let pairs = 0;
+  for (let i = 1; i < own.length; i++) if (spoken.includes(` ${own[i - 1]} ${own[i]} `)) pairs++;
+  return pairs / (own.length - 1) >= 0.7;
 }

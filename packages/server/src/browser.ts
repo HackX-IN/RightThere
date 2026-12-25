@@ -830,8 +830,16 @@ export async function checkField(target: Locator, field: string): Promise<void> 
 
 async function describe(current: Page, part = 1): Promise<string> {
   const content = await current.ariaSnapshot({ mode: "ai", timeout: LOAD_MS });
-  return `Address: ${current.url()}\nTitle: ${await current.title()}\n\n${cut(content, part)}`;
+  const title = await current.title();
+  const note = HUMAN_CHECK.test(title) ? `\n${ASKS_FOR_A_PERSON}` : "";
+  return `Address: ${current.url()}\nTitle: ${title}${note}\n\n${cut(content, part)}`;
 }
+
+/** The titles that bot checks give their page. */
+const HUMAN_CHECK =
+  /^(just a moment|attention required|verify(ing)? (you are|that you are) (a )?human)/i;
+const ASKS_FOR_A_PERSON =
+  "This site asks for proof that a person is there. Say so to the owner: they can press Take over in Live work and do the check. Do not try to get past it yourself.";
 
 /** One part of a long page or file. */
 function cut(content: string, part: number): string {

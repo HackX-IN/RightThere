@@ -341,7 +341,10 @@ function PlanPage({
   const bot = bots.find(({ id }) => id === botId);
   // Only a guest can bring company: listening on this computer is one bot.
   const going = how === "guest" ? chosen : chosen.slice(0, 1);
-  const mute = bots.some(({ id, voice }) => going.includes(id) && voice.kind === "system");
+  const local = useVoice().data?.speaking.ready;
+  const mute = bots.some(
+    ({ id, voice }) => going.includes(id) && voice.kind === "system" && !local,
+  );
   const later = new Date(`${date}T${time}`).getTime();
   const save = useSave(
     () =>
@@ -532,7 +535,7 @@ function PlanPage({
             description={
               mute ? (
                 <>
-                  Needs an ElevenLabs or Gemini voice.{" "}
+                  Needs a voice.{" "}
                   <button type="button" className="text-link underline" onClick={onVoice}>
                     Choose one
                   </button>

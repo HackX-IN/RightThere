@@ -18,7 +18,7 @@ const id = () =>
     .primaryKey()
     .$defaultFn(() => crypto.randomUUID());
 
-/** How a bot sounds. The system's voice speaks on the owner's device and sends nothing anywhere. */
+/** How a bot sounds. "system" is the voice on the owner's computer, which sends nothing anywhere. */
 export type Voice = { kind: "system" | "elevenlabs" | "gemini"; name: string };
 
 export const bots = sqliteTable("bots", {

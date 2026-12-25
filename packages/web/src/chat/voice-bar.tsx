@@ -28,7 +28,7 @@ function GetModel({
   failed: boolean;
   onClose: () => void;
 }) {
-  const download = useSave(() => api.voice.download());
+  const download = useSave(() => api.voice.download({ model: "hearing" }));
   const share = hearing ? hearing.done / hearing.total : 0;
   return (
     <section aria-label="Voice message" className={BOX}>

@@ -26,7 +26,6 @@ import {
   update,
   webhook,
 } from "./telegram-api.ts";
-import { verifyPageData } from "./telegram-page.ts";
 import { type Approval, type Toolbox, ToolboxError } from "./toolbox.ts";
 import type { Vault } from "./vault.ts";
 import { visible, visibleText } from "./visible.ts";
@@ -44,7 +43,6 @@ const RECOUNT = 1000;
 const OWNER = "owner, in Telegram";
 const COMMANDS = [
   { command: "bots", description: "Choose who answers" },
-  { command: "call", description: "Talk with your voice" },
   { command: "stop", description: "Stop the reply" },
   { command: "help", description: "What you can do here" },
 ];
@@ -72,16 +70,11 @@ export class Telegram {
   /** Until when Telegram asked us to send nothing, on a clock that nobody can change. */
   readonly #quiet = new Map<string, number>();
   readonly #closing = new AbortController();
-  /** Signatures that were used, until they are too old to work anyway. */
-  readonly #pages = new Map<string, number>();
-  readonly #pageUrl: string | undefined;
 
   constructor(
     services: { db: Db; vault: Vault; chat: Chat; toolbox: Toolbox; events: Events },
     call: TelegramCall = callTelegram,
-    pageUrl?: string,
   ) {
-    this.#pageUrl = pageUrl;
     this.#db = services.db;
     this.#vault = services.vault;
     this.#chat = services.chat;
@@ -152,27 +145,6 @@ export class Telegram {
       tx.delete(telegramChats).where(eq(telegramChats.chatId, userId)).run();
     });
     this.#events.changed();
-  }
-
-  /** The chat of the person who opened our call page. Each signature opens it once. */
-  openPage(data: string): string | undefined {
-    const now = Date.now();
-    for (const [hash, until] of this.#pages) if (until < now) this.#pages.delete(hash);
-    const hash = new URLSearchParams(data).get("hash") ?? "";
-    if (this.#pages.has(hash)) return undefined;
-    for (const connection of this.#connections()) {
-      const userId = verifyPageData(data, this.#vault.get(tokenName(connection.id)) ?? "");
-      if (!userId || !this.isAllowed(userId)) continue;
-      this.#pages.set(hash, now + 15 * 60_000);
-      const botId =
-        connection.botId ?? this.#db.select().from(bots).orderBy(asc(bots.createdAt)).get()?.id;
-      const threadId =
-        this.#chatRow(connection.id, userId)?.threadId ??
-        (botId ? this.#choose(connection, userId, botId) : undefined);
-      if (threadId) this.#markSent(connection.id, userId, `thread:${threadId}`);
-      return threadId;
-    }
-    return undefined;
   }
 
   isAllowed(userId: number): boolean {
@@ -338,13 +310,6 @@ export class Telegram {
       return say("Who should answer?", { reply_markup: { inline_keyboard: rows } });
     }
     const saved = this.#chatRow(connection.id, chat.id)?.threadId;
-    if (command === "call") {
-      if (!this.#pageUrl) {
-        return say("Calls need an https address for RightThere. The guide is docs/hosting.md.");
-      }
-      const button = { text: "Call", web_app: { url: this.#pageUrl } };
-      return say("Tap to call.", { reply_markup: { inline_keyboard: [[button]] } });
-    }
     if (command === "stop") {
       if (saved) this.#chat.stop(saved);
       return say("Stopped.");
@@ -352,8 +317,8 @@ export class Telegram {
     if (command) {
       return say(
         connection.botId
-          ? "Write to me as you do in the app. /call opens a voice call, /stop ends a reply."
-          : "Write to your bots here. /bots chooses who answers, and @Name asks somebody else. /call opens a voice call, /stop ends a reply.",
+          ? "Write to me as you do in the app. /stop ends a reply."
+          : "Write to your bots here. /bots chooses who answers, and @Name asks somebody else. /stop ends a reply.",
       );
     }
     const named = connection.botId ? undefined : findMentions(text, everyone)[0];
@@ -463,7 +428,7 @@ export class Telegram {
       .where(
         and(
           eq(messages.author, "bot"),
-          inArray(messages.via, ["telegram", "schedule", "call"]),
+          inArray(messages.via, ["telegram", "schedule"]),
           notInArray(messages.status, ["queued", "running"]),
           gte(messages.createdAt, since),
         ),
@@ -487,7 +452,7 @@ export class Telegram {
     for (const reply of replies) {
       const item = `message:${reply.id}`;
       // A call is heard, not read. Only what needs an OK comes here too.
-      if (done.has(item) || reply.via === "call") continue;
+      if (done.has(item)) continue;
       const parts = split(
         replyText(
           reply,

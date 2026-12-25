@@ -17,8 +17,6 @@ interface Preferences {
   "tell-problem": "on" | "off";
   sound: "on" | "off";
   suggestions: "on" | "off";
-  /** Voice calls are an early version, so the owner turns them on. */
-  calls: "on" | "off";
 }
 
 const DEFAULTS: Preferences = {
@@ -35,7 +33,6 @@ const DEFAULTS: Preferences = {
   "tell-problem": "on",
   sound: "off",
   suggestions: "on",
-  calls: "off",
 };
 
 const listeners = new Set<() => void>();

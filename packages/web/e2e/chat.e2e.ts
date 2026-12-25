@@ -221,5 +221,5 @@ it("writes a reply again and lets the last message be changed", async () => {
   await page.getByRole("textbox", { name: "Your message" }).fill("better words");
   await page.getByRole("textbox", { name: "Your message" }).press("Enter");
   await log(page).getByText("better words").waitFor();
-  await expect.poll(() => log(page).getByText("first words").count()).toBe(0);
+  await expect.poll(() => log(page).getByText("first words").count(), { timeout: 10_000 }).toBe(0);
 });

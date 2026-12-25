@@ -7,9 +7,9 @@ import { leave as leaveStage } from "../lib/leave.ts";
 import { MEETING_STATUS, type Meeting } from "../settings/meetings.tsx";
 import { WindowButtons } from "../shell/window-buttons.tsx";
 import { Button } from "../ui/button.tsx";
-import { LiveBar } from "./call-stage.tsx";
 import {
   Elapsed,
+  LiveBar,
   STAGE,
   STAGE_ASIDE,
   STAGE_CONTROL,

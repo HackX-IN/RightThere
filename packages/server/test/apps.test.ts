@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { type AskApps, isBlocked } from "../src/apps.ts";
+import { Apps, type AskApps, isBlocked } from "../src/apps.ts";
 import { addBuiltins } from "../src/tool-settings.ts";
 import { type Script, start } from "./helpers.ts";
 
@@ -52,6 +52,12 @@ const world = () =>
   start(quiet, undefined, undefined, undefined, undefined, undefined, { askApps });
 
 describe("programs on this computer", () => {
+  it("refuses a terminal before the owner is asked", () => {
+    const apps = new Apps(askApps);
+    expect(apps.refusal("open", { program: "Command Prompt" })).toContain("may not open");
+    expect(apps.refusal("open", { program: "Calculator" })).toBeUndefined();
+  });
+
   it("shows what is open, but never a browser, terminal or RightThere itself", async () => {
     const { apps } = world();
     const { text } = await apps.call("windows", {});

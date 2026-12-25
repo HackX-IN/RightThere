@@ -1,6 +1,8 @@
 import { APPS, type CatalogApp } from "@rightthere/server/app-catalog";
 import { Check, LoaderCircle } from "lucide-react";
+import { api, useBots, useSave, useThreads } from "../lib/api.ts";
 import { useConnect, waitingText } from "../settings/connect.ts";
+import { useOpenThreadId } from "../shell/route.ts";
 import { AppLogo } from "../ui/app-logo.tsx";
 import { Button } from "../ui/button.tsx";
 
@@ -17,6 +19,14 @@ export function ConnectCard({ app }: { app: CatalogApp }) {
   const steps = app.access === "key" || app.access === "client" || state === "unavailable";
   const waiting = state === "waiting";
   const done = source !== undefined && !waiting;
+  // Connected for the app is not yet switched on for the bot that offered it.
+  const openId = useOpenThreadId();
+  const chat = useThreads().data?.find(({ id }) => id === openId);
+  const bot = useBots().data?.find(({ id }) => chat?.kind === "direct" && id === chat.botIds[0]);
+  const off = done && bot && !source.botIds.includes(bot.id) ? bot : undefined;
+  const turnOn = useSave((botId: string) =>
+    api.tools.setBot({ id: source?.id ?? "", botId, on: true }),
+  );
   return (
     <span className="connect-card">
       <span className="flex items-center gap-3">
@@ -24,10 +34,18 @@ export function ConnectCard({ app }: { app: CatalogApp }) {
         <span className="min-w-0 flex-1">
           <span className="block truncate text-body font-medium text-ink">{app.name}</span>
           <span className="block text-body-sm text-ink-secondary">
-            {done ? "Connected. Your bots can use it now." : app.about}
+            {off
+              ? `Connected, but switched off for ${off.name}.`
+              : done
+                ? "Connected. Your bots can use it now."
+                : app.about}
           </span>
         </span>
-        {done ? (
+        {off ? (
+          <Button size="sm" disabled={turnOn.isPending} onClick={() => turnOn.mutate(off.id)}>
+            Turn on
+          </Button>
+        ) : done ? (
           <Check aria-label="Connected" className="size-4 shrink-0 text-success" />
         ) : steps ? null : (
           <Button

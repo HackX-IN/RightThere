@@ -94,6 +94,46 @@ it("never does what the owner declined", async () => {
   expect(source.call).not.toHaveBeenCalled();
 });
 
+it("says at once that nothing was done when the owner declines", async () => {
+  const { api, ask, engine, settled, threadId } = await setup("send", { to: "a" });
+  const [action] = await ask();
+  const before = engine.requests.length;
+  await api.approvals.decline({ id: action?.id ?? "" });
+  await settled(threadId);
+  const { messages } = await api.messages.list({ threadId });
+  expect(messages.at(-1)).toMatchObject({
+    author: "bot",
+    text: expect.stringContaining("Not done"),
+  });
+  // No model wrote it, so it costs nothing and cannot try again.
+  expect(engine.requests.length).toBe(before);
+});
+
+it("gives a bot one more turn when it says it asked and did not", async () => {
+  const server = start(
+    async function* () {
+      yield "I have asked for your approval.";
+    },
+    ":memory:",
+    undefined,
+    async () => ({
+      list: async () => [MAIL],
+      call: async () => ({ text: "" }),
+      close: async () => {},
+    }),
+  );
+  const { api, engine, settled } = server;
+  const botId = await server.addBot("Kit");
+  const { id } = await api.tools.add({ name: "mail", kind: "mcp", target: "https://mail.example" });
+  await api.tools.refresh({ id });
+  await api.tools.setBot({ id, botId, on: true });
+  const thread = await api.threads.create({ title: "Kit", botIds: [botId] });
+  await api.messages.send({ threadId: thread.id, text: "Send it" });
+  await settled(thread.id);
+  expect(engine.requests).toHaveLength(2);
+  expect(engine.requests[1]?.prompt).toContain("No request is open");
+});
+
 it("waits a day when a scheduled task asked, and half an hour otherwise", async () => {
   const waits = async (scheduled: boolean) => {
     const { api, ask, botId, settled, actions } = await setup("send", { to: "a" });

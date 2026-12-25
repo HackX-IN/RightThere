@@ -4,13 +4,12 @@ import type { AddressInfo } from "node:net";
 import { PassThrough } from "node:stream";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { WebSocket } from "ws";
-import { isEcho, keepAlive } from "../src/calls.ts";
 import type { Hearing } from "../src/ears.ts";
 import type { JoinMeeting } from "../src/meet.ts";
 import { readMeetingLink } from "../src/meeting-link.ts";
-import { isCalled } from "../src/meetings.ts";
+import { isCalled, isEcho } from "../src/meetings.ts";
 import { Segmenter } from "../src/segmenter.ts";
-import { sign, verifyPageData } from "../src/telegram-page.ts";
+import { keepAlive } from "../src/socket.ts";
 import { readWav, speakable, writeWav } from "../src/voices.ts";
 import { type Script, start, untilAborted } from "./helpers.ts";
 
@@ -57,137 +56,15 @@ it("finds the samples in a WAV file, and refuses a strange one", () => {
   expect(() => readWav(file)).toThrow("format");
 });
 
-describe("Telegram's signature", () => {
-  const BOT = "12345:token";
-  const data = (changes: Record<string, string> = {}) => {
-    const fields = new URLSearchParams({
-      auth_date: "1000",
-      user: JSON.stringify({ id: 42 }),
-      ...changes,
-    });
-    fields.set("hash", sign(fields, BOT).toString("hex"));
-    return fields;
-  };
-  it("is accepted only when it is right and new", () => {
-    expect(verifyPageData(data().toString(), BOT, 1010)).toBe(42);
-    expect(verifyPageData(data().toString(), BOT, 1400)).toBeUndefined();
-    expect(verifyPageData(data().toString(), "other", 1010)).toBeUndefined();
-    const changed = data();
-    changed.set("user", JSON.stringify({ id: 43 }));
-    expect(verifyPageData(changed.toString(), BOT, 1010)).toBeUndefined();
-  });
-});
-
 let cleanup: (() => void)[] = [];
 afterEach(() => {
   for (const step of cleanup) step();
   cleanup = [];
 });
 
-async function phone(script: Script, words: string[]) {
-  const hearing: Hearing = {
-    ready: () => true,
-    transcribe: async () => words.shift() ?? "",
-  };
-  const world = start(script, undefined, undefined, undefined, undefined, undefined, { hearing });
-  const server = createServer();
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const host = `127.0.0.1:${(server.address() as AddressInfo).port}`;
-  const allowed = { hosts: [host], origins: [`http://${host}`] };
-  server.on("upgrade", (request, socket, head) =>
-    world.calls.upgrade(request, socket, head, allowed),
-  );
-  cleanup.push(() => {
-    world.calls.close();
-    server.close();
-  });
-  const botId = await world.addBot("Mira");
-  const thread = await world.api.threads.create({ title: "Mira", botIds: [botId] });
-  const dial = (first: object, origin = `http://${host}`) => {
-    const socket = new WebSocket(`ws://${host}/call`, { origin });
-    const got: Record<string, unknown>[] = [];
-    let closed = 0;
-    socket.on("open", () => socket.send(JSON.stringify(first)));
-    socket.on("message", (message) => got.push(JSON.parse(String(message))));
-    socket.on("close", (code) => {
-      closed = code;
-    });
-    socket.on("error", () => {});
-    const talk = () => {
-      socket.send(pcm(tone(0.6)));
-      socket.send(pcm(tone(1, 0.0005)));
-    };
-    const said = () => got.filter(({ type }) => type === "say").map(({ text }) => text);
-    return { socket, got, said, talk, closed: () => closed };
-  };
-  return { ...world, dial, threadId: thread.id };
-}
-
-describe("a call", () => {
-  it("turns speech into a message and reads the reply sentence by sentence", async () => {
-    const { api, dial, threadId, engine } = await phone(
-      async function* () {
-        yield "You have two meetings today. The first ";
-        yield "one is at nine.";
-      },
-      ["What is on today?"],
-    );
-    const { ticket } = await api.calls.start({ threadId });
-    const call = dial({ ticket });
-    await expect.poll(() => call.got[0]?.type).toBe("ready");
-    call.talk();
-    await expect
-      .poll(call.said)
-      .toEqual(["You have two meetings today.", "The first one is at nine."]);
-    await expect.poll(() => call.got.at(-1)?.type).toBe("listening");
-    const { messages } = await api.messages.list({ threadId });
-    expect(messages.map(({ text, via }) => [text, via])[0]).toEqual(["What is on today?", "call"]);
-    expect(engine.requests[0]?.system).toContain("live voice call");
-  });
-
-  it("stops the reply when the owner speaks, and ignores a cough", async () => {
-    let round = 0;
-    const { api, dial, threadId } = await phone(
-      async function* (_request, signal) {
-        if (round++ > 0) {
-          yield "Fine.";
-          return;
-        }
-        yield "This is going to be a very long story. ";
-        await untilAborted(signal);
-      },
-      ["Tell me a story", "", "Stop it"],
-    );
-    const call = dial(await api.calls.start({ threadId }));
-    await expect.poll(() => call.got.length).toBe(1);
-    call.talk();
-    await expect.poll(call.said).toHaveLength(1);
-    call.talk();
-    await expect.poll(() => call.got.at(-1)?.type).toBe("go");
-    call.talk();
-    await expect.poll(() => call.said().at(-1)).toBe("Fine.");
-    const { messages } = await api.messages.list({ threadId });
-    expect(messages.map(({ status }) => status)).toEqual(["done", "stopped", "done", "done"]);
-  });
-
-  it("opens only with a fresh ticket, from our own page", async () => {
-    const { api, dial, threadId } = await phone(async function* () {}, []);
-    const { ticket } = await api.calls.start({ threadId });
-    const foreign = dial({ ticket }, "https://evil.example");
-    await expect.poll(foreign.closed).toBe(1006);
-    const first = dial({ ticket });
-    await expect.poll(() => first.got.length).toBe(1);
-    for (const wrong of [{ ticket }, { ticket: "x" }, { telegram: "hash=1" }, {}]) {
-      const call = dial(wrong);
-      await expect.poll(call.closed).toBe(4401);
-      expect(call.got).toEqual([]);
-    }
-  });
-});
-
 it("survives a visitor that is gone before it is turned away", () => {
-  const { calls, listening } = start(async function* () {});
-  for (const part of [calls, listening]) {
+  const { listening } = start(async function* () {});
+  for (const part of [listening]) {
     const socket = new PassThrough();
     const request = { url: "/other", headers: {} } as IncomingMessage;
     part.upgrade(request, socket, Buffer.alloc(0), { hosts: [], origins: [] });
@@ -360,7 +237,10 @@ describe("a meeting", () => {
       };
     };
     const hearing: Hearing = { ready: () => true, transcribe: async () => words.shift() ?? "" };
-    const voices = { speak: async () => ({ pcm: Buffer.alloc(2), rate: 24_000 }) };
+    const voices = {
+      canSpeak: (voice: { kind: string }) => voice.kind !== "system",
+      speak: async () => ({ pcm: Buffer.alloc(2), rate: 24_000 }),
+    };
     const parts = { hearing, join, voices };
     const world = start(script, undefined, undefined, undefined, undefined, undefined, parts);
     cleanup.push(() => void world.meetings.close());

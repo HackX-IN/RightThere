@@ -6,7 +6,12 @@ declare module "sherpa-onnx-node" {
   }
   class OfflineTts {
     constructor(config: object);
-    generateAsync(request: { text: string; generationConfig: object }): Promise<Audio>;
+    static createAsync(config: object): Promise<OfflineTts>;
+    generateAsync(request: {
+      text: string;
+      enableExternalBuffer?: boolean;
+      generationConfig: object;
+    }): Promise<Audio>;
   }
   class OfflineRecognizer {
     constructor(config: object);

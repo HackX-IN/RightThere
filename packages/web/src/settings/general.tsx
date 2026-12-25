@@ -174,7 +174,7 @@ function Profile() {
               {...control}
               className="max-h-48 min-h-20 resize-none"
               maxLength={2000}
-              placeholder="I run a small bakery in Leeds. Keep answers short, and use pounds."
+              placeholder="e.g. I run a small bakery in Leeds. Keep answers short, and use pounds."
               value={about}
               onChange={(event) => setAbout(event.target.value)}
             />

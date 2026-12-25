@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { brotliCompressSync } from "node:zlib";
@@ -19,18 +20,30 @@ const compress: Plugin = {
   },
 };
 
+/** Tells two installs of one version apart. Empty where there is no repository. */
+function commit(): string {
+  try {
+    return execFileSync("git", ["rev-parse", "--short", "HEAD"], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim();
+  } catch {
+    return "";
+  }
+}
+
 export default defineConfig({
   define: {
     __VERSION__: JSON.stringify(JSON.parse(readFileSync("package.json", "utf8")).version),
+    __BUILD__: JSON.stringify(commit()),
     __NOTICE__: JSON.stringify(readFileSync("../../NOTICE", "utf8")),
   },
   plugins: [react(), tailwindcss(), compress],
   // The content policy allows fonts from our own files only, not from inside the stylesheet.
   build: {
     assetsInlineLimit: 0,
-    // The second page is the voice call that opens inside Telegram.
     rolldownOptions: {
-      input: ["index.html", "call.html"],
+      input: ["index.html"],
       output: {
         // Shared files may end up needing each other. Without this, React could be used too early.
         strictExecutionOrder: true,

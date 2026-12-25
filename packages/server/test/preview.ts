@@ -11,7 +11,7 @@ import { serve } from "@hono/node-server";
 import { and, asc, eq } from "drizzle-orm";
 import { createApp } from "../src/app.ts";
 import { BrowserTools } from "../src/browser.ts";
-import { BROWSER_PATH, BrowserViews } from "../src/browser-view.ts";
+import { BrowserViews } from "../src/browser-view.ts";
 import { CodeRunner } from "../src/code-runner.ts";
 import { createEngines } from "../src/providers.ts";
 import { scheduleTools } from "../src/schedules.ts";
@@ -642,7 +642,7 @@ const server = serve({ fetch: app.fetch, port, hostname: "127.0.0.1" }, () =>
   console.log(`http://127.0.0.1:${port} key: ${token}`),
 );
 server.on("upgrade", (request: IncomingMessage, socket: Duplex, head: Buffer) =>
-  (request.url === BROWSER_PATH ? browserViews : services.calls).upgrade(request, socket, head, {
+  browserViews.upgrade(request, socket, head, {
     hosts,
     origins: hosts.map((host) => `http://${host}`),
   }),

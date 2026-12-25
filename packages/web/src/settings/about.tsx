@@ -15,6 +15,7 @@ import { useChoices } from "./use-choices.ts";
 
 // Filled in by vite.config.ts.
 declare const __VERSION__: string;
+declare const __BUILD__: string;
 declare const __NOTICE__: string;
 
 const CREW = [6, 1, 8].map((index, at) => ({
@@ -68,7 +69,10 @@ export function About() {
         </div>
         <h3 className="mt-4 text-heading2 font-semibold">RightThere</h3>
         <p className="mt-1 text-body text-ink-secondary">I'm there, for anything.</p>
-        <p className="mt-3 text-label text-ink-tertiary">Version {__VERSION__}</p>
+        <p className="mt-3 text-label text-ink-tertiary">
+          Version {__VERSION__}
+          {__BUILD__ ? ` (build ${__BUILD__})` : ""}
+        </p>
       </SettingsCard>
       <Updates />
       <SettingsGroup>

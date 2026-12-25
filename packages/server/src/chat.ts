@@ -88,6 +88,8 @@ export class Chat {
   readonly #summaries = new Map<string, { controller: AbortController; finished: Promise<void> }>();
   /** For replies with some actions settled and others still waiting for the owner. */
   readonly #timers = new Map<number, NodeJS.Timeout>();
+  /** Replies that were queued only because nothing had been asked. */
+  readonly #nudged = new Set<number>();
   /** What the models of each engine can look at. */
   readonly #accepts = new Map<string, { until: number; models: Map<string, Accepts[]> }>();
   #closed = false;
@@ -368,10 +370,17 @@ export class Chat {
       this.#timers.set(messageId, timer.unref());
       return;
     }
-    if (!actions.some(({ status }) => ["done", "failed", "unknown"].includes(status))) return;
     const asked = this.#db.select().from(messages).where(eq(messages.id, messageId)).get();
     const bot = asked && this.#members(asked.threadId).find(({ id }) => id === asked.botId);
     if (!bot) return;
+    if (!actions.some(({ status }) => ["done", "failed", "unknown"].includes(status))) {
+      // Nothing to report to the model, but silence reads as if the answer got lost.
+      const declined = actions.some(({ status }) => status === "declined");
+      if (declined || actions.some(({ status }) => status === "expired")) {
+        this.#say(asked, bot, declined ? DECLINED : EXPIRED);
+      }
+      return;
+    }
     const queued = this.#db
       .select({ id: messages.id })
       .from(messages)
@@ -387,6 +396,25 @@ export class Chat {
     if (!queued) this.#queue(asked.threadId, bot, 0, asked.via);
     this.#events.changed(asked.threadId);
     this.#startNext();
+  }
+
+  /** A line in the bot's name that no model wrote. */
+  #say(asked: Message, bot: { id: string; name: string }, text: string): void {
+    const { threadId, hop, via } = asked;
+    this.#db
+      .insert(messages)
+      .values({
+        threadId,
+        botId: bot.id,
+        author: "bot",
+        authorName: bot.name,
+        text,
+        status: "done",
+        hop,
+        via,
+      })
+      .run();
+    this.#events.changed(threadId);
   }
 
   /** Stops the running reply and everything queued, in one thread or everywhere. */
@@ -545,6 +573,7 @@ export class Chat {
         throw new ChatError("The model gave an empty answer. Try again.");
       }
       this.#finish(message, bot, reply, blocks);
+      if (tools.specs.length > 0) this.#askAgainIfNothingWasAsked(message, bot, reply);
       this.#summarizeLater(threadId, bot);
     } catch (error) {
       if (stopped.aborted && this.#closed) {
@@ -611,6 +640,25 @@ export class Chat {
         this.#queue(threadId, next, message.hop + 1, message.via);
       }
     });
+  }
+
+  /**
+   * A small model sometimes writes that it asked, or waits for a yes, without calling the tool. Then
+   * no card exists and the owner can only type "go". So it gets one more turn, once.
+   */
+  #askAgainIfNothingWasAsked(message: Message, bot: Bot, text: string): void {
+    const { threadId, id } = message;
+    // A scheduled task has nobody waiting to type "go", so it gets no extra turn.
+    if (this.#nudged.delete(id) || message.via === "schedule") return;
+    const open = this.#db
+      .select({ id: approvals.id })
+      .from(approvals)
+      .where(and(eq(approvals.threadId, threadId), eq(approvals.status, "waiting")))
+      .get();
+    if (open || !claimsToHaveAsked(text, this.#toolbox.actedSinceAsked(threadId, bot.id))) return;
+    this.#nudged.add(this.#queue(threadId, bot, message.hop, message.via));
+    this.#events.changed(threadId);
+    this.#startNext();
   }
 
   /** Replies that bots caused since the last one that the owner asked for. */
@@ -813,6 +861,9 @@ export class Chat {
       actions.some(({ messageId, status }) => messageId === newest.id && status !== "waiting")
     ) {
       past.push({ id: before, from: "RightThere", text: GO_ON, files: [] });
+    }
+    if (this.#nudged.has(before)) {
+      past.push({ id: before, from: "RightThere", text: NOT_ASKED, files: [] });
     }
     const history = rows
       .flatMap((row) => {
@@ -1053,6 +1104,20 @@ const sameFact = (text: string) =>
 /** Small models otherwise excuse what they wrote, or announce the next step and stop. */
 const GO_ON =
   "The owner has answered. What you wrote before the answer was right then and needs no correcting. Give the result now. If the task has another step, call its tool in this reply instead of saying that you will.";
+
+const DECLINED = "Not done: you declined it. Tell me what to do instead.";
+const EXPIRED =
+  "Not done: the request ran out before it was answered. Ask me again if you want it.";
+const NOT_ASKED =
+  "No request is open, so nothing you wrote of one is true and the owner has nothing to answer. If the task needs the action, call its tool now. Do not ask in words first: the tool itself asks the owner.";
+
+const ASKED_ALREADY =
+  /\b(i(?:'ve| have)(?: now)? (?:asked|requested) (?:for )?(?:the |your |an? )?(?:approval|permission|ok|press|click|key)|waiting (?:for|on) your (?:approval|permission|ok)|please (?:approve|allow) (?:it|this|the))\b/i;
+const MAY_I = /\b(?:should|shall) i (?:go ahead|proceed|continue)\b/i;
+
+/** "Shall I go on?" counts only in the middle of a task. Before one, it is a fair question. */
+export const claimsToHaveAsked = (text: string, midTask: boolean) =>
+  ASKED_ALREADY.test(text.replaceAll("’", "'")) || (midTask && MAY_I.test(text));
 
 const OUTCOMES: Record<Approval["status"], string> = {
   waiting: "is waiting for the owner. It has not been done.",

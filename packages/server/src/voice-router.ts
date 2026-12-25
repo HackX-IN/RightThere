@@ -16,17 +16,22 @@ const key = z
   .max(4000)
   .regex(/^[!-~]*$/, "This key has characters no key has.");
 
+const model = z.object({ model: z.enum(["hearing", "speaking"]) });
+
 export const voiceRoutes = {
-  state: base.handler(({ context: { ears, vault } }) => ({
+  state: base.handler(({ context: { ears, mouth, vault } }) => ({
     hearing: ears.state(),
+    speaking: mouth.state(),
     elevenlabs: vault.get(ELEVENLABS_KEY) !== undefined,
     gemini: vault.get("gemini.api-key") !== undefined,
   })),
   /** Returns at once. The state shows how far the download is. */
-  download: base.handler(({ context: { ears } }) => {
-    void ears.download();
+  download: base.input(model).handler(({ context: { ears, mouth }, input }) => {
+    void (input.model === "hearing" ? ears : mouth).download();
   }),
-  stopDownload: base.handler(({ context: { ears } }) => ears.stopDownload()),
+  stopDownload: base.input(model).handler(({ context: { ears, mouth }, input }) => {
+    (input.model === "hearing" ? ears : mouth).stopDownload();
+  }),
   setKey: base.input(z.object({ key })).handler(({ context: { vault, events }, input }) => {
     if (input.key) vault.set(ELEVENLABS_KEY, input.key);
     else vault.delete(ELEVENLABS_KEY);
@@ -52,12 +57,6 @@ export const voiceRoutes = {
       db.update(bots).set({ voice: input.voice }).where(eq(bots.id, input.id)).run();
       events.changed();
     }),
-};
-
-export const callRoutes = {
-  start: base
-    .input(z.object({ threadId: id }))
-    .handler(({ context: { calls }, input }) => ({ ticket: calls.ticket(input.threadId) })),
 };
 
 export const meetingRoutes = {

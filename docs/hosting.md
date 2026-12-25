@@ -1,7 +1,7 @@
 # Host RightThere yourself
 
 You do not need this. The desktop app runs everything on your own computer. Host it when your bots
-should work while that computer is off, or when you want calls from Telegram, which need an https
+should work while that computer is off, which needs an https
 address.
 
 You need a Linux server with Docker, a domain name that points to it, and ports 80 and 443 open.
@@ -42,9 +42,9 @@ Whoever has the access key is you. Do not share it.
 
 - The image holds no browser. Browser control, the code runner and joining meetings say so when a
   bot tries them. They work in the desktop app, or without Docker on a machine with Chrome.
-- The first call needs the speech model: Settings, Voice. It takes about 700 MB in the data
+- Voice messages need the speech model: Settings, Voice. It takes about 700 MB in the data
   volume.
-- Bots have voices from ElevenLabs or Gemini when you add a key. Without one, your browser speaks.
+- To speak in meetings, a bot uses the voice model you download under Settings, Voice, or ElevenLabs or Gemini with your key.
 
 ## Without Docker
 

@@ -5,7 +5,7 @@ Snapshot of the work. Rewrite it with the `handoff` skill; do not append to it.
 ## Now
 
 **Phases 1 to 5 are built.** Phase 6 (a virtual computer for bots) waits until the owner asks.
-The code is in a **private** repository: https://github.com/HackX-IN/RightThere. Nothing is released.
+Voice calls were removed on 26 December 2026 (decision 43). The code is in a **private** repository: https://github.com/HackX-IN/RightThere. Nothing is released.
 **The features are frozen for the first release** (decision 37): from here only fixes and refinement.
 `v0.1.0-rc.4` is installed on the owner's PC, with their data kept. It asks before every use of a
 program (decision 38) instead of keeping a list, and may open one by its Start menu name. The owner does the remaining testing.
@@ -17,7 +17,11 @@ program (decision 38) instead of keeping a list, and may open one by its Start m
 
 ## Proven, and how
 
-- **Checks on Windows:** 558 unit tests and 52 browser journeys pass (one or another can time out under load and passes alone). CI results: not looked at.
+- **Checks on Windows:** 563 unit tests and 48 browser journeys pass (one or another can time out under load and passes alone). CI results: not looked at.
+- **After the owner's test run of 25 December, tests and preview screens only, not installed:** a fixed line after
+  Deny or a timeout; one more turn when a bot says it asked and did not; terminals and the like refused without a
+  popup; "Turn on" on a connect card; risk line for programs and schedules; "Expires in"; build number in About.
+- **Local voice (decision 44):** never run with the real model. Download it, listen, and time it.
 - **Packaged app, throwaway data, stand-in model:** passes on the frozen state. First screen after 2.4 s,
   about 800 MB of memory with the panel browser open.
 - **Review:** two read-only reviews of the day's changes; their findings are fixed.
@@ -75,11 +79,10 @@ program (decision 38) instead of keeping a list, and may open one by its Start m
   keep or delete them.
 - **ClickUp:** ask Pip something about it and press Allow once, or "Read without asking".
 - **Telegram:** the chat works. Ask it for something that needs approval, then answer with the buttons.
-  A call needs an https address, see `docs/hosting.md`.
 - **Google Calendar:** it refused access; reconnect it in Claude with every permission on.
 - **Notion:** its sign-in was not finished; press Connect again.
 - **Google Drive** was connected for Pip as a test and is still on; keep or remove it.
-- **A sign-in** to a site in the panel. Voice calls are hidden until Settings, Voice turns them on.
+- **A sign-in** to a site in the panel.
 - **Meeting:** add a Google Meet and a Teams link in Settings, Meetings, and let the bot in.
 - **Mac:** `pnpm check`, `pnpm desktop`, then `pnpm package`.
 - **Codex:** `codex login`, then a chat with a Codex model.

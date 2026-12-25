@@ -50,7 +50,10 @@ async function three(speaks = true) {
       return words.shift() ?? "";
     },
   };
-  const voices = { speak: async () => ({ pcm: Buffer.alloc(2), rate: 24_000 }) };
+  const voices = {
+    canSpeak: (voice: { kind: string }) => voice.kind !== "system",
+    speak: async () => ({ pcm: Buffer.alloc(2), rate: 24_000 }),
+  };
   const script: Script = async function* () {
     yield "We ship on Friday afternoon.";
   };

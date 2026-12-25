@@ -2,13 +2,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReadyBot } from "../bots/ready-bots.ts";
 import { ChatColumn } from "../chat/chat-column.tsx";
-import { api, type Bot, isLive, useMeetings, useSave, useThreads, useVoice } from "../lib/api.ts";
+import { api, type Bot, isLive, useMeetings, useSave, useThreads } from "../lib/api.ts";
 import { shortcutKey } from "../lib/keys.ts";
 import { Lazy, lazyPart, loadParts } from "../lib/lazy-part.tsx";
 import { useLive } from "../lib/live.ts";
-import { preference } from "../lib/preferences.ts";
 import type { SettingsSection } from "../settings/sections.ts";
-import { CallClient } from "../voice/call-client.ts";
 import { useShowBrowser, useWork } from "../work/work.ts";
 import { openThread, useOpenThreadId } from "./route.ts";
 import { SidePanel } from "./side-panel.tsx";
@@ -30,8 +28,6 @@ const SettingsDialog = lazyPart(
 const SkillsDialog = lazyPart(
   async () => (await import("../settings/skills-dialog.tsx")).SkillsDialog,
 );
-const CallStage = lazyPart(async () => (await import("../voice/call-stage.tsx")).CallStage);
-const LiveCallBar = lazyPart(async () => (await import("../voice/call-stage.tsx")).LiveCallBar);
 const MeetingStage = lazyPart(
   async () => (await import("../voice/meeting-stage.tsx")).MeetingStage,
 );
@@ -49,10 +45,8 @@ export function Shell({ bots, onSignOut }: { bots: Bot[]; onSignOut: () => void 
   const [panel, setPanel] = useState<Panel>(null);
   const [drawer, setDrawer] = useState(false);
   const [creatingBot, setCreatingBot] = useState<ReadyBot | boolean>(false);
-  const [call, setCall] = useState<{ client: CallClient; bot: Bot; threadId: string } | null>(null);
-  /** What covers the window: the call, or the meeting with this id. */
+  /** The meeting that covers the window. */
   const [stage, setStage] = useState<string | null>(null);
-  const voice = useVoice();
   const meetings = useMeetings();
   const liveMeetings = meetings.data?.filter(isLive) ?? [];
   const shownMeeting = meetings.data?.find(({ id }) => id === stage);
@@ -125,25 +119,6 @@ export function Shell({ bots, onSignOut }: { bots: Bot[]; onSignOut: () => void 
     ({ id }) => open(id),
   );
 
-  const startCall = () => {
-    const phase = call?.client.state().phase;
-    if (phase && phase !== "ended") return setStage("call");
-    if (preference("calls") === "off" || thread?.kind !== "direct" || !firstBot) return;
-    // Without the speech model there is nothing to talk to yet.
-    if (!voice.data?.hearing.ready) return setSettings("voice");
-    const client = new CallClient(() => api.calls.start({ threadId: thread.id }));
-    setCall({ client, bot: firstBot, threadId: thread.id });
-    setStage("call");
-    void client.start();
-  };
-  const endCall = () => {
-    setCall(null);
-    setStage((shown) => (shown === "call" ? null : shown));
-  };
-  // A call must not go on in a page that is gone, such as after signing out.
-  const client = call?.client;
-  useEffect(() => () => client?.hangUp(), [client]);
-
   const startChat = () => {
     if (!firstBot || newChat.isPending) return;
     // One that nobody has written in is as good as a new one.
@@ -159,7 +134,6 @@ export function Shell({ bots, onSignOut }: { bots: Bot[]; onSignOut: () => void 
     ",": () => setSettings("general"),
     "/": () => setSettings("shortcuts"),
     "shift+o": startChat,
-    "shift+u": startCall,
   };
   useEffect(() => {
     const press = (event: KeyboardEvent) => {
@@ -221,33 +195,15 @@ export function Shell({ bots, onSignOut }: { bots: Bot[]; onSignOut: () => void 
         onOpenSkills={() => setSkillsOpen(true)}
         onOpenTools={() => setSettings("tools")}
         onNewChat={startChat}
-        onCall={startCall}
-        live={
-          (call && stage !== "call") || liveMeetings.length > 0 ? (
-            <>
-              {call && stage !== "call" ? (
-                <Lazy
-                  part={LiveCallBar}
-                  call={call.client}
-                  onOpen={() => {
-                    open(call.threadId);
-                    setStage("call");
-                  }}
-                  onClose={endCall}
-                />
-              ) : null}
-              {liveMeetings.map((meeting) => (
-                <Lazy
-                  part={LiveMeetingBar}
-                  key={meeting.id}
-                  meeting={meeting}
-                  bot={bots.find(({ id }) => id === meeting.botId)}
-                  onOpen={() => setStage(meeting.id)}
-                />
-              ))}
-            </>
-          ) : null
-        }
+        live={liveMeetings.map((meeting) => (
+          <Lazy
+            part={LiveMeetingBar}
+            key={meeting.id}
+            meeting={meeting}
+            bot={bots.find(({ id }) => id === meeting.botId)}
+            onOpen={() => setStage(meeting.id)}
+          />
+        ))}
       />
       <SidePanel
         open={panel === "create-group" || (panel !== null && thread !== undefined)}
@@ -322,18 +278,6 @@ export function Shell({ bots, onSignOut }: { bots: Bot[]; onSignOut: () => void 
             setSettings(null);
             setStage(id);
           }}
-        />
-      ) : null}
-      {call && stage === "call" ? (
-        <Lazy
-          part={CallStage}
-          call={call.client}
-          partner={call.bot}
-          onMinimize={() => {
-            open(call.threadId);
-            setStage(null);
-          }}
-          onClose={endCall}
         />
       ) : null}
       {shownMeeting ? (

@@ -49,3 +49,9 @@ and "Adventurer" by Lisa Wischofsky, CC BY 4.0, remixed by DiceBear.
 
 When you install the speech model, RightThere downloads Parakeet TDT 0.6B v3 by NVIDIA
 (https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3), CC BY 4.0, converted for sherpa-onnx.
+
+When you install the voice model, RightThere downloads two Piper voices, converted for sherpa-onnx:
+"ljspeech" (trained on LJSpeech) and "norman" (trained on LibriVox recordings), both public domain
+speech (https://github.com/rhasspy/piper, voices MIT). It also downloads the English pronunciation
+list of sherpa-onnx (https://github.com/k2-fsa/sherpa-onnx), whose words come from Misaki (Apache-2.0)
+and whose pronunciations were generated with espeak-ng. espeak-ng itself is not included.

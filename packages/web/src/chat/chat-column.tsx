@@ -9,7 +9,6 @@ import {
   MessageSquare,
   PanelRight,
   PenLine,
-  Phone,
   Search,
   SquarePen,
 } from "lucide-react";
@@ -36,7 +35,6 @@ import {
   useArtifacts,
   useSave,
 } from "../lib/api.ts";
-import { usePreference } from "../lib/preferences.ts";
 import { needsSeparator, separatorTime } from "../lib/time.ts";
 import { moodOf } from "../shell/sidebar.tsx";
 import { WindowButtons } from "../shell/window-buttons.tsx";
@@ -45,7 +43,6 @@ import { IconTooltip } from "../ui/icon-tooltip.tsx";
 import { Loader } from "../ui/loader.tsx";
 import { EmptyState } from "../ui/scene.tsx";
 import { Spinner } from "../ui/spinner.tsx";
-import { byCall, CallCard } from "./call-card.tsx";
 import { Composer } from "./composer.tsx";
 import { MessageView } from "./message-view.tsx";
 
@@ -83,7 +80,6 @@ interface Props {
   onOpenSkills: () => void;
   onOpenTools: () => void;
   onNewChat: () => void;
-  onCall: () => void;
   /** What goes on elsewhere, such as a call, right above the text box. */
   live: ReactNode;
 }
@@ -95,7 +91,6 @@ export function ChatColumn(props: Props) {
   const [bot] = members;
   const fill = useRef<((text: string) => void) | null>(null);
   const phone = usePhone();
-  const calls = usePreference("calls");
   // A chat without a word yet has its text box in the middle, with ideas below.
   const welcome = thread?.kind === "direct" && !thread.last;
   const mood = thread ? moodOf(thread, connected) : "idle";
@@ -174,18 +169,6 @@ export function ChatColumn(props: Props) {
             ) : null}
             {direct && bot ? (
               <>
-                {calls === "on" ? (
-                  <IconTooltip label="Call" side="bottom">
-                    <Button
-                      variant="ghost"
-                      size="icon-lg"
-                      aria-label={`Call ${bot.name}`}
-                      onClick={props.onCall}
-                    >
-                      <Phone />
-                    </Button>
-                  </IconTooltip>
-                ) : null}
                 <ModelMenu bot={bot} />
                 <IconTooltip label="New chat" side="bottom">
                   <Button
@@ -409,15 +392,11 @@ function Transcript({
           {recent.isSuccess && messages.length === 0 ? (
             <Empty thread={thread} members={members} connected={connected} />
           ) : null}
-          {byCall(messages).map((group, index, groups) => {
-            const [message] = group;
-            if (!message) return null;
-            const previous = groups[index - 1]?.at(-1);
-            const next = groups[index + 1]?.[0];
+          {messages.map((message, index) => {
+            const previous = messages[index - 1];
+            const next = messages[index + 1];
             const separate = needsSeparator(previous?.createdAt, message.createdAt);
-            // A call is a block of its own, so nobody's row goes on across it.
-            const speaker = ({ author, authorName, via }: Message) =>
-              `${author} ${authorName} ${via === "call"}`;
+            const speaker = ({ author, authorName }: Message) => `${author} ${authorName}`;
             const first = separate || !previous || speaker(previous) !== speaker(message);
             const last =
               !next ||
@@ -430,22 +409,18 @@ function Transcript({
                     {separatorTime(message.createdAt)}
                   </p>
                 ) : null}
-                {message.via === "call" ? (
-                  <CallCard messages={group} />
-                ) : (
-                  <MessageView
-                    message={message}
-                    bot={bots.find(({ id }) => id === message.botId)}
-                    named={thread.kind === "group" && message.author === "bot" && first}
-                    first={first}
-                    last={last}
-                    artifacts={byMessage.get(message.id)}
-                    latest={index === groups.length - 1}
-                    editable={message.id === lastOwn}
-                    onOpenModels={onOpenModels}
-                    onOpenMemory={onOpenMemory}
-                  />
-                )}
+                <MessageView
+                  message={message}
+                  bot={bots.find(({ id }) => id === message.botId)}
+                  named={thread.kind === "group" && message.author === "bot" && first}
+                  first={first}
+                  last={last}
+                  artifacts={byMessage.get(message.id)}
+                  latest={index === messages.length - 1}
+                  editable={message.id === lastOwn}
+                  onOpenModels={onOpenModels}
+                  onOpenMemory={onOpenMemory}
+                />
               </div>
             );
           })}

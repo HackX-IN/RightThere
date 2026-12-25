@@ -172,7 +172,11 @@ export function Actions({ message }: { message: Message }) {
   const settled = message.actions.flatMap((action) =>
     action.status === "waiting" ? [] : [{ ...action, state: STATES[action.status] }],
   );
-  return settled.map(({ id, source, tool, input, state }) => (
+  const stale =
+    settled.length === message.actions.length &&
+    settled.some(({ status }) => status !== "running") &&
+    /\b(waiting|approv\w*|i(?:'ve| have) asked)\b/i.test(message.text.replaceAll("’", "'"));
+  const rows = settled.map(({ id, source, tool, input, state }) => (
     <details key={id} className="group/action mt-1.5 max-w-[35rem] text-body-sm">
       <summary className="flex h-8 w-fit max-w-full cursor-pointer list-none items-center gap-2 rounded-full bg-ink/[0.035] px-3 text-ink-secondary shadow-[inset_0_0_0_0.5px_var(--hairline)] outline-none hover:bg-ink/[0.06] hover:text-ink focus-visible:outline-2 focus-visible:outline-focus">
         <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${state.dot}`} />
@@ -190,6 +194,16 @@ export function Actions({ message }: { message: Message }) {
       </div>
     </details>
   ));
+  return (
+    <>
+      {stale ? (
+        <p className="mt-1 text-label text-ink-tertiary">
+          You have answered since this was written.
+        </p>
+      ) : null}
+      {rows}
+    </>
+  );
 }
 
 /** Everything that waits for the owner in this chat, the oldest first. */
@@ -227,6 +241,21 @@ const RISKS = {
   change: "Changes something. Check the details first.",
   lasting: "This may not be something you can take back.",
 };
+/** Said instead of the line above: these reach further than one app's own tool does. */
+const PROGRAM = "Works in a program on your computer, as you. Check which one first.";
+const SCHEDULE = "Schedules run only while RightThere is open.";
+
+/** "in 25 minutes", or the day and time for one that waits longer. */
+function until(moment: number): string {
+  const minutes = Math.max(1, Math.round((moment - Date.now()) / 60_000));
+  if (minutes <= 60) return `in ${minutes} ${minutes === 1 ? "minute" : "minutes"}`;
+  const later = new Date(moment);
+  const day =
+    later.getDate() === new Date().getDate()
+      ? ""
+      : `${later.toLocaleDateString(undefined, { weekday: "short" })} `;
+  return `${day}${clock(moment)}`;
+}
 
 export function riskOf(source: string, tool: string, harmless: boolean): keyof typeof RISKS {
   // "notion-delete-page" and "bulkDelete" say it too.
@@ -275,7 +304,9 @@ export function ApprovalBar({ waiting }: { waiting: ReturnType<typeof useWaiting
   // A tool that changes things always asks, so this is not offered for it.
   const harmless = source?.tools.find(({ name }) => name === action.tool)?.changes === false;
   const risk = riskOf(action.source, action.tool, harmless);
-  const RiskIcon = risk === "look" ? Eye : risk === "lasting" ? TriangleAlert : PencilLine;
+  const program = action.source === "apps";
+  const RiskIcon =
+    program || risk === "lasting" ? TriangleAlert : risk === "look" ? Eye : PencilLine;
   const busy = approve.isPending || forTask.isPending || decline.isPending || always.isPending;
   const problem = approve.error ?? forTask.error ?? decline.error ?? always.error;
   return (
@@ -305,12 +336,9 @@ export function ApprovalBar({ waiting }: { waiting: ReturnType<typeof useWaiting
         <span className="min-w-0 flex-1">
           <span className="block text-body-sm text-ink-secondary">
             {source ? sourceLabel(source) : readable(action.source)}
-            {waiting.length > 1 ? ` · 1 of ${waiting.length}` : ""} · Expires at{" "}
+            {waiting.length > 1 ? ` · 1 of ${waiting.length}` : ""} · Expires{" "}
             <time dateTime={new Date(action.expiresAt).toISOString()} className="tabular-nums">
-              {/* One from a scheduled task can wait until tomorrow. */}
-              {new Date(action.expiresAt).getDate() !== new Date().getDate() &&
-                `${new Date(action.expiresAt).toLocaleDateString(undefined, { weekday: "short" })} `}
-              {clock(action.expiresAt)}
+              {until(action.expiresAt)}
             </time>
           </span>
           <span className="block text-body-lg font-medium wrap-anywhere">
@@ -328,11 +356,14 @@ export function ApprovalBar({ waiting }: { waiting: ReturnType<typeof useWaiting
         </Whole>
       ) : null}
       <p
-        className={`mt-2.5 flex items-start gap-1.5 text-body-sm ${risk === "lasting" ? "text-danger" : "text-ink-secondary"}`}
+        className={`mt-2.5 flex items-start gap-1.5 text-body-sm ${risk === "lasting" ? "text-danger" : program ? "text-warning" : "text-ink-secondary"}`}
       >
         <RiskIcon aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
-        {RISKS[risk]}
+        {program ? PROGRAM : RISKS[risk]}
       </p>
+      {action.source === "schedules" && action.tool === "add" ? (
+        <p className="mt-1 ps-5 text-body-sm text-ink-secondary">{SCHEDULE}</p>
+      ) : null}
       {problem ? (
         <p role="alert" className="mt-2 text-body-sm text-danger">
           {errorText(problem, "Could not do that.")}

@@ -113,7 +113,6 @@ describe("buildPrompt", () => {
   });
 
   it("tells the bot how it is heard or read", () => {
-    expect(system({ via: "call" })).toContain("voice call");
     expect(system({ via: "telegram" })).toContain("Telegram");
     expect(system({ via: "schedule" })).toContain("Do not ask questions");
     expect(system({ via: "app" })).not.toMatch(/voice call|Telegram|schedule started/);

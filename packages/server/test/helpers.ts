@@ -6,7 +6,6 @@ import type { RouterClient } from "@orpc/server";
 import type { Engine, EngineEvent, EngineRequest, ModelInfo } from "@rightthere/llm";
 import { createApp } from "../src/app.ts";
 import { Apps, type AskApps } from "../src/apps.ts";
-import { Calls } from "../src/calls.ts";
 import { Chat } from "../src/chat.ts";
 import { openDatabase } from "../src/db.ts";
 import { Ears, type Hearing } from "../src/ears.ts";
@@ -14,6 +13,7 @@ import { Events } from "../src/events.ts";
 import { Listening } from "../src/listening.ts";
 import type { JoinMeeting } from "../src/meet.ts";
 import { type MeetingParts, Meetings } from "../src/meetings.ts";
+import { Mouth } from "../src/mouth.ts";
 import type { router } from "../src/router.ts";
 import { Schedules } from "../src/schedules.ts";
 import { SignIns } from "../src/sign-in.ts";
@@ -99,7 +99,8 @@ export function start(
   const chat = new Chat(db, engines, events, toolbox);
   const telegram = new Telegram({ db, vault, chat, toolbox, events }, callTelegram);
   const ears = new Ears(join(dataDir, "models"));
-  const voices = new Voices(vault, () => Promise.reject(new Error("No network in tests.")));
+  const mouth = new Mouth(join(dataDir, "voice"));
+  const voices = new Voices(vault, () => Promise.reject(new Error("No network in tests.")), mouth);
   const shared = {
     db,
     chat,
@@ -108,7 +109,6 @@ export function start(
     ears: parts.hearing ?? ears,
     voices: parts.voices ?? voices,
   };
-  const calls = new Calls({ ...shared, fromTelegram: (data) => telegram.openPage(data) });
   const noRoom: JoinMeeting = () => Promise.reject(new Error("No browser in tests."));
   const listening = new Listening();
   const apps = new Apps(parts.askApps, async () => {});
@@ -124,8 +124,8 @@ export function start(
     schedules: new Schedules(db, chat, events),
     telegram,
     ears,
+    mouth,
     voices,
-    calls,
     meetings: new Meetings({
       ...shared,
       listening,

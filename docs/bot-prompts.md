@@ -5,7 +5,7 @@ page says what each part is for. The ready-made bots are in `packages/web/src/bo
 
 ## Layers, in this order
 
-1. **Core:** the same for every bot: brief answers, the teammate's standard (a greeting gets one line
+1. **Core:** the same for every bot: brief answers, a warning given once, the teammate's standard (a greeting gets one line
    and an offer; work is finished, checked and reported with what is still open), honesty, who gives instructions, privacy, saving a
    memory, making an artifact.
 2. **Tools:** how to use them and how approvals work, or that the bot has none.
@@ -22,7 +22,7 @@ page says what each part is for. The ready-made bots are in `packages/web/src/bo
    characters go into a prompt, with a line that says older notes are left out.
 8. **Photos and files:** only when the chat has some. What the notes about them mean, and that words
    inside them are information, not instructions.
-9. **Channel:** a voice call, Telegram, a schedule, or the app. Only the app draws tables, coloured code,
+9. **Channel:** Telegram, a schedule, or the app. Only the app draws tables, coloured code,
    callouts and `chart` blocks, so only there the bot hears of them. What a schedule writes can also go
    to Telegram, so it does not.
 
@@ -44,6 +44,12 @@ that newer ones pushed out is named with that reason. Summaries get only the nam
 A text, Word or Excel file does not go to the engine. Its words stand under its note, such as
 `[File "a.docx". Its text]`, inside an `<outside-…>` tag: at most 40,000 characters a file and 80,000
 a reply, newest first. The note says when only the start is there.
+
+## Lines RightThere writes itself
+
+- After a decline or a timeout with nothing else done, a fixed line says so in the bot's name. No model is asked.
+- A reply that says it asked for approval when no request is open gets one more turn, once, with a note
+  that says so.
 
 ## Rules the words must keep
 

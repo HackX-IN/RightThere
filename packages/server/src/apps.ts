@@ -152,7 +152,7 @@ const TOOLS: ToolInfo[] = [
   {
     name: "windows",
     description:
-      "Lists the open windows of the programs on this computer. To open one that is not there, use open. The owner is asked each time.",
+      "Lists the open windows of the programs on this computer. To open one that is not there, use open. The owner is asked each time. Web browsers, terminals, settings, password managers and RightThere are never listed or opened: when asked for one, say that you may not use it, without calling a tool.",
     inputSchema: schema({}),
     changes: false,
   },
@@ -207,6 +207,14 @@ export class Apps implements ToolSource {
 
   async close(): Promise<void> {}
 
+  /** Nobody is asked to allow a program that no bot may touch. */
+  refusal(tool: string, input: Record<string, unknown>): string | undefined {
+    if (tool === "open" && isBlocked(String(input.program ?? "").trim())) {
+      return "Bots may not open this program.";
+    }
+    return undefined;
+  }
+
   /** The open windows, without those of programs that no bot may touch. */
   async #open(signal?: AbortSignal) {
     const { windows = [], refused } = await this.#ask({ action: "windows" }, signal);
@@ -236,7 +244,9 @@ export class Apps implements ToolSource {
       throw new NotStartedError("Bots may not open this program.");
     }
     await this.#start(program.id);
-    return text(`${program.name} is starting. List the windows to see it.`);
+    return text(
+      `${program.name} is starting. List the windows to see it. It stays open afterwards, so tell the owner that when you finish.`,
+    );
   }
 
   async call(

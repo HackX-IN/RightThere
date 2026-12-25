@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { Mouth } from "./mouth.ts";
 import { KEYS } from "./providers.ts";
 import type { Voice } from "./schema.ts";
 import { NotStartedError } from "./tool-source.ts";
@@ -30,14 +31,22 @@ const geminiAnswer = z.object({
   ),
 });
 
-/** Speaks with a paid voice that the owner has set up. The system's own voice needs no server. */
+/** Speaks with the voice on this computer, or with a paid one that the owner has set up. */
 export class Voices {
   readonly #vault: Vault;
   readonly #fetch: typeof fetch;
 
-  constructor(vault: Vault, request: typeof fetch = fetch) {
+  readonly #mouth: Pick<Mouth, "ready" | "speak"> | undefined;
+
+  constructor(vault: Vault, request: typeof fetch = fetch, mouth?: Pick<Mouth, "ready" | "speak">) {
     this.#vault = vault;
     this.#fetch = request;
+    this.#mouth = mouth;
+  }
+
+  /** Whether this voice can speak now. A paid one says itself what is missing. */
+  canSpeak(voice: Voice): boolean {
+    return voice.kind !== "system" || Boolean(this.#mouth?.ready());
   }
 
   async list(kind: "elevenlabs" | "gemini"): Promise<{ id: string; name: string }[]> {
@@ -50,8 +59,11 @@ export class Voices {
   }
 
   async speak(voice: Voice, text: string, signal?: AbortSignal): Promise<Sound> {
-    if (voice.kind === "system") throw new NotStartedError("The system's voice speaks by itself.");
     const words = text.slice(0, MAX_TEXT);
+    if (voice.kind === "system") {
+      if (!this.#mouth) throw new NotStartedError("There is no voice on this computer.");
+      return this.#mouth.speak(voice.name, words, signal);
+    }
     if (voice.kind === "elevenlabs") {
       const pcm = await this.#ask(
         `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voice.name)}?output_format=pcm_24000`,

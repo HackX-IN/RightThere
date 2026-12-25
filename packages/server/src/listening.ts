@@ -3,8 +3,8 @@ import type { IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
 import { type WebSocket, WebSocketServer } from "ws";
 import { z } from "zod";
-import { type Allowed, isOwnPage, keepAlive, refuse, toFloats } from "./calls.ts";
 import type { JoinMeeting } from "./meet.ts";
+import { type Allowed, isOwnPage, keepAlive, refuse, toFloats } from "./socket.ts";
 import { NotStartedError } from "./tool-source.ts";
 
 export const LISTEN_PATH = "/listen";

@@ -334,6 +334,24 @@ export class Toolbox {
     };
   }
 
+  /** Whether an approved action ran since the owner last wrote here, so a task is under way. */
+  actedSinceAsked(threadId: string, botId: string): boolean {
+    return Boolean(
+      this.#db
+        .select({ id: approvals.id })
+        .from(approvals)
+        .where(
+          and(
+            eq(approvals.threadId, threadId),
+            eq(approvals.botId, botId),
+            eq(approvals.status, "done"),
+            gt(approvals.messageId, this.#askedAt(threadId)),
+          ),
+        )
+        .get(),
+    );
+  }
+
   #doneSinceAsked(threadId: string, sourceId: string, tool: string, input: string): boolean {
     return this.#db
       .select({ input: approvals.input })

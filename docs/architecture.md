@@ -4,7 +4,7 @@ The code is in `packages/llm`, `server`, `web` and `desktop`. Everything below e
 Linux computer of Phase 6.
 
 ```text
- Desktop (Electron)      Browser        Telegram chat / call page
+ Desktop (Electron)      Browser        Telegram chat
   UI, tray, audio           |                     |
         +------ HTTPS / WebSocket, auth ----------+
                             |
@@ -38,7 +38,7 @@ installer is Squirrel, made by `packages/desktop/pack/make.ts`.
   action that finished or may have finished.
 - **Engines only think.** RightThere owns history, memory, tools and approvals. CLI engines run with
   built-in tools, settings and session files turned off.
-- **Voice is a layer** over normal runs, so memory, tools and approvals work the same in a call.
+- **Voice is a layer** over normal runs, so memory, tools and approvals work the same when spoken.
 - **Meeting audio stays on the device that captured it** when local transcription is chosen; only
   text goes to a remote backend.
 - **Clients re-read.** The server announces that something changed; clients fetch the new state.

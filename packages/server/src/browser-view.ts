@@ -5,7 +5,7 @@ import type { BrowserContext, CDPSession, Page } from "playwright-core";
 import { type WebSocket, WebSocketServer } from "ws";
 import { z } from "zod";
 import { type BrowserTools, visit, webAddress } from "./browser.ts";
-import { type Allowed, isOwnPage, keepAlive, refuse } from "./calls.ts";
+import { type Allowed, isOwnPage, keepAlive, refuse } from "./socket.ts";
 import { NotStartedError } from "./tool-source.ts";
 
 export const BROWSER_PATH = "/browser";

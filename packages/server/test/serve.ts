@@ -1,6 +1,5 @@
-import type { IncomingMessage, Server } from "node:http";
+import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import type { Duplex } from "node:stream";
 import { serve } from "@hono/node-server";
 import { createApp } from "../src/app.ts";
 import { type start, TOKEN } from "./helpers.ts";
@@ -32,16 +31,12 @@ export async function listen(world: World, webDir: string, port = 0) {
     webDir,
     report: (line) => world.reports.push(line),
   });
-  server.on("upgrade", (request: IncomingMessage, socket: Duplex, head: Buffer) =>
-    world.calls.upgrade(request, socket, head, { hosts, origins }),
-  );
   return {
     url: `http://${hosts[0]}`,
     port: chosen,
     async close() {
       world.schedules.stop();
       world.telegram.close();
-      world.calls.close();
       await world.meetings.close();
       await world.chat.close();
       const closed = new Promise((resolve) => server.close(resolve));

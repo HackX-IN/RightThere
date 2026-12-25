@@ -11,7 +11,6 @@ const GROUPS = [
       { label: "Search chats, messages and settings", keys: [MOD, "K"] },
       { label: "Fold or unfold the chat list", keys: [MOD, "B"] },
       { label: "New chat with the same bot", keys: [MOD, SHIFT, "O"] },
-      { label: "Call the bot", keys: [MOD, SHIFT, "U"] },
       { label: "Open settings", keys: [MOD, ","] },
       { label: "Show this list", keys: [MOD, "/"] },
     ],

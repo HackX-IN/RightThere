@@ -28,7 +28,7 @@ import { aboutThread } from "./thread-about.ts";
 import { approvalRoutes, auditRoutes, toolRoutes } from "./tool-router.ts";
 import { visible } from "./visible.ts";
 import { readVoice, writeDown } from "./voice-message.ts";
-import { callRoutes, meetingRoutes, voiceRoutes } from "./voice-router.ts";
+import { meetingRoutes, voiceRoutes } from "./voice-router.ts";
 import { browserRoutes, diagnosticsRoutes, scheduleRoutes, telegramRoutes } from "./work-router.ts";
 
 const PAGE = 50;
@@ -633,7 +633,6 @@ export const router = {
   voice: voiceRoutes,
   owner: ownerRoutes,
   usage: usageRoutes,
-  calls: callRoutes,
   meetings: meetingRoutes,
   browser: browserRoutes,
   work: {

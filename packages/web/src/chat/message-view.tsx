@@ -176,7 +176,7 @@ export const MessageView = memo(function MessageView({
             )}
           >
             {message.text && !editing ? <CopyButton message={message} inline /> : null}
-            {latest && !own && message.status === "done" && message.via !== "call" ? (
+            {latest && !own && message.status === "done" ? (
               <RowButton
                 label="Regenerate"
                 disabled={again.isPending}

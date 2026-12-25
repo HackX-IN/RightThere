@@ -1,6 +1,7 @@
 # Owner's test plan
 
-For the installed app, `v0.1.0-rc.4`. Run part A first: a failure there blocks the release.
+For the installed app. Settings, About shows the version and the build. Run part A first: a failure
+there blocks the release.
 Mark each line **Pass**, **Fail** or **Skip**, and write what you saw for every Fail.
 
 ## Before you start
@@ -103,22 +104,22 @@ Speaking in meetings needs a Gemini or ElevenLabs voice. Without one, check note
 
 ## H. Look, comfort and recovery
 
-| #   | Do this                                                                  | Expect                                           | Result |
-| --- | ------------------------------------------------------------------------ | ------------------------------------------------ | ------ |
-| H1  | Switch light and dark theme                                              | Everything readable, window and tray icon follow |        |
-| H2  | Narrow the window as far as it goes; fold the chat list                  | Nothing overlaps or is cut off                   |        |
-| H3  | Use only the keyboard: search, new chat, answer two popups in a row      | Focus stays visible and moves to the next popup  |        |
-| H4  | Disconnect the internet and send a message; reconnect and try again      | A clear error, then it works                     |        |
-| H5  | Restore your backup from "Before you start" on a copy or at the very end | Bots, chats and library documents come back      |        |
-| H6  | Task Manager after ten idle minutes                                      | Roughly 500 MB for the app                       |        |
-| H7  | Settings, About                                                          | Version shown; no update notice while private    |        |
+| #   | Do this                                                                  | Expect                                                          | Result |
+| --- | ------------------------------------------------------------------------ | --------------------------------------------------------------- | ------ |
+| H1  | Switch light and dark theme                                              | Everything readable, window and tray icon follow                |        |
+| H2  | Narrow the window as far as it goes; fold the chat list                  | Nothing overlaps or is cut off                                  |        |
+| H3  | Use only the keyboard: search, new chat, answer two popups in a row      | Focus stays visible and moves to the next popup                 |        |
+| H4  | Disconnect the internet and send a message; reconnect and try again      | A clear error, then it works                                    |        |
+| H5  | Restore your backup from "Before you start" on a copy or at the very end | Bots, chats and library documents come back                     |        |
+| H6  | Task Manager after ten idle minutes                                      | Roughly 500 MB for the app                                      |        |
+| H7  | Settings, About                                                          | Version shown; no update notice while private                   |        |
+| H8  | Settings, Voice: download the voice model, then listen to both voices    | Both speak clearly and soon; names and numbers are not left out |        |
 
 ## I. Only if you have them
 
 - **Codex:** `codex login`, then chat with a Codex model. **API key** (OpenAI, Gemini, Anthropic,
   OpenRouter) or a **local model**: add it under Settings, Models, and send one message.
 - **Mac:** `pnpm check`, `pnpm desktop`, then `pnpm package`, and repeat part A.
-- **Calls:** turn them on under Settings, Voice. They are hidden and were put aside.
 
 ## Report a failure
 

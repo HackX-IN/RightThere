@@ -170,3 +170,38 @@ export function TranscriptLine({ line }: { line: Spoken }) {
     </div>
   );
 }
+
+export function LiveBar({
+  title,
+  status,
+  startedAt,
+  hint,
+  children,
+}: {
+  title: string;
+  status: string;
+  startedAt: number;
+  hint?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <section
+      aria-label={title}
+      className="flex w-full animate-rise flex-wrap items-center gap-x-2 gap-y-1 rounded-xl border border-success/40 bg-panel px-3 py-2 text-body-sm shadow-lg"
+    >
+      <span
+        aria-hidden="true"
+        className="size-2 shrink-0 animate-pulse rounded-full bg-success motion-reduce:animate-none"
+      />
+      <span className="min-w-0 truncate font-medium">{title}</span>
+      {startedAt ? <Elapsed from={startedAt} /> : null}
+      <span className="truncate text-ink-secondary">{status}</span>
+      <span className="ms-auto flex shrink-0 items-center gap-1">{children}</span>
+      {hint ? (
+        <span role="status" className="w-full min-w-0 text-label text-warning">
+          {hint}
+        </span>
+      ) : null}
+    </section>
+  );
+}
