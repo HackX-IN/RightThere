@@ -37,7 +37,7 @@ export function VoiceSettings({ onModels }: { onModels: () => void }) {
             label={one.name}
             onClick={() => setChoosing(one.id)}
           >
-            <span className="min-w-0 shrink-[3] truncate text-body-sm text-ink-secondary">
+            <span className="min-w-20 shrink-[3] truncate text-end text-body-sm text-ink-secondary">
               {KIND_NAME[one.voice.kind]}
             </span>
           </SettingsListRow>

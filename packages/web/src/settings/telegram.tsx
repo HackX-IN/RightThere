@@ -4,9 +4,9 @@ import { Plus, Send } from "lucide-react";
 import { type FormEvent, useId, useState } from "react";
 import { BotAvatar, readLook } from "../bots/avatar.tsx";
 import { api, errorText, useBots, useSave } from "../lib/api.ts";
-import { ConfirmDialog } from "../shell/dialogs.tsx";
 import { AppLogo } from "../ui/app-logo.tsx";
 import { Button } from "../ui/button.tsx";
+import { ConfirmInline } from "../ui/confirm-inline.tsx";
 import { Field, FieldLabel } from "../ui/field.tsx";
 import { Input } from "../ui/input.tsx";
 import { OptionSelect } from "../ui/option-select.tsx";
@@ -14,15 +14,13 @@ import { EmptyState } from "../ui/scene.tsx";
 import { SettingsCard, SettingsGroup, SettingsRow } from "./rows.tsx";
 import { FormActions, FormCard, Subpage } from "./subpage.tsx";
 
-type Connection = Awaited<ReturnType<typeof api.telegram.state>>["connections"][number];
-
 const ALL = "all";
 
 export function TelegramSettings() {
   const state = useQuery({ queryKey: ["telegram"], queryFn: () => api.telegram.state() });
   const bots = useBots();
   const [adding, setAdding] = useState(false);
-  const [removing, setRemoving] = useState<Connection | null>(null);
+  const [removing, setRemoving] = useState<string | null>(null);
   const [userId, setUserId] = useState("");
   const allow = useSave(
     (person: { userId: number; name: string }) => api.telegram.allow(person),
@@ -30,7 +28,7 @@ export function TelegramSettings() {
   );
   const forbid = useSave((id: number) => api.telegram.forbid({ userId: id }));
   const remove = useSave(
-    () => api.telegram.remove({ id: removing?.id ?? "" }),
+    (id: string) => api.telegram.remove({ id }),
     () => setRemoving(null),
   );
   const { connections = [], users = [], strangers = [] } = state.data ?? {};
@@ -68,36 +66,48 @@ export function TelegramSettings() {
           {connections.map((connection) => {
             const bot = bots.data?.find(({ id }) => id === connection.botId);
             return (
-              <SettingsRow
+              <ConfirmInline
                 key={connection.id}
-                leading={
-                  bot ? (
-                    <span className="grid size-9 shrink-0 place-items-center">
-                      <BotAvatar look={readLook(bot.avatar, bot.id)} size={32} />
-                    </span>
-                  ) : (
-                    <AppLogo id="telegram" />
-                  )
-                }
-                label={`@${connection.username}`}
-                description={
-                  connection.problem ? (
-                    <span className="text-danger">{connection.problem}</span>
-                  ) : (
-                    (bot?.name ?? "All bots, you choose who answers")
-                  )
-                }
-                control={
-                  <Button
-                    variant="destructive-ghost"
-                    size="sm"
-                    className="-me-3"
-                    onClick={() => setRemoving(connection)}
-                  >
-                    Disconnect
-                  </Button>
-                }
-              />
+                asking={removing === connection.id}
+                question={`Disconnect @${connection.username}?`}
+                description="It stops answering. Your chats and the bot at Telegram stay."
+                confirmLabel="Disconnect"
+                className="px-4 py-2.5"
+                busy={remove.isPending}
+                failed={remove.isError}
+                onCancel={() => setRemoving(null)}
+                onConfirm={() => remove.mutate(connection.id)}
+              >
+                <SettingsRow
+                  leading={
+                    bot ? (
+                      <span className="grid size-9 shrink-0 place-items-center">
+                        <BotAvatar look={readLook(bot.avatar, bot.id)} size={32} />
+                      </span>
+                    ) : (
+                      <AppLogo id="telegram" />
+                    )
+                  }
+                  label={`@${connection.username}`}
+                  description={
+                    connection.problem ? (
+                      <span className="text-danger">{connection.problem}</span>
+                    ) : (
+                      (bot?.name ?? "All bots, you choose who answers")
+                    )
+                  }
+                  control={
+                    <Button
+                      variant="destructive-ghost"
+                      size="sm"
+                      className="-me-3"
+                      onClick={() => setRemoving(connection.id)}
+                    >
+                      Disconnect
+                    </Button>
+                  }
+                />
+              </ConfirmInline>
             );
           })}
         </SettingsGroup>
@@ -173,17 +183,6 @@ export function TelegramSettings() {
         </p>
       ) : null}
       {adding ? <ConnectPage onBack={() => setAdding(false)} /> : null}
-      {removing ? (
-        <ConfirmDialog
-          title={`Disconnect @${removing.username}?`}
-          description="It stops answering. Your chats stay here, and the bot stays at Telegram."
-          confirmLabel="Disconnect"
-          busy={remove.isPending}
-          failed={remove.isError}
-          onCancel={() => setRemoving(null)}
-          onConfirm={() => remove.mutate(undefined)}
-        />
-      ) : null}
     </>
   );
 }

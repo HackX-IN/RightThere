@@ -180,6 +180,12 @@
   color: var(--ink);
 }
 
+/* Without movement, a press shows as a dimmer control. */
+@media (prefers-reduced-motion: reduce) {
+  .press:not(:disabled):active {
+    opacity: 0.75;
+  }
+}
 @media (prefers-reduced-motion: no-preference) {
   .press:not(:disabled):active {
     scale: 0.98;

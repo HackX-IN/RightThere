@@ -14,6 +14,7 @@ import {
 } from "../lib/api.ts";
 import { AppLogo } from "../ui/app-logo.tsx";
 import { Button } from "../ui/button.tsx";
+import { ConfirmInline } from "../ui/confirm-inline.tsx";
 import { Field, FieldDescription, FieldLabel } from "../ui/field.tsx";
 import { Input } from "../ui/input.tsx";
 import { OptionSelect } from "../ui/option-select.tsx";
@@ -400,13 +401,16 @@ function MeetingPage({
   onOpen: (threadId: string) => void;
   onBack: () => void;
 }) {
+  const [asking, setAsking] = useState(false);
   const remove = useSave(() => api.meetings.remove({ id: meeting.id }), onBack);
   const { threadId } = meeting;
+  const planned = meeting.status === "planned";
   return (
     <Subpage
       title={meeting.title}
       description={`${MEETING_STATUS[meeting.status]} · ${new Date(meeting.startsAt).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}`}
       leading={bot ? <BotAvatar look={readLook(bot.avatar, bot.id)} size={36} /> : undefined}
+      busy={remove.isPending}
       onBack={onBack}
     >
       <SettingsGroup>
@@ -441,14 +445,31 @@ function MeetingPage({
           </SettingsCard>
         </section>
       ) : null}
-      <Button
-        variant="destructive-secondary"
-        className="mx-4"
-        disabled={remove.isPending}
-        onClick={() => remove.mutate(undefined)}
+      <ConfirmInline
+        asking={asking}
+        question="Delete the transcript?"
+        description="It is deleted for good. Notes in the chat stay."
+        confirmLabel="Delete"
+        className="px-4"
+        busy={remove.isPending}
+        failed={remove.isError}
+        onCancel={() => setAsking(false)}
+        onConfirm={() => remove.mutate(undefined)}
       >
-        {meeting.status === "planned" ? "Cancel this meeting" : "Delete the transcript"}
-      </Button>
+        <Button
+          variant="destructive-secondary"
+          className="mx-4"
+          disabled={remove.isPending}
+          onClick={() => (planned ? remove.mutate(undefined) : setAsking(true))}
+        >
+          {planned ? "Cancel this meeting" : "Delete the transcript"}
+        </Button>
+      </ConfirmInline>
+      {planned && remove.isError ? (
+        <p role="alert" className="px-4 text-body-sm text-danger">
+          Could not cancel it.
+        </p>
+      ) : null}
     </Subpage>
   );
 }

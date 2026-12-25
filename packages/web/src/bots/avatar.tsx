@@ -1,6 +1,7 @@
 import type { CSSProperties, ReactNode } from "react";
 import { useEffect, useId, useRef, useState } from "react";
 import { cn } from "../lib/utils.ts";
+import "./blink.ts";
 
 /** A bot's own colour, and a deeper shade of it that carries white text at 4.5 to 1 or better. */
 const SHADES = {
@@ -230,8 +231,6 @@ export function BotAvatar({
     width: size,
     height: size,
     "--peek": look.color,
-    // Bots blink at their own time.
-    "--peek-delay": `${-(seedOf(look.kind + look.color) % 50) / 10}s`,
   } as CSSProperties;
   return (
     <span

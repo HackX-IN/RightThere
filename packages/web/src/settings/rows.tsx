@@ -104,35 +104,37 @@ export function SettingsRow({
 }) {
   return (
     <div data-slot="settings-row" className="px-4 py-2.5">
-      <div className="flex min-h-7 flex-wrap items-center gap-x-3 gap-y-2">
+      <div className="flex min-h-7 items-center gap-x-3">
         {leading ?? (icon ? <IconTile>{icon}</IconTile> : null)}
-        <div className={cn("min-w-0 flex-1", description ? "basis-32" : "basis-20")}>
-          {labelFor ? (
-            <Label
-              data-setting-label
-              id={`${labelFor}-label`}
-              htmlFor={labelFor}
-              className="text-body leading-5 font-normal text-ink"
-            >
-              {label}
-            </Label>
-          ) : (
-            <div data-setting-label className="text-body text-foreground">
-              {label}
-            </div>
-          )}
-          {description ? (
-            <div
-              id={labelFor ? `${labelFor}-description` : undefined}
-              className="mt-0.5 text-body-sm text-ink-secondary"
-            >
-              {description}
-            </div>
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-2">
+          <div className={cn("min-w-0 flex-1", description ? "basis-32" : "basis-20")}>
+            {labelFor ? (
+              <Label
+                data-setting-label
+                id={`${labelFor}-label`}
+                htmlFor={labelFor}
+                className="text-body leading-5 font-normal text-ink"
+              >
+                {label}
+              </Label>
+            ) : (
+              <div data-setting-label className="text-body text-foreground">
+                {label}
+              </div>
+            )}
+            {description ? (
+              <div
+                id={labelFor ? `${labelFor}-description` : undefined}
+                className="mt-0.5 text-body-sm text-ink-secondary"
+              >
+                {description}
+              </div>
+            ) : null}
+          </div>
+          {control ? (
+            <div className="flex max-w-full shrink-0 items-center gap-2">{control}</div>
           ) : null}
         </div>
-        {control ? (
-          <div className="flex max-w-full shrink-0 items-center gap-2">{control}</div>
-        ) : null}
       </div>
       {children}
     </div>
@@ -205,7 +207,7 @@ export function SettingsListRow({
       disabled={disabled}
       onClick={onClick}
       className={cn(
-        "flex min-h-[52px] w-full items-center gap-3 px-4 py-2 text-start whitespace-nowrap outline-none first:rounded-t-xl last:rounded-b-xl hover:bg-ink/[0.03] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus",
+        "flex min-h-[52px] w-full items-center gap-3 px-4 py-2 text-start whitespace-nowrap outline-none first:rounded-t-xl last:rounded-b-xl hover:bg-ink/[0.03] active:bg-ink/[0.06] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus",
         className,
       )}
     >

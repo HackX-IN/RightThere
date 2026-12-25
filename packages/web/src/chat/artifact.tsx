@@ -15,8 +15,8 @@ import { useRef, useState } from "react";
 import { type Artifact, api, useSave } from "../lib/api.ts";
 import { parseChart } from "../lib/chart-data.ts";
 import { parseCsv } from "../lib/csv.ts";
-import { ConfirmDialog } from "../shell/dialogs.tsx";
 import { Button } from "../ui/button.tsx";
+import { ConfirmInline } from "../ui/confirm-inline.tsx";
 import { Dialog, DialogClose, DialogContent, DialogTitle } from "../ui/dialog.tsx";
 import { IconTooltip } from "../ui/icon-tooltip.tsx";
 import { Chart } from "./chart.tsx";
@@ -92,58 +92,62 @@ function ArtifactDialog({ artifact, onClose }: { artifact: Artifact; onClose: ()
         showCloseButton={false}
         className={`flex w-[min(960px,94vw)] flex-col gap-0 overflow-hidden p-0 sm:max-w-none ${artifact.kind === "html" ? "h-[min(88vh,900px)]" : "max-h-[min(88vh,900px)] min-h-[min(88vh,320px)]"}`}
       >
-        <header className="flex h-14 shrink-0 items-center gap-1 border-b border-edge ps-5 pe-3">
-          <DialogTitle className="min-w-0 flex-1 truncate text-body font-medium text-foreground">
-            {artifact.title}
-          </DialogTitle>
-          <Button
-            variant="ghost"
-            size="icon-lg"
-            className={action}
-            aria-label={copied ? "Copied" : "Copy"}
-            onClick={() => copy(artifact.content)}
-          >
-            {copied ? <Check /> : <Copy />}
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon-lg"
-            className={action}
-            aria-label="Download"
-            onClick={() => download(artifact)}
-          >
-            <Download />
-          </Button>
-          <Button
-            variant="destructive-ghost"
-            size="icon-lg"
-            className="rounded-full"
-            aria-label="Delete"
-            onClick={() => setDeleting(true)}
-          >
-            <Trash2 />
-          </Button>
-          <DialogClose
-            aria-label="Close"
-            render={<Button variant="ghost" size="icon-lg" className={action} />}
-          >
-            <X />
-          </DialogClose>
-        </header>
-        <div className="thin-scroll min-h-0 flex-1 overflow-auto">
-          <Preview artifact={artifact} />
-        </div>
-        {deleting ? (
-          <ConfirmDialog
-            title={`Delete "${artifact.title}"?`}
+        <header className="shrink-0 border-b border-edge">
+          <ConfirmInline
+            tight
+            asking={deleting}
+            question={`Delete "${artifact.title}"?`}
             description="It is deleted for good."
             confirmLabel="Delete"
+            className="ps-5 pe-3"
             busy={remove.isPending}
             failed={remove.isError}
             onCancel={() => setDeleting(false)}
             onConfirm={() => remove.mutate(undefined)}
-          />
-        ) : null}
+          >
+            <div className="flex h-14 items-center gap-1 ps-5 pe-3">
+              <DialogTitle className="min-w-0 flex-1 truncate text-body font-medium text-foreground">
+                {artifact.title}
+              </DialogTitle>
+              <Button
+                variant="ghost"
+                size="icon-lg"
+                className={action}
+                aria-label={copied ? "Copied" : "Copy"}
+                onClick={() => copy(artifact.content)}
+              >
+                {copied ? <Check /> : <Copy />}
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon-lg"
+                className={action}
+                aria-label="Download"
+                onClick={() => download(artifact)}
+              >
+                <Download />
+              </Button>
+              <Button
+                variant="destructive-ghost"
+                size="icon-lg"
+                className="rounded-full"
+                aria-label="Delete"
+                onClick={() => setDeleting(true)}
+              >
+                <Trash2 />
+              </Button>
+              <DialogClose
+                aria-label="Close"
+                render={<Button variant="ghost" size="icon-lg" className={action} />}
+              >
+                <X />
+              </DialogClose>
+            </div>
+          </ConfirmInline>
+        </header>
+        <div className="thin-scroll min-h-0 flex-1 overflow-auto">
+          <Preview artifact={artifact} />
+        </div>
       </DialogContent>
     </Dialog>
   );

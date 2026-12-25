@@ -5,8 +5,8 @@ import { type FormEvent, useId, useState } from "react";
 import { BotAvatar, readLook } from "../bots/avatar.tsx";
 import { api, errorText, useBots, useSave } from "../lib/api.ts";
 import { separatorTime } from "../lib/time.ts";
-import { ConfirmDialog } from "../shell/dialogs.tsx";
 import { Button } from "../ui/button.tsx";
+import { ConfirmInline } from "../ui/confirm-inline.tsx";
 import { Field, FieldLabel } from "../ui/field.tsx";
 import { Input } from "../ui/input.tsx";
 import { OptionSelect } from "../ui/option-select.tsx";
@@ -185,7 +185,7 @@ function SchedulePage({
     <Subpage
       title={schedule ? schedule.title : "New schedule"}
       description="Runs while RightThere is open on the computer or server where your bots live."
-      busy={save.isPending}
+      busy={save.isPending || remove.isPending}
       onBack={onBack}
     >
       <form className="space-y-4" onSubmit={submit}>
@@ -301,53 +301,54 @@ function SchedulePage({
             </p>
           ) : null}
         </FormCard>
-        <FormActions>
-          {schedule ? (
-            <>
-              <Button
-                type="button"
-                variant="destructive-ghost"
-                className="me-auto"
-                onClick={() => setRemoving(true)}
-              >
-                Remove
-              </Button>
-              <Button
-                type="button"
-                variant="secondary"
-                disabled={runNow.isPending}
-                onClick={() => runNow.mutate(undefined)}
-              >
-                Run now
-              </Button>
-            </>
-          ) : null}
-          <Button
-            type="submit"
-            disabled={
-              save.isPending ||
-              !title.trim() ||
-              !task.trim() ||
-              !chosen ||
-              (repeat === "weekly" && days.length === 0)
-            }
-          >
-            Save
-          </Button>
-        </FormActions>
-      </form>
-      {schedule ? <Runs id={schedule.id} onOpen={onOpen} /> : null}
-      {removing ? (
-        <ConfirmDialog
-          title={`Remove ${schedule?.title}?`}
+        <ConfirmInline
+          asking={removing}
+          question={`Remove ${schedule?.title}?`}
           description="It no longer runs. What it wrote stays in the chat."
           confirmLabel="Remove"
+          className="px-4"
           busy={remove.isPending}
           failed={remove.isError}
           onCancel={() => setRemoving(false)}
           onConfirm={() => remove.mutate(undefined)}
-        />
-      ) : null}
+        >
+          <FormActions>
+            {schedule ? (
+              <>
+                <Button
+                  type="button"
+                  variant="destructive-ghost"
+                  className="me-auto"
+                  onClick={() => setRemoving(true)}
+                >
+                  Remove
+                </Button>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  disabled={runNow.isPending}
+                  onClick={() => runNow.mutate(undefined)}
+                >
+                  Run now
+                </Button>
+              </>
+            ) : null}
+            <Button
+              type="submit"
+              disabled={
+                save.isPending ||
+                !title.trim() ||
+                !task.trim() ||
+                !chosen ||
+                (repeat === "weekly" && days.length === 0)
+              }
+            >
+              Save
+            </Button>
+          </FormActions>
+        </ConfirmInline>
+      </form>
+      {schedule ? <Runs id={schedule.id} onOpen={onOpen} /> : null}
     </Subpage>
   );
 }

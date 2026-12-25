@@ -1,5 +1,5 @@
 import { Brain, ChevronDown } from "lucide-react";
-import type { ReactNode } from "react";
+import { type ReactNode, useRef } from "react";
 import { api, errorText, type Message, useSave } from "../lib/api.ts";
 import { Button } from "../ui/button.tsx";
 
@@ -66,9 +66,18 @@ function summary(noted: Memory[]): string {
 }
 
 function Noted({ memory: { id, text, state } }: { memory: Memory }) {
-  const undo = useSave((memoryId: string) => api.memories.delete({ id: memoryId }));
+  const line = useRef<HTMLLIElement>(null);
+  const undo = useSave(
+    (memoryId: string) => api.memories.delete({ id: memoryId }),
+    // The button is gone then. The line stands in its place and says what happened.
+    () => line.current?.focus(),
+  );
   return (
-    <li>
+    <li
+      ref={line}
+      tabIndex={-1}
+      className="rounded-md outline-none focus-visible:outline-2 focus-visible:outline-focus"
+    >
       <Line>
         {state === "removed" ? (
           "Removed from memory"

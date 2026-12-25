@@ -153,6 +153,11 @@ if (isNew) {
           ],
           ["table", "Trains to Lisbon", "Train,Leaves,Price\nIC 512,09:12,24\nAP 121,10:12,31"],
           [
+            "document",
+            "What to see",
+            "# Lisbon\n\nThe tram and [the tile museum](https://example.com/museum?day=friday).",
+          ],
+          [
             "html",
             "Packing list",
             "<h1>Packing</h1><button onclick=\"this.textContent='Clicked'\">Try me</button>",

@@ -18,9 +18,9 @@ import { type FormEvent, type ReactNode, useId, useState } from "react";
 import { BotAvatar, readLook } from "../bots/avatar.tsx";
 import { readable } from "../chat/actions.tsx";
 import { api, errorText, type ToolSource, useBots, useSave, useTools } from "../lib/api.ts";
-import { ConfirmDialog } from "../shell/dialogs.tsx";
 import { AppLogo } from "../ui/app-logo.tsx";
 import { Button } from "../ui/button.tsx";
+import { ConfirmInline } from "../ui/confirm-inline.tsx";
 import { Field, FieldDescription, FieldLabel } from "../ui/field.tsx";
 import { Input } from "../ui/input.tsx";
 import { OptionSelect } from "../ui/option-select.tsx";
@@ -581,6 +581,7 @@ function SourcePage({ source, onBack }: { source: ToolSource; onBack: () => void
       title={sourceLabel(source)}
       description={(source.kind === "builtin" && BUILTIN[source.target]?.about) || source.target}
       leading={<SourceLogo source={source} />}
+      busy={remove.isPending}
       onBack={onBack}
     >
       {problem ? (
@@ -738,21 +739,26 @@ function SourcePage({ source, onBack }: { source: ToolSource; onBack: () => void
         </SettingsGroup>
       ) : null}
       {source.kind === "builtin" ? null : (
-        <Button variant="destructive-secondary" className="mx-4" onClick={() => setRemoving(true)}>
-          Remove {source.name}
-        </Button>
-      )}
-      {removing ? (
-        <ConfirmDialog
-          title={`Remove ${source.name}?`}
-          description="Your bots can no longer use it, and its key or sign-in is deleted here."
+        <ConfirmInline
+          asking={removing}
+          question={`Remove ${source.name}?`}
+          description="Your bots lose it, and its key or sign-in is deleted here."
           confirmLabel="Remove"
+          className="px-4"
           busy={remove.isPending}
           failed={remove.isError}
           onCancel={() => setRemoving(false)}
           onConfirm={() => remove.mutate(undefined)}
-        />
-      ) : null}
+        >
+          <Button
+            variant="destructive-secondary"
+            className="mx-4"
+            onClick={() => setRemoving(true)}
+          >
+            Remove {source.name}
+          </Button>
+        </ConfirmInline>
+      )}
     </Subpage>
   );
 }

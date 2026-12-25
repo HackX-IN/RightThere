@@ -3,9 +3,9 @@ import { ArrowLeft, ChevronRight, Plus, ScrollText, Search, XIcon } from "lucide
 import { useId, useState } from "react";
 import { Markdown } from "../chat/markdown.tsx";
 import { api, errorText, type Skill, useSave, useSkills } from "../lib/api.ts";
-import { ConfirmDialog } from "../shell/dialogs.tsx";
 import { READY_SKILLS, type ReadySkill } from "../skills/ready-skills.ts";
 import { Button } from "../ui/button.tsx";
+import { ConfirmInline } from "../ui/confirm-inline.tsx";
 import {
   Dialog,
   DialogClose,
@@ -302,30 +302,30 @@ function SkillForm({ skill, onBack }: { skill: Skill | null; onBack: () => void 
           {errorText(save.error, "Could not save. Names use letters, numbers and spaces.")}
         </p>
       ) : null}
-      <div className="flex justify-between">
-        <Button
-          type="submit"
-          disabled={!name.trim() || !description.trim() || !body.trim() || save.isPending}
-        >
-          Save
-        </Button>
-        {skill ? (
-          <Button variant="destructive-secondary" onClick={() => setDeleting(true)}>
-            Delete skill
+      <ConfirmInline
+        asking={deleting}
+        question={`Delete ${skill?.name}?`}
+        description="Bots that use it lose it. It is deleted for good."
+        confirmLabel="Delete skill"
+        busy={remove.isPending}
+        failed={remove.isError}
+        onCancel={() => setDeleting(false)}
+        onConfirm={() => remove.mutate(undefined)}
+      >
+        <div className="flex justify-between">
+          <Button
+            type="submit"
+            disabled={!name.trim() || !description.trim() || !body.trim() || save.isPending}
+          >
+            Save
           </Button>
-        ) : null}
-      </div>
-      {deleting && skill ? (
-        <ConfirmDialog
-          title={`Delete ${skill.name}?`}
-          description="Bots that use it lose it. It is deleted for good."
-          confirmLabel="Delete skill"
-          busy={remove.isPending}
-          failed={remove.isError}
-          onCancel={() => setDeleting(false)}
-          onConfirm={() => remove.mutate(undefined)}
-        />
-      ) : null}
+          {skill ? (
+            <Button variant="destructive-secondary" onClick={() => setDeleting(true)}>
+              Delete skill
+            </Button>
+          ) : null}
+        </div>
+      </ConfirmInline>
     </form>
   );
 }

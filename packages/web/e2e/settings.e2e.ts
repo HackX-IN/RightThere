@@ -64,6 +64,51 @@ it("a new skill is off until the owner turns it on for a bot", async () => {
   await expect.poll(() => engine.requests.at(-1)?.system).toContain("Three points, best first.");
 });
 
+it("a key is deleted after a question in its row, and Escape takes back only the question", async () => {
+  const { page, api } = await openApp();
+  await api.secrets.set({ name: "weather.key", value: "made-up" });
+  await api.secrets.set({ name: "maps.key", value: "made-up" });
+  const settings = await openSettings(page, "Vault");
+  const trash = settings.getByRole("button", { name: "Delete weather.key" });
+  const question = settings.getByRole("group", { name: "Delete weather.key?" });
+  const cancel = question.getByRole("button", { name: "Cancel" });
+  const focused = (one: typeof trash) =>
+    expect.poll(() => one.evaluate((element) => element === document.activeElement)).toBe(true);
+
+  await trash.focus();
+  await page.keyboard.press("Enter");
+  await focused(cancel);
+  expect(await page.getByRole("alertdialog").count()).toBe(0);
+  await page.keyboard.press("Escape");
+  await question.waitFor({ state: "detached" });
+  await focused(trash);
+  expect(await api.secrets.names()).toHaveLength(2);
+
+  await page.keyboard.press("Enter");
+  await question.getByRole("button", { name: "Delete key" }).click();
+  await trash.waitFor({ state: "detached" });
+  expect(await api.secrets.names()).toEqual(["maps.key"]);
+  await focused(settings.getByRole("button", { name: "Delete maps.key" }));
+  await page.keyboard.press("Escape");
+  await settings.waitFor({ state: "detached" });
+});
+
+it("a skill is deleted after a question in the same window", async () => {
+  const { page, api } = await openApp();
+  await api.skills.save({ name: "Weekly report", description: "For the week", body: "Be short." });
+  await page.getByRole("button", { name: "Skills", exact: true }).click();
+  const skills = page.getByRole("dialog", { name: "Skills" });
+  await skills.getByRole("button", { name: /Weekly report/ }).click();
+  await skills.getByRole("button", { name: "Delete skill" }).click();
+  const question = skills.getByRole("group", { name: "Delete Weekly report?" });
+  await question.getByRole("button", { name: "Cancel" }).click();
+  expect(await api.skills.list()).toHaveLength(1);
+  await skills.getByRole("button", { name: "Delete skill" }).click();
+  await question.getByRole("button", { name: "Delete skill" }).click();
+  await skills.getByRole("button", { name: "New skill" }).waitFor();
+  expect(await api.skills.list()).toEqual([]);
+});
+
 it("a schedule is made, paused and started again", async () => {
   const { page, api } = await openApp();
   const settings = await openSettings(page, "Schedules");
@@ -104,9 +149,9 @@ it("a backup is downloaded and brings everything back on another server", async 
   const restore = async (words: string) => {
     await other.getByLabel("Its passphrase", { exact: true }).fill(words);
     await other.getByRole("button", { name: "Restore", exact: true }).click();
-    await second.page
-      .getByRole("alertdialog")
-      .getByRole("button", { name: /Replace|Restore/ })
+    await other
+      .getByRole("group", { name: "Replace everything with this backup?" })
+      .getByRole("button", { name: "Replace everything" })
       .click();
   };
   await restore("not the right passphrase");

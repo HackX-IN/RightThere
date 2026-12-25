@@ -4,9 +4,9 @@ import { Check, Server } from "lucide-react";
 import { useId, useState } from "react";
 import { api, type EngineInfo, errorText, useEngines, useSave } from "../lib/api.ts";
 import { PROVIDERS, providerName } from "../lib/providers.ts";
-import { ConfirmDialog } from "../shell/dialogs.tsx";
 import { AppLogo } from "../ui/app-logo.tsx";
 import { Button } from "../ui/button.tsx";
+import { ConfirmInline } from "../ui/confirm-inline.tsx";
 import { Field, FieldLabel } from "../ui/field.tsx";
 import { Input } from "../ui/input.tsx";
 import { Spinner } from "../ui/spinner.tsx";
@@ -91,26 +91,46 @@ export function EngineRows({ short = false }: { short?: boolean }) {
       {keyed.length && all ? (
         <SettingsGroup title="Keys and local models" {...(short && { className: "mt-6" })}>
           {keyed.map((info) => (
-            <SettingsRow
+            <ConfirmInline
               key={info.engine}
-              leading={<EngineLogo engine={info.engine} />}
-              label={providerName(info.engine)}
-              description={describe(info)}
-              control={
-                info.state === "signed_out" ? (
-                  <Button variant="secondary" size="sm" onClick={() => setConnecting(info.engine)}>
-                    Connect
-                  </Button>
-                ) : (
-                  <span className="flex items-center gap-3">
-                    <State ready={info.state === "ready"} />
-                    <Button variant="secondary" size="sm" onClick={() => setRemoving(info.engine)}>
-                      Remove
+              asking={removing === info.engine}
+              question={`Remove ${providerName(info.engine)}?`}
+              description="Bots that use it stop answering until you pick another model."
+              confirmLabel="Remove"
+              className="px-4 py-2.5"
+              busy={disconnect.isPending}
+              failed={disconnect.isError}
+              onCancel={() => setRemoving(null)}
+              onConfirm={() => disconnect.mutate(info.engine)}
+            >
+              <SettingsRow
+                leading={<EngineLogo engine={info.engine} />}
+                label={providerName(info.engine)}
+                description={describe(info)}
+                control={
+                  info.state === "signed_out" ? (
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => setConnecting(info.engine)}
+                    >
+                      Connect
                     </Button>
-                  </span>
-                )
-              }
-            />
+                  ) : (
+                    <span className="flex items-center gap-3">
+                      <State ready={info.state === "ready"} />
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => setRemoving(info.engine)}
+                      >
+                        Remove
+                      </Button>
+                    </span>
+                  )
+                }
+              />
+            </ConfirmInline>
           ))}
         </SettingsGroup>
       ) : null}
@@ -127,17 +147,6 @@ export function EngineRows({ short = false }: { short?: boolean }) {
             setConnecting(null);
             void refresh();
           }}
-        />
-      ) : null}
-      {removing ? (
-        <ConfirmDialog
-          title={`Remove ${providerName(removing)}?`}
-          description="Bots that use it stop answering until you connect it again or pick another model."
-          confirmLabel="Remove"
-          busy={disconnect.isPending}
-          failed={disconnect.isError}
-          onCancel={() => setRemoving(null)}
-          onConfirm={() => disconnect.mutate(removing)}
         />
       ) : null}
     </>

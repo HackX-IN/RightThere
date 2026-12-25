@@ -5,8 +5,8 @@ import { Brain, KeyRound, Search, Trash2, XIcon } from "lucide-react";
 import { type ReactNode, useId, useMemo, useRef, useState } from "react";
 import { BotAvatar, readLook } from "../bots/avatar.tsx";
 import { api, errorText, useBots, useMemories, useSave } from "../lib/api.ts";
-import { ConfirmDialog } from "../shell/dialogs.tsx";
 import { Button } from "../ui/button.tsx";
+import { ConfirmInline } from "../ui/confirm-inline.tsx";
 import {
   Dialog,
   DialogClose,
@@ -133,7 +133,7 @@ export function SettingsDialog({
                         if (id === section) back.current?.();
                         else pages.onSection(id);
                       }}
-                      className={`flex h-8 shrink-0 items-center gap-2 rounded-lg px-2 text-start text-body-sm whitespace-nowrap outline-none focus-visible:outline-2 focus-visible:outline-focus ${id === section ? "bg-menu-active font-medium" : "hover:bg-menu-hover"}`}
+                      className={`flex h-8 shrink-0 items-center gap-2 rounded-lg px-2 text-start text-body-sm whitespace-nowrap outline-none focus-visible:outline-2 focus-visible:outline-focus ${id === section ? "bg-menu-active font-medium" : "hover:bg-menu-hover active:bg-menu-active"}`}
                     >
                       <Icon className="size-4 shrink-0 text-ink-secondary" aria-hidden="true" />
                       {name}
@@ -280,22 +280,34 @@ function VaultSettings() {
       {names.data?.length ? (
         <SettingsGroup title="Saved keys">
           {names.data?.map((secret) => (
-            <SettingsRow
+            <ConfirmInline
               key={secret}
-              icon={<KeyRound />}
-              label={secret}
-              description="Encrypted"
-              control={
-                <Button
-                  variant="destructive-ghost"
-                  size="icon-sm"
-                  aria-label={`Delete ${secret}`}
-                  onClick={() => setDeleting(secret)}
-                >
-                  <Trash2 />
-                </Button>
-              }
-            />
+              asking={deleting === secret}
+              question={`Delete ${secret}?`}
+              description="Anything that uses this key stops working."
+              confirmLabel="Delete key"
+              className="px-4 py-2.5"
+              busy={remove.isPending}
+              failed={remove.isError}
+              onCancel={() => setDeleting(null)}
+              onConfirm={() => remove.mutate(secret)}
+            >
+              <SettingsRow
+                icon={<KeyRound />}
+                label={secret}
+                description="Encrypted"
+                control={
+                  <Button
+                    variant="destructive-ghost"
+                    size="icon-sm"
+                    aria-label={`Delete ${secret}`}
+                    onClick={() => setDeleting(secret)}
+                  >
+                    <Trash2 />
+                  </Button>
+                }
+              />
+            </ConfirmInline>
           ))}
         </SettingsGroup>
       ) : null}
@@ -345,17 +357,6 @@ function VaultSettings() {
           </Button>
         </FormActions>
       </form>
-      {deleting ? (
-        <ConfirmDialog
-          title={`Delete ${deleting}?`}
-          description="Anything that uses this key stops working."
-          confirmLabel="Delete key"
-          busy={remove.isPending}
-          failed={remove.isError}
-          onCancel={() => setDeleting(null)}
-          onConfirm={() => remove.mutate(deleting)}
-        />
-      ) : null}
     </>
   );
 }
@@ -482,27 +483,27 @@ function Backup() {
             </p>
           ) : null}
         </FormCard>
-        <FormActions>
-          <Button
-            type="submit"
-            variant="outline"
-            disabled={!file || filePassphrase.length < MIN_PASSPHRASE || restore.isPending}
-          >
-            Restore
-          </Button>
-        </FormActions>
-      </form>
-      {confirming ? (
-        <ConfirmDialog
-          title="Replace everything with this backup?"
+        <ConfirmInline
+          asking={confirming}
+          question="Replace everything with this backup?"
           description="The bots, chats and memory you have now are deleted for good. Make a backup of them first if you may want them."
           confirmLabel="Replace everything"
+          className="px-4"
           busy={restore.isPending}
-          failed={false}
           onCancel={() => setConfirming(false)}
           onConfirm={() => restore.mutate(undefined, { onError: () => setConfirming(false) })}
-        />
-      ) : null}
+        >
+          <FormActions>
+            <Button
+              type="submit"
+              variant="outline"
+              disabled={!file || filePassphrase.length < MIN_PASSPHRASE || restore.isPending}
+            >
+              Restore
+            </Button>
+          </FormActions>
+        </ConfirmInline>
+      </form>
     </>
   );
 }
