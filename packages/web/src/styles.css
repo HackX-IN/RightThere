@@ -66,6 +66,7 @@
   --color-control: var(--control);
   --color-hairline: var(--hairline);
   --color-edge: var(--edge);
+  --color-segment: var(--segment);
   --color-ink: var(--ink);
   --color-ink-secondary: var(--ink-secondary);
   --color-ink-tertiary: var(--ink-tertiary);

@@ -1,141 +1,42 @@
 // Adapted from OpenMausBot (https://github.com/milind-soni/openmausbot), commit 5998f3b, Apache-2.0. Changed for RightThere; see NOTICE.
 
 import { useQuery } from "@tanstack/react-query";
-import {
-  AppWindow,
-  Blocks,
-  CalendarClock,
-  ChevronRight,
-  Code2,
-  Globe,
-  type LucideIcon,
-  MousePointerClick,
-  Plus,
-  SquareTerminal,
-  Video,
-} from "lucide-react";
-import { type FormEvent, type ReactNode, useId, useState } from "react";
+import { ChevronRight, Code2, Globe, type LucideIcon, Plus, SquareTerminal } from "lucide-react";
+import { type ReactNode, useState } from "react";
 import { BotAvatar, readLook } from "../bots/avatar.tsx";
 import { readable } from "../chat/actions.tsx";
 import { api, errorText, type ToolSource, useBots, useSave, useTools } from "../lib/api.ts";
 import { AppLogo } from "../ui/app-logo.tsx";
 import { Button } from "../ui/button.tsx";
 import { ConfirmInline } from "../ui/confirm-inline.tsx";
-import { Field, FieldDescription, FieldLabel } from "../ui/field.tsx";
+import {
+  addressProblem,
+  CopyText,
+  Form,
+  FormField,
+  FormLink,
+  FormPart,
+  FormSelect,
+  FormSubmit,
+  SECRET_NOTE,
+  SecretInput,
+} from "../ui/form.tsx";
 import { Input } from "../ui/input.tsx";
 import { OptionSelect } from "../ui/option-select.tsx";
 import { Textarea } from "../ui/textarea.tsx";
 import { showBrowser } from "../work/work.ts";
 import { SettingsGroup, SettingsListRow, SettingsRow, SettingsSwitchRow } from "./rows.tsx";
-import { FormActions, FormCard, Subpage } from "./subpage.tsx";
-
-interface Preset {
-  id: string;
-  name: string;
-  about: string;
-  address: string;
-  /** How the service lets RightThere in. `client` needs an app that the owner registers there. */
-  access: "sign-in" | "key" | "client";
-  help?: string;
-}
-
-const PRESETS: Preset[] = [
-  {
-    id: "gmail",
-    name: "Gmail",
-    about: "Read, search and draft emails",
-    address: "https://gmailmcp.googleapis.com/mcp/v1",
-    access: "client",
-    help: "Google asks every self-run app to have its own client. Create one of the type “Web application” in the Google Cloud console, under APIs & Services, Credentials.",
-  },
-  {
-    id: "calendar",
-    name: "Google Calendar",
-    about: "See and plan events",
-    address: "https://calendarmcp.googleapis.com/mcp/v1",
-    access: "client",
-    help: "Google asks every self-run app to have its own client. Create one of the type “Web application” in the Google Cloud console, under APIs & Services, Credentials.",
-  },
-  {
-    id: "notion",
-    name: "Notion",
-    about: "Pages and databases",
-    address: "https://mcp.notion.com/mcp",
-    access: "sign-in",
-  },
-  {
-    id: "linear",
-    name: "Linear",
-    about: "Issues and projects",
-    address: "https://mcp.linear.app/mcp",
-    access: "sign-in",
-  },
-  {
-    id: "github",
-    name: "GitHub",
-    about: "Repositories, issues and pull requests",
-    address: "https://api.githubcopilot.com/mcp/",
-    access: "key",
-    help: "A personal access token from GitHub, Settings, Developer settings. Give it only the repositories your bots need.",
-  },
-  {
-    id: "slack",
-    name: "Slack",
-    about: "Channels and messages",
-    address: "https://mcp.slack.com/mcp",
-    access: "client",
-    help: "Create an app for your workspace at api.slack.com/apps and use its client.",
-  },
-];
+import {
+  BUILTIN,
+  KIND_ICON,
+  PRESETS,
+  type Preset,
+  SourceLogo,
+  sourceLabel,
+} from "./source-look.tsx";
+import { Subpage } from "./subpage.tsx";
 
 type Adding = Preset | "mcp" | "openapi" | "program" | null;
-
-const KIND_ICON = { mcp: Globe, openapi: Code2, program: SquareTerminal, builtin: Blocks } as const;
-/** Our own parts, by the name they have on the server. */
-const BUILTIN: Record<string, { label: string; about: string; icon: LucideIcon }> = {
-  browser: {
-    label: "Browser",
-    about:
-      "Each bot has a browser of its own. Watch it beside the chat, take over and sign in there.",
-    icon: AppWindow,
-  },
-  apps: {
-    label: "Programs",
-    about: "Reads and uses the programs you choose on this computer. Every click asks you first.",
-    icon: MousePointerClick,
-  },
-  code: {
-    label: "Code runner",
-    about: "Python and JavaScript without network, files or access to this computer.",
-    icon: SquareTerminal,
-  },
-  schedules: {
-    label: "Schedules",
-    about: "Lets a bot plan its own work when you ask for it.",
-    icon: CalendarClock,
-  },
-  meetings: {
-    label: "Meetings",
-    about: "Lets a bot plan to join a meeting when you ask for it, and read the notes later.",
-    icon: Video,
-  },
-};
-export const sourceLabel = ({ kind, name, target }: ToolSource) =>
-  (kind === "builtin" && BUILTIN[target]?.label) ||
-  PRESETS.find(({ id, address }) => id === name && address === target)?.name ||
-  name;
-
-function SourceLogo({ source, className }: { source: ToolSource; className?: string }) {
-  return (
-    <AppLogo
-      id={PRESETS.find(({ address }) => address === source.target)?.id}
-      fallback={
-        (source.kind === "builtin" && BUILTIN[source.target]?.icon) || KIND_ICON[source.kind]
-      }
-      className={className ?? ""}
-    />
-  );
-}
 
 export function ToolSettings() {
   const sources = useTools();
@@ -267,14 +168,6 @@ function AddPage({
   onBack: () => void;
   onAdded: (id: string) => void;
 }) {
-  const ids = {
-    name: useId(),
-    target: useId(),
-    key: useId(),
-    client: useId(),
-    secret: useId(),
-    text: useId(),
-  };
   const preset = typeof what === "object" ? what : undefined;
   const kind = typeof what === "object" ? "mcp" : what;
   const bots = useBots();
@@ -318,13 +211,10 @@ function AddPage({
     ? `Connect ${preset.name}`
     : { mcp: "Add an MCP server", openapi: "Add a web API", program: "Add a program" }[kind];
   const first = kind === "openapi" && !read;
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    if (first) load.mutate(undefined);
-    else add.mutate(undefined);
-  };
   const problem = add.error ?? load.error;
   const busy = add.isPending || load.isPending;
+  const names = programs.data?.names ?? [];
+  const page = preset && ACCESS_PAGES[preset.id];
   return (
     <Subpage
       title={title}
@@ -342,141 +232,166 @@ function AddPage({
       busy={busy}
       onBack={onBack}
     >
-      <form className="space-y-4" onSubmit={submit}>
-        <FormCard>
-          {first ? (
-            <Field>
-              <FieldLabel htmlFor={ids.text}>Address or text of the description</FieldLabel>
-              <Textarea
-                id={ids.text}
-                autoFocus
-                className="max-h-60 min-h-24 resize-none"
-                placeholder="https://api.example.com/openapi.json"
-                value={spec}
-                onChange={(event) => setSpec(event.target.value)}
-              />
-            </Field>
-          ) : (
-            <>
+      <Form
+        // The second step is a form of its own, so that its first field takes the focus.
+        key={first ? "read" : "add"}
+        save={first ? load : add}
+        submit={first ? "Read it" : "Connect"}
+        problem={problem && errorText(problem, "Could not add it. The name may be taken.")}
+        onSubmit={() => (first ? load : add).mutate(undefined)}
+        onCancel={onBack}
+      >
+        {first ? (
+          <FormPart>
+            <FormField
+              label="Address or text of the description"
+              help="An OpenAPI file, as JSON or YAML."
+              missing={!spec.trim() && "Paste the address or the whole text."}
+            >
+              {(control) => (
+                <Textarea
+                  {...control}
+                  className="max-h-60 min-h-24 resize-none"
+                  spellCheck={false}
+                  placeholder="https://api.example.com/openapi.json"
+                  value={spec}
+                  onChange={(event) => setSpec(event.target.value)}
+                />
+              )}
+            </FormField>
+          </FormPart>
+        ) : (
+          <>
+            {preset?.access === "client" ? (
+              <FormPart>
+                <FormField
+                  label="Return address to enter there"
+                  aside={page ? <FormLink href={page}>Get a client</FormLink> : undefined}
+                >
+                  <CopyText text={`${location.origin}/sign-in/callback`} />
+                </FormField>
+                <FormField
+                  label="Client ID"
+                  missing={!client.id.trim() && "Paste the client ID you got there."}
+                >
+                  {(control) => (
+                    <Input
+                      {...control}
+                      autoComplete="off"
+                      spellCheck={false}
+                      value={client.id}
+                      onChange={(event) => setClient({ ...client, id: event.target.value })}
+                    />
+                  )}
+                </FormField>
+                <FormField label="Client secret" help={SECRET_NOTE}>
+                  {(control) => (
+                    <SecretInput
+                      {...control}
+                      value={client.secret}
+                      onValueChange={(secret) => setClient({ ...client, secret })}
+                    />
+                  )}
+                </FormField>
+              </FormPart>
+            ) : null}
+            <FormPart>
               {read ? (
                 <p className="text-body-sm text-ink-secondary">
                   {read.title}: {read.count} {read.count === 1 ? "tool" : "tools"} found.
                 </p>
               ) : null}
               {kind === "program" ? (
-                <Field>
-                  <FieldLabel htmlFor={ids.target}>Program</FieldLabel>
-                  {programs.data?.names.length ? (
-                    <OptionSelect
-                      id={ids.target}
+                <FormField
+                  label="Program"
+                  help={
+                    programs.data?.problem ??
+                    `Listed in programs.json in ${programs.data?.folder ?? "your RightThere folder"}. It has the same form as other apps' MCP files, with “mcpServers”.`
+                  }
+                  missing={
+                    !target &&
+                    (names.length ? "Choose a program." : "List a program in that file first.")
+                  }
+                >
+                  {(control) => (
+                    <FormSelect
+                      {...control}
+                      disabled={names.length === 0}
                       value={target || null}
-                      placeholder="Choose a program"
-                      options={programs.data.names.map((value) => ({ value, label: value }))}
+                      placeholder={names.length ? "Choose a program" : "None is listed yet"}
+                      options={names.map((value) => ({ value, label: value }))}
                       onValueChange={(next) => {
                         setTarget(next);
                         setName(toName(next));
                       }}
                     />
-                  ) : null}
-                  <FieldDescription>
-                    {programs.data?.problem ??
-                      `Listed in programs.json in ${programs.data?.folder ?? "your RightThere folder"}. It has the same form as other apps' MCP files, with “mcpServers”.`}
-                  </FieldDescription>
-                </Field>
+                  )}
+                </FormField>
               ) : preset ? null : (
-                <Field>
-                  <FieldLabel htmlFor={ids.target}>Address</FieldLabel>
-                  <Input
-                    id={ids.target}
-                    autoFocus
-                    autoComplete="off"
-                    spellCheck={false}
-                    placeholder="https://"
-                    value={target}
-                    onChange={(event) => setTarget(event.target.value)}
-                  />
-                </Field>
-              )}
-              <Field>
-                <FieldLabel htmlFor={ids.name}>Name</FieldLabel>
-                <Input
-                  id={ids.name}
-                  autoComplete="off"
-                  maxLength={20}
-                  value={name}
-                  onChange={(event) =>
-                    setName(event.target.value.toLowerCase().replace(/[^a-z0-9_]/g, "_"))
-                  }
-                />
-              </Field>
-              {preset?.access === "client" ? (
-                <>
-                  <Field>
-                    <FieldLabel>Return address to enter there</FieldLabel>
-                    <code className="rounded-lg bg-ink/[0.045] px-2.5 py-1.5 font-mono text-label select-all wrap-anywhere">
-                      {location.origin}/sign-in/callback
-                    </code>
-                  </Field>
-                  <Field>
-                    <FieldLabel htmlFor={ids.client}>Client ID</FieldLabel>
+                <FormField
+                  label="Address"
+                  missing={!target.trim() && "Enter the web address of the server."}
+                  problem={addressProblem(target, "https://example.com/mcp")}
+                >
+                  {(control) => (
                     <Input
-                      id={ids.client}
+                      {...control}
+                      inputMode="url"
                       autoComplete="off"
                       spellCheck={false}
-                      value={client.id}
-                      onChange={(event) => setClient({ ...client, id: event.target.value })}
+                      placeholder="https://example.com/mcp"
+                      value={target}
+                      onChange={(event) => setTarget(event.target.value)}
                     />
-                  </Field>
-                  <Field>
-                    <FieldLabel htmlFor={ids.secret}>Client secret</FieldLabel>
-                    <Input
-                      id={ids.secret}
-                      type="password"
-                      autoComplete="off"
-                      value={client.secret}
-                      onChange={(event) => setClient({ ...client, secret: event.target.value })}
-                    />
-                  </Field>
-                </>
-              ) : null}
+                  )}
+                </FormField>
+              )}
               {kind !== "program" && (!preset || preset.access === "key") ? (
-                <Field>
-                  <FieldLabel htmlFor={ids.key}>{preset ? "Token" : "Key (optional)"}</FieldLabel>
-                  <Input
-                    id={ids.key}
-                    type="password"
-                    autoComplete="off"
-                    value={key}
-                    onChange={(event) => setKey(event.target.value)}
-                  />
-                  <FieldDescription>Stored encrypted and never shown again.</FieldDescription>
-                </Field>
+                <FormField
+                  label={preset ? "Token" : "Key"}
+                  optional={!preset}
+                  aside={page ? <FormLink href={page}>Get a token</FormLink> : undefined}
+                  help={SECRET_NOTE}
+                  missing={preset !== undefined && !key.trim() && "Paste the token here."}
+                >
+                  {(control) => <SecretInput {...control} value={key} onValueChange={setKey} />}
+                </FormField>
               ) : null}
-            </>
-          )}
-          {problem ? (
-            <p role="alert" className="text-body-sm text-danger">
-              {errorText(problem, "Could not add it. The name may be taken.")}
-            </p>
-          ) : null}
-        </FormCard>
-        <FormActions>
-          <Button
-            type="submit"
-            disabled={
-              busy ||
-              (first ? !spec.trim() : !name || !target.trim()) ||
-              (preset?.access === "client" && !client.id.trim()) ||
-              (preset?.access === "key" && !key.trim())
-            }
-          >
-            {first ? "Read it" : busy ? "Connecting…" : "Connect"}
-          </Button>
-        </FormActions>
-      </form>
+              <FormField
+                label="Name"
+                help="Short, for your list. Small letters and digits."
+                missing={!name && "Give it a short name."}
+                problem={!/^[a-z]/.test(name) && "Start the name with a letter."}
+              >
+                {(control) => (
+                  <Input
+                    {...control}
+                    autoComplete="off"
+                    spellCheck={false}
+                    maxLength={20}
+                    placeholder="my_tools"
+                    value={name}
+                    onChange={(event) =>
+                      setName(event.target.value.toLowerCase().replace(/[^a-z0-9_]/g, "_"))
+                    }
+                  />
+                )}
+              </FormField>
+            </FormPart>
+          </>
+        )}
+      </Form>
     </Subpage>
   );
 }
+
+/** Where the owner gets what a service asks for. */
+const ACCESS_PAGES: Record<string, string> = {
+  gmail: "https://console.cloud.google.com/apis/credentials",
+  calendar: "https://console.cloud.google.com/apis/credentials",
+  github: "https://github.com/settings/personal-access-tokens",
+  slack: "https://api.slack.com/apps",
+};
 
 const RULES = [
   { value: "ask", label: "Ask me" },
@@ -546,7 +461,6 @@ function Programs() {
 
 function SourcePage({ source, onBack }: { source: ToolSource; onBack: () => void }) {
   const bots = useBots();
-  const keyId = useId();
   const [key, setKey] = useState<string | null>(null);
   const [removing, setRemoving] = useState(false);
   const [page, setPage] = useState<string | null>(null);
@@ -634,7 +548,9 @@ function SourcePage({ source, onBack }: { source: ToolSource; onBack: () => void
         {source.kind === "program" || source.kind === "builtin" ? null : (
           <SettingsRow
             label="Key"
-            description={source.access === "key" ? "Saved, encrypted" : "None"}
+            description={
+              key !== null ? undefined : source.access === "key" ? "Saved, encrypted" : "None"
+            }
             control={
               key === null ? (
                 <Button variant="secondary" size="sm" onClick={() => setKey("")}>
@@ -644,26 +560,38 @@ function SourcePage({ source, onBack }: { source: ToolSource; onBack: () => void
             }
           >
             {key === null ? null : (
-              <form
-                className="mt-2 flex gap-2"
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  saveKey.mutate(undefined);
-                }}
+              <Form
+                bare
+                save={saveKey}
+                className="mt-3 mb-1"
+                onSubmit={() => saveKey.mutate(undefined)}
               >
-                <Input
-                  id={keyId}
-                  type="password"
-                  aria-label="Key"
-                  autoFocus
-                  autoComplete="off"
-                  value={key}
-                  onChange={(event) => setKey(event.target.value)}
-                />
-                <Button type="submit" disabled={!key.trim() || saveKey.isPending}>
-                  Save
-                </Button>
-              </form>
+                <FormField
+                  label="New key"
+                  help={SECRET_NOTE}
+                  missing={!key.trim() && "Paste the key here."}
+                >
+                  {(control) => (
+                    <div className="flex flex-wrap justify-end gap-2">
+                      <div className="min-w-0 flex-1 basis-52">
+                        <SecretInput {...control} value={key} onValueChange={setKey} />
+                      </div>
+                      <div className="flex shrink-0 gap-2">
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="lg"
+                          disabled={saveKey.isPending}
+                          onClick={() => setKey(null)}
+                        >
+                          Cancel
+                        </Button>
+                        <FormSubmit>Save</FormSubmit>
+                      </div>
+                    </div>
+                  )}
+                </FormField>
+              </Form>
             )}
           </SettingsRow>
         )}

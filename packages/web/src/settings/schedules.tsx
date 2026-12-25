@@ -1,20 +1,19 @@
 // Adapted from OpenMausBot (https://github.com/milind-soni/openmausbot), commit 5998f3b, Apache-2.0. Changed for RightThere; see NOTICE.
 import { useQuery } from "@tanstack/react-query";
 import { CalendarClock, Plus } from "lucide-react";
-import { type FormEvent, useId, useState } from "react";
+import { useState } from "react";
 import { BotAvatar, readLook } from "../bots/avatar.tsx";
 import { api, errorText, useBots, useSave } from "../lib/api.ts";
 import { separatorTime } from "../lib/time.ts";
+import { AppLogo } from "../ui/app-logo.tsx";
 import { Button } from "../ui/button.tsx";
-import { ConfirmInline } from "../ui/confirm-inline.tsx";
-import { Field, FieldLabel } from "../ui/field.tsx";
+import { Form, FormField, FormPart, FormSelect } from "../ui/form.tsx";
 import { Input } from "../ui/input.tsx";
-import { OptionSelect } from "../ui/option-select.tsx";
 import { EmptyState } from "../ui/scene.tsx";
 import { Switch } from "../ui/switch.tsx";
 import { Textarea } from "../ui/textarea.tsx";
 import { SettingsCard, SettingsGroup } from "./rows.tsx";
-import { FormActions, FormCard, Subpage } from "./subpage.tsx";
+import { Subpage } from "./subpage.tsx";
 
 type Schedule = Awaited<ReturnType<typeof api.schedules.list>>[number];
 type Rule = Schedule["rule"];
@@ -147,7 +146,6 @@ function SchedulePage({
   onBack: () => void;
   onOpen: (threadId: string) => void;
 }) {
-  const ids = { bot: useId(), title: useId(), task: useId(), repeat: useId(), when: useId() };
   const bots = useBots();
   const [botId, setBotId] = useState(schedule?.botId ?? "");
   const [title, setTitle] = useState(schedule?.title ?? "");
@@ -176,106 +174,174 @@ function SchedulePage({
   }, onBack);
   const remove = useSave(() => api.schedules.remove({ id: schedule?.id ?? "" }), onBack);
   const runNow = useSave(() => api.schedules.runNow({ id: schedule?.id ?? "" }));
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    save.mutate(undefined);
-  };
   const problem = save.error ?? runNow.error;
+  const whole = (value: number, most: number) => value >= 1 && value <= most && value % 1 === 0;
   return (
     <Subpage
       title={schedule ? schedule.title : "New schedule"}
       description="Runs while RightThere is open on the computer or server where your bots live."
+      leading={<AppLogo fallback={CalendarClock} />}
       busy={save.isPending || remove.isPending}
       onBack={onBack}
     >
-      <form className="space-y-4" onSubmit={submit}>
-        <FormCard>
-          <Field>
-            <FieldLabel htmlFor={ids.title}>Name</FieldLabel>
-            <Input
-              id={ids.title}
-              autoFocus={!schedule}
-              maxLength={80}
-              placeholder="Morning inbox"
-              value={title}
-              onChange={(event) => setTitle(event.target.value)}
-            />
-          </Field>
-          <Field>
-            <FieldLabel htmlFor={ids.task}>What to do</FieldLabel>
-            <Textarea
-              id={ids.task}
-              className="max-h-48 min-h-20 resize-none"
-              maxLength={4000}
-              placeholder="Sum up the emails since yesterday. The urgent ones first."
-              value={task}
-              onChange={(event) => setTask(event.target.value)}
-            />
-          </Field>
-          <Field>
-            <FieldLabel htmlFor={ids.bot}>Bot</FieldLabel>
-            <OptionSelect
-              id={ids.bot}
-              className="w-full"
-              value={chosen}
-              options={(bots.data ?? []).map(({ id, name }) => ({ value: id, label: name }))}
-              onValueChange={setBotId}
-            />
-          </Field>
-          <Field>
-            <FieldLabel htmlFor={ids.repeat}>When</FieldLabel>
-            <div className="flex flex-wrap items-center gap-2">
-              <OptionSelect
-                id={ids.repeat}
-                className="w-48"
-                value={repeat}
-                options={[...REPEATS]}
-                onValueChange={setRepeat}
+      <Form
+        save={save}
+        submit="Save"
+        problem={problem && errorText(problem, "Could not save it.")}
+        onSubmit={() => save.mutate(undefined)}
+        onCancel={onBack}
+        extra={
+          schedule ? (
+            <>
+              <Button
+                type="button"
+                variant="destructive-ghost"
+                size="lg"
+                className="-ms-3"
+                onClick={() => setRemoving(true)}
+              >
+                Remove
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="lg"
+                disabled={runNow.isPending}
+                onClick={() => runNow.mutate(undefined)}
+              >
+                Run now
+              </Button>
+            </>
+          ) : null
+        }
+        confirm={{
+          asking: removing,
+          question: `Remove ${schedule?.title}?`,
+          description: "It no longer runs. What it wrote stays in the chat.",
+          confirmLabel: "Remove",
+          busy: remove.isPending,
+          failed: remove.isError,
+          onCancel: () => setRemoving(false),
+          onConfirm: () => remove.mutate(undefined),
+        }}
+      >
+        <FormPart>
+          <FormField label="Name" missing={!title.trim() && "Give it a name."}>
+            {(control) => (
+              <Input
+                {...control}
+                autoComplete="off"
+                maxLength={80}
+                placeholder="Morning inbox"
+                value={title}
+                onChange={(event) => setTitle(event.target.value)}
               />
-              {repeat === "hours" ? (
-                <Input
-                  type="number"
-                  aria-label="Hours between runs"
-                  className="w-20"
-                  min={1}
-                  max={24}
-                  value={every}
-                  onChange={(event) => setEvery(Number(event.target.value))}
-                />
-              ) : (
-                <Input
-                  type="time"
-                  aria-label="Time"
-                  className="w-28"
-                  required
-                  value={time}
-                  onChange={(event) => setTime(event.target.value)}
+            )}
+          </FormField>
+          <FormField
+            label="What to do"
+            missing={!task.trim() && "Say what the bot should do, as you would in a chat."}
+          >
+            {(control) => (
+              <Textarea
+                {...control}
+                className="max-h-48 min-h-20 resize-none"
+                maxLength={4000}
+                placeholder="Sum up the emails since yesterday. The urgent ones first."
+                value={task}
+                onChange={(event) => setTask(event.target.value)}
+              />
+            )}
+          </FormField>
+          <FormField label="Bot" missing={!chosen && "Choose who does it."}>
+            {(control) => (
+              <FormSelect
+                {...control}
+                value={chosen}
+                options={(bots.data ?? []).map(({ id, name }) => ({ value: id, label: name }))}
+                onValueChange={setBotId}
+              />
+            )}
+          </FormField>
+        </FormPart>
+        <FormPart>
+          <div className="grid gap-x-3 gap-y-5 sm:grid-cols-2">
+            <FormField label="When">
+              {(control) => (
+                <FormSelect
+                  {...control}
+                  value={repeat}
+                  options={[...REPEATS]}
+                  onValueChange={setRepeat}
                 />
               )}
-              {repeat === "monthly" ? (
-                <Input
-                  type="number"
-                  aria-label="Day of the month"
-                  className="w-20"
-                  min={1}
-                  max={31}
-                  value={day}
-                  onChange={(event) => setDay(Number(event.target.value))}
-                />
-              ) : null}
-              {repeat === "once" ? (
-                <Input
-                  type="date"
-                  aria-label="Date"
-                  className="w-40"
-                  required
-                  value={date}
-                  onChange={(event) => setDate(event.target.value)}
-                />
-              ) : null}
-            </div>
-            {repeat === "weekly" ? (
-              <div className="mt-2 flex gap-1.5">
+            </FormField>
+            {repeat === "hours" ? (
+              <FormField
+                label="Hours between runs"
+                problem={!whole(every, 24) && "Use a number from 1 to 24."}
+              >
+                {(control) => (
+                  <Input
+                    {...control}
+                    type="number"
+                    min={1}
+                    max={24}
+                    value={every || ""}
+                    onChange={(event) => setEvery(Number(event.target.value))}
+                  />
+                )}
+              </FormField>
+            ) : null}
+            {repeat === "monthly" ? (
+              <FormField
+                label="Day of the month"
+                problem={!whole(day, 31) && "Use a number from 1 to 31."}
+              >
+                {(control) => (
+                  <Input
+                    {...control}
+                    type="number"
+                    min={1}
+                    max={31}
+                    value={day || ""}
+                    onChange={(event) => setDay(Number(event.target.value))}
+                  />
+                )}
+              </FormField>
+            ) : null}
+            {repeat === "once" ? (
+              <FormField label="Date" missing={!date && "Choose a day."}>
+                {(control) => (
+                  <Input
+                    {...control}
+                    type="date"
+                    value={date}
+                    onChange={(event) => setDate(event.target.value)}
+                  />
+                )}
+              </FormField>
+            ) : null}
+            {repeat === "hours" ? null : (
+              <FormField label="Time" missing={!time && "Choose a time."}>
+                {(control) => (
+                  <Input
+                    {...control}
+                    type="time"
+                    value={time}
+                    onChange={(event) => setTime(event.target.value)}
+                  />
+                )}
+              </FormField>
+            )}
+          </div>
+          {repeat === "weekly" ? (
+            <FormField
+              label="Days"
+              help={time ? `${describeRule(rule())}.` : undefined}
+              missing={days.length === 0 && "Choose at least one day."}
+            >
+              <div className="flex gap-1.5">
                 {WEEK.map((index) => {
                   const on = days.includes(index);
                   return (
@@ -286,68 +352,17 @@ function SchedulePage({
                       onClick={() =>
                         setDays(on ? days.filter((one) => one !== index) : [...days, index])
                       }
-                      className={`h-8 flex-1 rounded-full text-label font-medium outline-none focus-visible:outline-2 focus-visible:outline-focus ${on ? "bg-ink text-app" : "bg-ink/[0.06] text-ink-secondary hover:bg-ink/[0.1]"}`}
+                      className={`h-9 min-w-0 flex-1 rounded-lg text-body-sm font-medium outline-none transition-colors duration-[120ms] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-focus ${on ? "bg-ink text-app" : "bg-ink/[0.06] text-ink-secondary hover:bg-ink/[0.1]"}`}
                     >
                       {DAYS[index]}
                     </button>
                   );
                 })}
               </div>
-            ) : null}
-          </Field>
-          {problem ? (
-            <p role="alert" className="text-body-sm text-danger">
-              {errorText(problem, "Could not save it.")}
-            </p>
+            </FormField>
           ) : null}
-        </FormCard>
-        <ConfirmInline
-          asking={removing}
-          question={`Remove ${schedule?.title}?`}
-          description="It no longer runs. What it wrote stays in the chat."
-          confirmLabel="Remove"
-          className="px-4"
-          busy={remove.isPending}
-          failed={remove.isError}
-          onCancel={() => setRemoving(false)}
-          onConfirm={() => remove.mutate(undefined)}
-        >
-          <FormActions>
-            {schedule ? (
-              <>
-                <Button
-                  type="button"
-                  variant="destructive-ghost"
-                  className="me-auto"
-                  onClick={() => setRemoving(true)}
-                >
-                  Remove
-                </Button>
-                <Button
-                  type="button"
-                  variant="secondary"
-                  disabled={runNow.isPending}
-                  onClick={() => runNow.mutate(undefined)}
-                >
-                  Run now
-                </Button>
-              </>
-            ) : null}
-            <Button
-              type="submit"
-              disabled={
-                save.isPending ||
-                !title.trim() ||
-                !task.trim() ||
-                !chosen ||
-                (repeat === "weekly" && days.length === 0)
-              }
-            >
-              Save
-            </Button>
-          </FormActions>
-        </ConfirmInline>
-      </form>
+        </FormPart>
+      </Form>
       {schedule ? <Runs id={schedule.id} onOpen={onOpen} /> : null}
     </Subpage>
   );

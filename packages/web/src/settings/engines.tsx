@@ -1,17 +1,25 @@
 // Adapted from Rakazo (https://github.com/elie222/rakazo), commit a167bc0, and OpenMausBot (https://github.com/milind-soni/openmausbot), commit 5998f3b, both Apache-2.0. Changed for RightThere; see NOTICE.
 import { useQueryClient } from "@tanstack/react-query";
 import { Check, Server } from "lucide-react";
-import { useId, useState } from "react";
+import { useState } from "react";
 import { api, type EngineInfo, errorText, useEngines, useSave } from "../lib/api.ts";
 import { PROVIDERS, providerName } from "../lib/providers.ts";
 import { AppLogo } from "../ui/app-logo.tsx";
 import { Button } from "../ui/button.tsx";
 import { ConfirmInline } from "../ui/confirm-inline.tsx";
-import { Field, FieldLabel } from "../ui/field.tsx";
+import {
+  addressProblem,
+  Form,
+  FormField,
+  FormLink,
+  FormPart,
+  SECRET_NOTE,
+  SecretInput,
+} from "../ui/form.tsx";
 import { Input } from "../ui/input.tsx";
 import { Spinner } from "../ui/spinner.tsx";
 import { SettingsGroup, SettingsRow } from "./rows.tsx";
-import { FormActions, FormCard, Subpage } from "./subpage.tsx";
+import { Subpage } from "./subpage.tsx";
 
 function describe(info: EngineInfo): string {
   const provider = PROVIDERS[info.engine];
@@ -171,6 +179,14 @@ function State({ ready }: { ready: boolean }) {
   );
 }
 
+/** Where each provider hands out its keys. */
+const KEY_PAGES: Record<string, string> = {
+  anthropic: "https://platform.claude.com",
+  openai: "https://platform.openai.com",
+  gemini: "https://aistudio.google.com",
+  openrouter: "https://openrouter.ai",
+};
+
 function ConnectPage({
   engine,
   onBack,
@@ -180,7 +196,6 @@ function ConnectPage({
   onBack: () => void;
   onConnected: () => void;
 }) {
-  const id = useId();
   const local = engine === "local";
   const [address, setAddress] = useState("http://localhost:11434/v1");
   const [key, setKey] = useState("");
@@ -188,65 +203,59 @@ function ConnectPage({
     () => api.engines.connect({ engine, key, ...(local && { address }) }),
     onConnected,
   );
+  const failed = connect.isError && errorText(connect.error, "Could not save it.");
+  const page = KEY_PAGES[engine];
   return (
     <Subpage
       title={local ? "Connect a local model" : `Connect ${providerName(engine)}`}
       description={
         local
-          ? "Chats go to this server and nowhere else."
-          : `${PROVIDERS[engine]?.hint}. It is stored encrypted and never shown again. ${providerName(engine)} bills what your bots use.`
+          ? "Ollama, LM Studio or any server like them. Chats go there and nowhere else."
+          : `With a key of your own. ${providerName(engine)} bills what your bots use.`
       }
       leading={<EngineLogo engine={engine} />}
       busy={connect.isPending}
       onBack={onBack}
     >
-      <form
-        className="space-y-4"
-        onSubmit={(event) => {
-          event.preventDefault();
-          connect.mutate(undefined);
-        }}
+      <Form
+        save={connect}
+        submit="Connect"
+        onSubmit={() => connect.mutate(undefined)}
+        onCancel={onBack}
       >
-        <FormCard>
+        <FormPart>
           {local ? (
-            <Field>
-              <FieldLabel htmlFor={`${id}-address`}>Address</FieldLabel>
-              <Input
-                id={`${id}-address`}
-                autoFocus
-                autoComplete="off"
-                spellCheck={false}
-                value={address}
-                onChange={(event) => setAddress(event.target.value)}
-              />
-            </Field>
+            <FormField
+              label="Address"
+              help="This one is right for Ollama on this computer."
+              missing={!address.trim() && "Enter the address of the server."}
+              problem={addressProblem(address, "http://localhost:11434/v1")}
+              failed={failed}
+            >
+              {(control) => (
+                <Input
+                  {...control}
+                  inputMode="url"
+                  autoComplete="off"
+                  spellCheck={false}
+                  value={address}
+                  onChange={(event) => setAddress(event.target.value)}
+                />
+              )}
+            </FormField>
           ) : null}
-          <Field>
-            <FieldLabel htmlFor={`${id}-key`}>{local ? "Key (optional)" : "Key"}</FieldLabel>
-            <Input
-              id={`${id}-key`}
-              type="password"
-              autoFocus={!local}
-              autoComplete="off"
-              value={key}
-              onChange={(event) => setKey(event.target.value)}
-            />
-          </Field>
-          {connect.isError ? (
-            <p role="alert" className="text-body-sm text-danger">
-              {errorText(connect.error, "Could not save it.")}
-            </p>
-          ) : null}
-        </FormCard>
-        <FormActions>
-          <Button
-            type="submit"
-            disabled={!(local ? address.trim() : key.trim()) || connect.isPending}
+          <FormField
+            label="Key"
+            optional={local}
+            aside={page ? <FormLink href={page}>Get a key</FormLink> : null}
+            help={local ? "Only when your server asks for one." : SECRET_NOTE}
+            missing={!local && !key.trim() && "Paste the key here."}
+            failed={!local && failed}
           >
-            Connect
-          </Button>
-        </FormActions>
-      </form>
+            {(control) => <SecretInput {...control} value={key} onValueChange={setKey} />}
+          </FormField>
+        </FormPart>
+      </Form>
     </Subpage>
   );
 }

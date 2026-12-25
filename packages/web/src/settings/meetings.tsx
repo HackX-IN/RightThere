@@ -1,5 +1,5 @@
-import { NotebookPen, Plus, Video } from "lucide-react";
-import { type FormEvent, useId, useState } from "react";
+import { Headphones, NotebookPen, Plus, UserRoundPlus, Video } from "lucide-react";
+import { useState } from "react";
 import { BotAvatar, readLook } from "../bots/avatar.tsx";
 import {
   api,
@@ -15,9 +15,8 @@ import {
 import { AppLogo } from "../ui/app-logo.tsx";
 import { Button } from "../ui/button.tsx";
 import { ConfirmInline } from "../ui/confirm-inline.tsx";
-import { Field, FieldDescription, FieldLabel } from "../ui/field.tsx";
+import { Form, FormChoice, FormField, FormPart, FormSelect } from "../ui/form.tsx";
 import { Input } from "../ui/input.tsx";
-import { OptionSelect } from "../ui/option-select.tsx";
 import { EmptyState } from "../ui/scene.tsx";
 import { ListenError, startListening } from "../voice/listen-client.ts";
 import { TranscriptLine } from "../voice/stage.tsx";
@@ -28,7 +27,7 @@ import {
   SettingsRow,
   SettingsSwitchRow,
 } from "./rows.tsx";
-import { FormActions, FormCard, Subpage } from "./subpage.tsx";
+import { Subpage } from "./subpage.tsx";
 
 export type { Meeting } from "../lib/api.ts";
 
@@ -185,7 +184,6 @@ function PlanPage({
   onStage: (id: string) => void;
   onBack: () => void;
 }) {
-  const ids = { how: useId(), url: useId(), title: useId(), bot: useId(), date: useId() };
   // The next full hour, which late in the evening is tomorrow.
   const next = new Date(Date.now() + 3_600_000);
   const [how, setHow] = useState<"guest" | "listen">("guest");
@@ -198,6 +196,7 @@ function PlanPage({
   const [speaks, setSpeaks] = useState(false);
   const bot = bots.find(({ id }) => id === botId);
   const mute = bot?.voice.kind === "system";
+  const later = new Date(`${date}T${time}`).getTime();
   const save = useSave(
     () =>
       api.meetings.add({
@@ -205,7 +204,7 @@ function PlanPage({
         title,
         botId,
         speaks: speaks && !mute,
-        startsAt: when === "now" ? Date.now() : new Date(`${date}T${time}`).getTime(),
+        startsAt: when === "now" ? Date.now() : later,
       }),
     onBack,
   );
@@ -218,7 +217,6 @@ function PlanPage({
   );
   const listens = how === "listen";
   const zoom = ZOOM.test(url);
-  const wrong = url !== "" && !zoom && !JOINABLE.test(url);
   const busy = save.isPending || listen.isPending;
   const problem = listens
     ? listen.error && listenProblem(listen.error)
@@ -226,166 +224,165 @@ function PlanPage({
   return (
     <Subpage
       title="Send a bot to a meeting"
-      description={
-        listens
-          ? "You join as always, in any app. The bot hears your computer and writes the notes."
-          : "It joins Google Meet and Microsoft Teams as a guest, when the meeting allows guests."
-      }
+      description="It listens, then writes the notes and action items for you."
       leading={<AppLogo id={listens ? undefined : "meet"} fallback={Video} />}
       busy={busy}
       onBack={onBack}
     >
-      <form
-        className="space-y-4"
-        onSubmit={(event: FormEvent) => {
-          event.preventDefault();
-          (listens ? listen : save).mutate(undefined);
-        }}
+      <Form
+        save={listens ? listen : save}
+        submit={listens ? "Start listening" : when === "now" ? "Join now" : "Plan it"}
+        problem={problem}
+        onSubmit={() => (listens ? listen : save).mutate(undefined)}
+        onCancel={onBack}
       >
-        <FormCard>
-          <Field>
-            <FieldLabel htmlFor={ids.how}>How</FieldLabel>
-            <OptionSelect
-              id={ids.how}
-              className="w-full"
+        <FormPart>
+          <FormField label="How">
+            <FormChoice
               value={how}
               options={[
-                { value: "guest", label: "The bot joins as a guest" },
-                { value: "listen", label: "I join, the bot listens on this computer" },
+                {
+                  value: "guest",
+                  label: "The bot joins as a guest",
+                  about: "Google Meet and Microsoft Teams, when the meeting allows guests.",
+                  icon: <UserRoundPlus />,
+                },
+                {
+                  value: "listen",
+                  label: "I join, the bot listens",
+                  about: "Any app on this computer. The bot hears what you hear.",
+                  icon: <Headphones />,
+                },
               ]}
               onValueChange={setHow}
             />
-          </Field>
+          </FormField>
           {listens ? null : (
-            <Field>
-              <FieldLabel htmlFor={ids.url}>Meeting link</FieldLabel>
-              <Input
-                id={ids.url}
-                autoFocus
-                autoComplete="off"
-                spellCheck={false}
-                placeholder="https://meet.google.com/abc-defg-hij"
-                value={url}
-                onChange={(event) => setUrl(event.target.value.trim())}
-              />
-              {wrong ? (
-                <FieldDescription className="text-danger">
-                  This is not a Google Meet or Teams link.
-                </FieldDescription>
-              ) : null}
-              {zoom ? (
-                <FieldDescription>
-                  Zoom turns automated guests away.{" "}
-                  <button
-                    type="button"
-                    className="text-link underline"
-                    onClick={() => setHow("listen")}
-                  >
-                    Let the bot listen on this computer
-                  </button>
-                </FieldDescription>
-              ) : null}
-            </Field>
-          )}
-          <Field>
-            <FieldLabel htmlFor={ids.title}>Name</FieldLabel>
-            <Input
-              id={ids.title}
-              maxLength={120}
-              placeholder="Weekly planning"
-              value={title}
-              onChange={(event) => setTitle(event.target.value)}
-            />
-          </Field>
-          <Field>
-            <FieldLabel htmlFor={ids.bot}>Who goes</FieldLabel>
-            <OptionSelect
-              id={ids.bot}
-              className="w-full"
-              value={botId}
-              options={bots.map(({ id, name }) => ({ value: id, label: name }))}
-              onValueChange={setBotId}
-            />
-          </Field>
-          {listens ? null : (
-            <Field>
-              <FieldLabel htmlFor={ids.date}>When</FieldLabel>
-              <div className="flex flex-wrap gap-2">
-                <OptionSelect
-                  aria-label="When"
-                  className="w-32"
-                  value={when}
-                  options={[
-                    { value: "now", label: "Now" },
-                    { value: "later", label: "Later" },
-                  ]}
-                  onValueChange={setWhen}
-                />
-                {when === "later" ? (
+            <FormField
+              label="Meeting link"
+              help={
+                zoom ? (
                   <>
+                    Zoom turns automated guests away.{" "}
+                    <button
+                      type="button"
+                      className="text-link underline"
+                      onClick={() => setHow("listen")}
+                    >
+                      Let the bot listen on this computer
+                    </button>
+                  </>
+                ) : undefined
+              }
+              missing={!url && "Paste the link from the invitation."}
+              problem={!zoom && !JOINABLE.test(url) && "This is not a Google Meet or Teams link."}
+            >
+              {(control) => (
+                <Input
+                  {...control}
+                  inputMode="url"
+                  autoComplete="off"
+                  spellCheck={false}
+                  placeholder="https://meet.google.com/abc-defg-hij"
+                  value={url}
+                  onChange={(event) => setUrl(event.target.value.trim())}
+                />
+              )}
+            </FormField>
+          )}
+          <FormField
+            label="Name"
+            optional={listens}
+            missing={!listens && !title.trim() && "Give the meeting a name for your notes."}
+          >
+            {(control) => (
+              <Input
+                {...control}
+                autoComplete="off"
+                maxLength={120}
+                placeholder="Weekly planning"
+                value={title}
+                onChange={(event) => setTitle(event.target.value)}
+              />
+            )}
+          </FormField>
+          <FormField label="Who goes" missing={!bot && "Choose a bot."}>
+            {(control) => (
+              <FormSelect
+                {...control}
+                value={botId}
+                options={bots.map(({ id, name }) => ({ value: id, label: name }))}
+                onValueChange={setBotId}
+              />
+            )}
+          </FormField>
+        </FormPart>
+        {listens ? (
+          <FormPart>
+            <p className="text-body-sm text-ink-secondary">
+              Tell everybody first that a bot is writing along. It hears your microphone and every
+              sound of this computer until you stop it, so close what should not be in the notes.
+            </p>
+          </FormPart>
+        ) : (
+          <FormPart>
+            <FormField label="When">
+              <FormChoice
+                value={when}
+                options={[
+                  { value: "now", label: "Now" },
+                  { value: "later", label: "Later" },
+                ]}
+                onValueChange={setWhen}
+              />
+            </FormField>
+            {when === "later" ? (
+              <div className="grid grid-cols-[3fr_2fr] gap-3 sm:grid-cols-2">
+                <FormField label="Date" missing={!date && "Choose a day."}>
+                  {(control) => (
                     <Input
-                      id={ids.date}
+                      {...control}
                       type="date"
-                      required
-                      className="w-40"
                       value={date}
                       onChange={(event) => setDate(event.target.value)}
                     />
+                  )}
+                </FormField>
+                <FormField label="Time" missing={!time && "Choose a time."}>
+                  {(control) => (
                     <Input
+                      {...control}
                       type="time"
-                      aria-label="Time"
-                      required
-                      className="w-28"
                       value={time}
                       onChange={(event) => setTime(event.target.value)}
                     />
-                  </>
-                ) : null}
+                  )}
+                </FormField>
               </div>
-            </Field>
-          )}
-        </FormCard>
-        {listens ? (
-          <p className="px-4 text-body-sm text-ink-secondary">
-            Tell everybody first that a bot is writing along. It hears your microphone and every
-            sound of this computer until you stop it, so close what should not be in the notes.
-          </p>
-        ) : (
-          <SettingsGroup>
-            <SettingsSwitchRow
-              label="Answer when somebody says its name"
-              description={
-                mute ? (
-                  <>
-                    Needs an ElevenLabs or Gemini voice.{" "}
-                    <button type="button" className="text-link underline" onClick={onVoice}>
-                      Choose one
-                    </button>
-                  </>
-                ) : (
-                  "It speaks only about what was said there. It cannot use your tools, memory or chats."
-                )
-              }
-              checked={speaks && !mute}
-              disabled={mute}
-              onCheckedChange={setSpeaks}
-            />
-          </SettingsGroup>
+            ) : null}
+          </FormPart>
         )}
-        {problem ? (
-          <p role="alert" className="px-4 text-body-sm text-danger">
-            {problem}
-          </p>
-        ) : null}
-        <FormActions>
-          <Button
-            type="submit"
-            disabled={!bot || busy || (!listens && (!url || wrong || zoom || !title.trim()))}
-          >
-            {listens ? "Start listening" : when === "now" ? "Join now" : "Plan it"}
-          </Button>
-        </FormActions>
-      </form>
+        {listens ? null : (
+          <SettingsSwitchRow
+            label="Answer when somebody says its name"
+            description={
+              mute ? (
+                <>
+                  Needs an ElevenLabs or Gemini voice.{" "}
+                  <button type="button" className="text-link underline" onClick={onVoice}>
+                    Choose one
+                  </button>
+                </>
+              ) : (
+                "It speaks only about what was said there. It cannot use your tools, memory or chats."
+              )
+            }
+            checked={speaks && !mute}
+            disabled={mute}
+            onCheckedChange={setSpeaks}
+          />
+        )}
+      </Form>
     </Subpage>
   );
 }

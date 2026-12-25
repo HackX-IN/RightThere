@@ -33,6 +33,8 @@ function OptionSelect<T extends string>({
   className,
   "aria-label": ariaLabel,
   "aria-labelledby": labelledBy,
+  "aria-describedby": describedBy,
+  "aria-invalid": invalid,
   "data-testid": testId,
 }: {
   id?: string;
@@ -47,6 +49,8 @@ function OptionSelect<T extends string>({
   className?: string;
   "aria-label"?: string;
   "aria-labelledby"?: string;
+  "aria-describedby"?: string | undefined;
+  "aria-invalid"?: true | undefined;
   "data-testid"?: string;
 }) {
   return (
@@ -65,6 +69,8 @@ function OptionSelect<T extends string>({
         size={size}
         aria-label={ariaLabel}
         aria-labelledby={labelledBy}
+        aria-describedby={describedBy}
+        aria-invalid={invalid}
         data-testid={testId}
         className={cn("w-full", className)}
       >

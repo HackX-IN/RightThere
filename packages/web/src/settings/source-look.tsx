@@ -1,3 +1,4 @@
+// Adapted from OpenMausBot (https://github.com/milind-soni/openmausbot), commit 5998f3b, Apache-2.0. Changed for RightThere; see NOTICE.
 import {
   AppWindow,
   Blocks,
@@ -78,7 +79,7 @@ export const KIND_ICON = {
   builtin: Blocks,
 } as const;
 /** Our own parts, by the name they have on the server. */
-const BUILTIN: Record<string, { label: string; about: string; icon: LucideIcon }> = {
+export const BUILTIN: Record<string, { label: string; about: string; icon: LucideIcon }> = {
   browser: {
     label: "Browser",
     about:

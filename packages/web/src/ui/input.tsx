@@ -9,11 +9,13 @@ import { Button } from "./button.tsx";
 
 type InputProps = Omit<React.ComponentProps<"input">, "size"> & {
   size?: FieldSize;
+  /** In place of the button that shows a hidden value. `null` leaves it away. */
+  trailing?: React.ReactNode;
 };
 
 const inputClass =
   // off-scale: 16px below md stops iOS Safari zooming into a focused field.
-  "w-full min-w-0 rounded-lg border border-(--button-line) bg-ink/[0.04] px-3 py-1 text-[16px]/6 text-foreground transition-colors outline-none file:inline-flex file:h-6 file:border-0 file:bg-transparent file:text-body file:font-medium file:text-foreground placeholder:text-placeholder focus-visible:border-focus disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-destructive md:text-body";
+  "w-full min-w-0 rounded-lg border border-input bg-ink/[0.04] px-3 py-1 text-[16px]/6 text-foreground transition-[border-color,box-shadow] outline-none file:inline-flex file:h-6 file:border-0 file:bg-transparent file:text-body file:font-medium file:text-foreground placeholder:text-placeholder focus-visible:border-focus focus-visible:ring-3 focus-visible:ring-focus/20 disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-destructive aria-invalid:focus-visible:ring-destructive/20 md:text-body";
 
 const inputSize: Record<FieldSize, string> = {
   sm: controlHeight.sm,
@@ -23,7 +25,7 @@ const inputSize: Record<FieldSize, string> = {
 };
 
 /** The labels of the show/hide button on hidden fields; the kit itself is not translated. */
-const RevealLabelsContext = React.createContext({ show: "Show password", hide: "Hide password" });
+const RevealLabelsContext = React.createContext({ show: "Show it", hide: "Hide it" });
 
 /** Supplies translated labels for the show/hide button of every hidden field below it. */
 function InputRevealLabelsProvider({
@@ -39,8 +41,10 @@ function InputRevealLabelsProvider({
   return <RevealLabelsContext.Provider value={labels}>{children}</RevealLabelsContext.Provider>;
 }
 
-function Input({ className, type, size = "default", ...props }: InputProps) {
-  if (type === "password") return <HiddenInput className={className} size={size} {...props} />;
+function Input({ className, type, size = "lg", trailing, ...props }: InputProps) {
+  if (type === "password") {
+    return <HiddenInput className={className} size={size} trailing={trailing} {...props} />;
+  }
   return (
     <InputPrimitive
       type={type}
@@ -59,8 +63,9 @@ function Input({ className, type, size = "default", ...props }: InputProps) {
  */
 function HiddenInput({
   className,
-  size = "default",
+  size = "lg",
   disabled,
+  trailing,
   ...props
 }: Omit<InputProps, "type">) {
   const labels = React.useContext(RevealLabelsContext);
@@ -81,26 +86,30 @@ function HiddenInput({
           inputSize[size],
           "block",
           className,
-          size === "xl" ? "pr-12" : "pr-9",
+          size === "xl" ? "pr-12" : trailing ? "pr-24" : "pr-10",
         )}
         {...props}
       />
-      <Button
-        type="button"
-        variant="ghost"
-        size={size === "xl" ? "icon" : "icon-sm"}
-        disabled={disabled}
-        aria-label={visible ? labels.hide : labels.show}
-        // A click leaves the caret in the field; the keyboard still reaches the button.
-        onMouseDown={(event) => event.preventDefault()}
-        onClick={() => setShown((current) => !current)}
-        className={cn(
-          "absolute inset-y-0 my-auto text-muted-foreground",
-          size === "xl" ? "right-2" : "right-1",
-        )}
-      >
-        {visible ? <EyeOffIcon /> : <EyeIcon />}
-      </Button>
+      {trailing === undefined ? (
+        <Button
+          type="button"
+          variant="ghost"
+          size={size === "xl" ? "icon" : "icon-sm"}
+          disabled={disabled}
+          aria-label={visible ? labels.hide : labels.show}
+          // A click leaves the caret in the field; the keyboard still reaches the button.
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={() => setShown((current) => !current)}
+          className={cn(
+            "absolute inset-y-0 my-auto text-muted-foreground",
+            size === "xl" ? "right-2" : "right-1",
+          )}
+        >
+          {visible ? <EyeOffIcon /> : <EyeIcon />}
+        </Button>
+      ) : trailing ? (
+        <span className="absolute inset-y-0 right-1 flex items-center">{trailing}</span>
+      ) : null}
     </div>
   );
 }

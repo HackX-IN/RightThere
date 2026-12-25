@@ -7,9 +7,9 @@ import {
   useEffect,
   useLayoutEffect,
   useRef,
+  useState,
 } from "react";
 import { createPortal } from "react-dom";
-import { cn } from "../lib/utils.ts";
 import { Button } from "../ui/button.tsx";
 import {
   Dialog,
@@ -18,6 +18,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "../ui/dialog.tsx";
+import { PlainForms } from "../ui/form.tsx";
 
 /** Where the settings window shows a page of a page, and what its back arrow does. */
 export const SubpageHost = createContext<{
@@ -49,6 +50,8 @@ export function Subpage({
   const host = context?.host;
   const back = context?.back;
   const page = useRef<HTMLDivElement>(null);
+  // Read while rendering: a form takes the focus before the effects here run.
+  const [opener] = useState(() => document.activeElement);
   useEffect(() => {
     if (!back) return;
     back.current = () => busy || onBack();
@@ -70,16 +73,31 @@ export function Subpage({
       });
     };
   }, [host]);
+  useEffect(() => {
+    const scroller = host?.parentElement;
+    // A dialog notices first that the focus is gone, and takes it.
+    return () => {
+      setTimeout(() => {
+        const lost = document.activeElement?.matches("body, [role=dialog]") ?? true;
+        if (!lost) return;
+        const next = opener?.isConnected ? opener : scroller?.querySelector("button:enabled");
+        if (next instanceof HTMLElement) next.focus({ preventScroll: true });
+      }, 60);
+    };
+  }, [host, opener]);
 
   if (!context) {
     return (
       <Dialog open onOpenChange={(open) => !open && !busy && onBack()}>
         <DialogContent className="max-h-[calc(100%-2rem)] overflow-y-auto sm:max-w-[440px]">
-          <DialogHeader>
-            <DialogTitle>{title}</DialogTitle>
-            {description ? <DialogDescription>{description}</DialogDescription> : null}
+          <DialogHeader className="flex-row items-start gap-3 pe-8">
+            {leading}
+            <div className="min-w-0 flex-1">
+              <DialogTitle>{title}</DialogTitle>
+              {description ? <DialogDescription>{description}</DialogDescription> : null}
+            </div>
           </DialogHeader>
-          {children}
+          <PlainForms value={true}>{children}</PlainForms>
         </DialogContent>
       </Dialog>
     );
@@ -112,20 +130,4 @@ export function Subpage({
     </div>,
     host,
   );
-}
-
-/** The fields of a form. On a settings page they share one card. */
-export function FormCard({ className, children }: { className?: string; children: ReactNode }) {
-  const inSettings = useContext(SubpageHost) !== null;
-  return (
-    <div
-      className={cn("space-y-4", inSettings && "settings-card rounded-xl bg-menu p-4", className)}
-    >
-      {children}
-    </div>
-  );
-}
-
-export function FormActions({ children }: { children: ReactNode }) {
-  return <div className="flex flex-wrap items-center justify-end gap-2">{children}</div>;
 }

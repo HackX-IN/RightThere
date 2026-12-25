@@ -1,10 +1,11 @@
 // Adapted from Rakazo (https://github.com/elie222/rakazo), commit a167bc0, and OpenMausBot (https://github.com/milind-soni/openmausbot), commit 5998f3b, both Apache-2.0. Changed for RightThere; see NOTICE.
 
 import { useQueries, useQuery } from "@tanstack/react-query";
-import { Brain, KeyRound, Search, Trash2, XIcon } from "lucide-react";
-import { type ReactNode, useId, useMemo, useRef, useState } from "react";
+import { Brain, FileLock2, KeyRound, Plus, Search, Trash2, XIcon } from "lucide-react";
+import { type ReactNode, useMemo, useRef, useState } from "react";
 import { BotAvatar, readLook } from "../bots/avatar.tsx";
 import { api, errorText, useBots, useMemories, useSave } from "../lib/api.ts";
+import { AppLogo } from "../ui/app-logo.tsx";
 import { Button } from "../ui/button.tsx";
 import { ConfirmInline } from "../ui/confirm-inline.tsx";
 import {
@@ -14,7 +15,7 @@ import {
   DialogDescription,
   DialogTitle,
 } from "../ui/dialog.tsx";
-import { Field, FieldDescription, FieldLabel } from "../ui/field.tsx";
+import { Form, FormField, FormPart, SECRET_NOTE, SecretInput } from "../ui/form.tsx";
 import { Input } from "../ui/input.tsx";
 import { EmptyState } from "../ui/scene.tsx";
 import { About } from "./about.tsx";
@@ -33,7 +34,7 @@ import {
 import { ScheduleSettings } from "./schedules.tsx";
 import { SECTIONS, SETTINGS_GROUPS, type SettingsSection } from "./sections.ts";
 import { Shortcuts } from "./shortcuts.tsx";
-import { FormActions, FormCard, SubpageHost } from "./subpage.tsx";
+import { Subpage, SubpageHost } from "./subpage.tsx";
 import { TelegramSettings } from "./telegram.tsx";
 import { ToolSettings } from "./tools.tsx";
 import { Usage } from "./usage.tsx";
@@ -247,21 +248,16 @@ function BotMemories({ id, title }: { id: string; title: ReactNode }) {
 
 function VaultSettings() {
   const names = useQuery({ queryKey: ["secrets"], queryFn: () => api.secrets.names() });
-  const [name, setName] = useState("");
-  const [value, setValue] = useState("");
+  const [adding, setAdding] = useState(false);
   const [deleting, setDeleting] = useState<string | null>(null);
-  const nameId = useId();
-  const valueId = useId();
-  const add = useSave(
-    () => api.secrets.set({ name, value }),
-    () => {
-      setName("");
-      setValue("");
-    },
-  );
   const remove = useSave(
     (secret: string) => api.secrets.delete({ name: secret }),
     () => setDeleting(null),
+  );
+  const add = (
+    <Button variant="secondary" size="sm" onClick={() => setAdding(true)}>
+      <Plus aria-hidden="true" /> Add a key
+    </Button>
   );
   return (
     <>
@@ -271,6 +267,7 @@ function VaultSettings() {
             look={{ kind: "robot", color: "#3d8bff" }}
             icon={KeyRound}
             title={names.isError ? "Could not load your keys" : "Your vault is empty"}
+            action={add}
           >
             Keys you save here are encrypted on this computer. Bots use them without ever seeing
             them.
@@ -278,7 +275,7 @@ function VaultSettings() {
         </SettingsCard>
       )}
       {names.data?.length ? (
-        <SettingsGroup title="Saved keys">
+        <SettingsGroup title="Saved keys" action={add}>
           {names.data?.map((secret) => (
             <ConfirmInline
               key={secret}
@@ -311,57 +308,69 @@ function VaultSettings() {
           ))}
         </SettingsGroup>
       ) : null}
-      <form
-        className="space-y-4"
-        onSubmit={(event) => {
-          event.preventDefault();
-          add.mutate(undefined);
-        }}
-      >
-        <h3 className="mb-2.5 px-4 text-body-sm font-medium">Add a key</h3>
-        <FormCard>
-          <Field>
-            <FieldLabel htmlFor={nameId}>Name</FieldLabel>
-            <Input
-              id={nameId}
-              value={name}
-              maxLength={64}
-              autoComplete="off"
-              placeholder="weather.api-key"
-              onChange={(event) =>
-                setName(event.target.value.toLowerCase().replace(/[^a-z0-9._-]/g, "-"))
-              }
-            />
-          </Field>
-          <Field>
-            <FieldLabel htmlFor={valueId}>Key</FieldLabel>
-            <Input
-              id={valueId}
-              type="password"
-              value={value}
-              maxLength={10_000}
-              autoComplete="off"
-              onChange={(event) => setValue(event.target.value)}
-            />
-            <FieldDescription>Saving an existing name replaces its key.</FieldDescription>
-          </Field>
-          {add.isError ? (
-            <p role="alert" className="text-body-sm text-destructive">
-              Could not save. A name starts with a letter.
-            </p>
-          ) : null}
-        </FormCard>
-        <FormActions>
-          <Button type="submit" disabled={!name || !value || add.isPending}>
-            Save key
-          </Button>
-        </FormActions>
-      </form>
+      {adding ? <KeyPage saved={names.data ?? []} onBack={() => setAdding(false)} /> : null}
     </>
   );
 }
 
+function KeyPage({ saved, onBack }: { saved: string[]; onBack: () => void }) {
+  const [name, setName] = useState("");
+  const [value, setValue] = useState("");
+  const save = useSave(() => api.secrets.set({ name, value }), onBack);
+  return (
+    <Subpage
+      title="Add a key"
+      description="Your bots use it by its name and never see the key itself."
+      leading={<AppLogo fallback={KeyRound} />}
+      busy={save.isPending}
+      onBack={onBack}
+    >
+      <Form
+        save={save}
+        submit="Save key"
+        problem={save.isError && errorText(save.error, "Could not save it. Try again.")}
+        onSubmit={() => save.mutate(undefined)}
+        onCancel={onBack}
+      >
+        <FormPart>
+          <FormField
+            label="Name"
+            help={
+              saved.includes(name)
+                ? "This name is taken. Saving replaces its key."
+                : "Small letters, digits, dots and dashes."
+            }
+            missing={!name && "Give the key a name."}
+            problem={!/^[a-z]/.test(name) && "Start the name with a letter."}
+          >
+            {(control) => (
+              <Input
+                {...control}
+                value={name}
+                maxLength={64}
+                autoComplete="off"
+                spellCheck={false}
+                placeholder="weather.api-key"
+                onChange={(event) =>
+                  setName(event.target.value.toLowerCase().replace(/[^a-z0-9._-]/g, "-"))
+                }
+              />
+            )}
+          </FormField>
+          <FormField label="Key" help={SECRET_NOTE} missing={!value && "Paste the key here."}>
+            {(control) => (
+              <SecretInput {...control} maxLength={10_000} value={value} onValueChange={setValue} />
+            )}
+          </FormField>
+        </FormPart>
+      </Form>
+    </Subpage>
+  );
+}
+
 const MIN_PASSPHRASE = 12;
+const tooShort = ({ length }: string) =>
+  `Too short: ${length} of at least ${MIN_PASSPHRASE} characters.`;
 
 function Backup() {
   const [passphrase, setPassphrase] = useState("");
@@ -369,7 +378,6 @@ function Backup() {
   const [file, setFile] = useState<File | null>(null);
   const [filePassphrase, setFilePassphrase] = useState("");
   const [confirming, setConfirming] = useState(false);
-  const ids = { create: useId(), file: useId(), restore: useId() };
   const create = useSave(
     () => api.backup.create({ passphrase, includeSecrets }),
     (backup) => {
@@ -394,116 +402,96 @@ function Backup() {
   );
   return (
     <>
-      <form
-        className="space-y-3"
-        onSubmit={(event) => {
-          event.preventDefault();
-          create.mutate(undefined);
-        }}
+      <Form
+        title="Make a backup"
+        start={false}
+        save={create}
+        submit="Download backup"
+        saved="Downloaded"
+        problem={create.isError && errorText(create.error, "Could not make the backup.")}
+        onSubmit={() => create.mutate(undefined)}
       >
-        <SettingsGroup title="Make a backup">
-          <SettingsSwitchRow
-            label="Include vault keys"
-            description="Only turn this on for a file you keep safe."
-            checked={includeSecrets}
-            onCheckedChange={setIncludeSecrets}
-          />
-        </SettingsGroup>
-        <FormCard>
-          <Field>
-            <FieldLabel htmlFor={ids.create}>Passphrase</FieldLabel>
-            <Input
-              id={ids.create}
-              type="password"
-              autoComplete="new-password"
-              value={passphrase}
-              onChange={(event) => setPassphrase(event.target.value)}
-            />
-            <FieldDescription>
-              At least {MIN_PASSPHRASE} characters. Nobody can open the file without it, not even
-              you.
-            </FieldDescription>
-          </Field>
-          {create.isError ? (
-            <p role="alert" className="text-body-sm text-destructive">
-              {errorText(create.error, "Could not make the backup.")}
-            </p>
-          ) : null}
-        </FormCard>
-        <FormActions>
-          <Button type="submit" disabled={passphrase.length < MIN_PASSPHRASE || create.isPending}>
-            Download backup
-          </Button>
-        </FormActions>
-      </form>
-      <form
-        className="space-y-3"
-        onSubmit={(event) => {
-          event.preventDefault();
+        <FormPart>
+          <FormField
+            label="Passphrase"
+            help={`At least ${MIN_PASSPHRASE} characters. Nobody can open the file without it, not even you.`}
+            missing={!passphrase && "Make up a passphrase and keep it safe."}
+            problem={passphrase.length < MIN_PASSPHRASE && tooShort(passphrase)}
+          >
+            {(control) => (
+              <SecretInput {...control} fresh value={passphrase} onValueChange={setPassphrase} />
+            )}
+          </FormField>
+        </FormPart>
+        <SettingsSwitchRow
+          label="Include vault keys"
+          description="Only turn this on for a file you keep safe."
+          checked={includeSecrets}
+          onCheckedChange={setIncludeSecrets}
+        />
+      </Form>
+      <Form
+        title="Restore a backup"
+        start={false}
+        save={restore}
+        submit="Restore"
+        quiet
+        onSubmit={() => {
           restore.reset();
           setConfirming(true);
         }}
+        confirm={{
+          asking: confirming,
+          question: "Replace everything with this backup?",
+          description:
+            "The bots, chats and memory you have now are deleted for good. Make a backup of them first if you may want them.",
+          confirmLabel: "Replace everything",
+          busy: restore.isPending,
+          onCancel: () => setConfirming(false),
+          onConfirm: () => restore.mutate(undefined, { onError: () => setConfirming(false) }),
+        }}
       >
-        <SettingsGroup title="Restore a backup">
-          <SettingsRow
-            label={file?.name ?? "No file chosen"}
-            control={
-              <>
+        <FormPart>
+          <FormField label="Backup file" missing={!file && "Choose the file."}>
+            {(control) => (
+              <div className="relative flex h-9 items-center gap-2 rounded-lg border border-input bg-ink/[0.04] ps-3 pe-1 has-focus-visible:border-focus has-focus-visible:ring-3 has-focus-visible:ring-focus/20 has-aria-invalid:border-danger">
                 <input
-                  id={ids.file}
+                  {...control}
                   type="file"
                   accept=".backup"
-                  className="peer sr-only"
+                  className="absolute inset-0 size-full cursor-pointer opacity-0"
                   onChange={(event) => setFile(event.target.files?.[0] ?? null)}
                 />
-                <label
-                  htmlFor={ids.file}
-                  className="cursor-pointer rounded-full bg-ink/[0.06] px-3 py-[5px] text-body-sm font-medium peer-focus-visible:outline-2 peer-focus-visible:outline-focus hover:bg-ink/[0.1]"
+                <FileLock2 aria-hidden="true" className="size-4 shrink-0 text-ink-secondary" />
+                <span
+                  className={`min-w-0 flex-1 truncate text-body ${file ? "" : "text-placeholder"}`}
+                >
+                  {file?.name ?? "No file chosen"}
+                </span>
+                <span
+                  aria-hidden="true"
+                  className="rounded-full bg-ink/[0.06] px-3 py-[5px] text-body-sm font-medium"
                 >
                   Choose file
-                </label>
-              </>
+                </span>
+              </div>
+            )}
+          </FormField>
+          <FormField
+            label="Its passphrase"
+            missing={!filePassphrase && "Enter the passphrase you gave this file."}
+            problem={filePassphrase.length < MIN_PASSPHRASE && tooShort(filePassphrase)}
+            failed={
+              restore.isError &&
+              errorText(restore.error, "Could not restore the backup. Nothing was changed.")
             }
-          />
-        </SettingsGroup>
-        <FormCard>
-          <Field>
-            <FieldLabel htmlFor={ids.restore}>Its passphrase</FieldLabel>
-            <Input
-              id={ids.restore}
-              type="password"
-              autoComplete="off"
-              value={filePassphrase}
-              onChange={(event) => setFilePassphrase(event.target.value)}
-            />
-          </Field>
-          {restore.isError ? (
-            <p role="alert" className="text-body-sm text-destructive">
-              {errorText(restore.error, "Could not restore the backup. Nothing was changed.")}
-            </p>
-          ) : null}
-        </FormCard>
-        <ConfirmInline
-          asking={confirming}
-          question="Replace everything with this backup?"
-          description="The bots, chats and memory you have now are deleted for good. Make a backup of them first if you may want them."
-          confirmLabel="Replace everything"
-          className="px-4"
-          busy={restore.isPending}
-          onCancel={() => setConfirming(false)}
-          onConfirm={() => restore.mutate(undefined, { onError: () => setConfirming(false) })}
-        >
-          <FormActions>
-            <Button
-              type="submit"
-              variant="outline"
-              disabled={!file || filePassphrase.length < MIN_PASSPHRASE || restore.isPending}
-            >
-              Restore
-            </Button>
-          </FormActions>
-        </ConfirmInline>
-      </form>
+          >
+            {(control) => (
+              <SecretInput {...control} value={filePassphrase} onValueChange={setFilePassphrase} />
+            )}
+          </FormField>
+        </FormPart>
+      </Form>
     </>
   );
 }

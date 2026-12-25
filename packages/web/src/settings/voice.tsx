@@ -1,15 +1,14 @@
 import { useQuery } from "@tanstack/react-query";
 import { Check, Ear, Volume2 } from "lucide-react";
-import { type FormEvent, useEffect, useId, useState } from "react";
+import { useEffect, useState } from "react";
 import { BotAvatar, readLook } from "../bots/avatar.tsx";
 import { api, type Bot, errorText, useBots, useSave, useVoice } from "../lib/api.ts";
 import { AppLogo } from "../ui/app-logo.tsx";
 import { Button } from "../ui/button.tsx";
-import { Field, FieldDescription, FieldLabel } from "../ui/field.tsx";
-import { Input } from "../ui/input.tsx";
+import { Form, FormField, FormLink, FormPart, SECRET_NOTE, SecretInput } from "../ui/form.tsx";
 import { Spinner } from "../ui/spinner.tsx";
 import { SettingsGroup, SettingsListRow, SettingsRow } from "./rows.tsx";
-import { FormActions, FormCard, Subpage } from "./subpage.tsx";
+import { Subpage } from "./subpage.tsx";
 
 type Kind = Bot["voice"]["kind"];
 const KIND_NAME: Record<Kind, string> = {
@@ -164,49 +163,35 @@ function Hearing() {
 }
 
 function KeyPage({ onBack }: { onBack: () => void }) {
-  const id = useId();
   const [key, setKey] = useState("");
   const save = useSave(() => api.voice.setKey({ key }), onBack);
   return (
     <Subpage
       title="Connect ElevenLabs"
-      description="Create a key at elevenlabs.io, under Developers, API keys."
+      description="Natural voices with a key of your own. They bill what your bots say."
       leading={<AppLogo id="elevenlabs" />}
       busy={save.isPending}
       onBack={onBack}
     >
-      <form
-        className="space-y-4"
-        onSubmit={(event: FormEvent) => {
-          event.preventDefault();
-          save.mutate(undefined);
-        }}
-      >
-        <FormCard>
-          <Field>
-            <FieldLabel htmlFor={id}>Key</FieldLabel>
-            <Input
-              id={id}
-              autoFocus
-              type="password"
-              autoComplete="off"
-              value={key}
-              onChange={(event) => setKey(event.target.value)}
-            />
-            <FieldDescription>Stored encrypted and never shown again.</FieldDescription>
-          </Field>
-          {save.isError ? (
-            <p role="alert" className="text-body-sm text-danger">
-              {errorText(save.error, "Could not save it.")}
-            </p>
-          ) : null}
-        </FormCard>
-        <FormActions>
-          <Button type="submit" disabled={!key.trim() || save.isPending}>
-            Connect
-          </Button>
-        </FormActions>
-      </form>
+      <Form save={save} submit="Connect" onSubmit={() => save.mutate(undefined)} onCancel={onBack}>
+        <FormPart>
+          <FormField
+            label="Key"
+            aside={<FormLink href="https://elevenlabs.io">Get a key</FormLink>}
+            help={
+              <>
+                At ElevenLabs it is under Developers, API keys.
+                <br />
+                {SECRET_NOTE}
+              </>
+            }
+            missing={!key.trim() && "Paste the key here."}
+            failed={save.isError && errorText(save.error, "Could not save it.")}
+          >
+            {(control) => <SecretInput {...control} value={key} onValueChange={setKey} />}
+          </FormField>
+        </FormPart>
+      </Form>
     </Subpage>
   );
 }
