@@ -27,6 +27,7 @@ describe("words for the local voice", () => {
     expect(pronounce("The total is $1,200.", knows)).toBe(
       "The total is one thousand two hundred dollars.",
     );
+    expect(pronounce("$1,200, and", knows)).toBe("one thousand two hundred dollars, and");
     expect(pronounce("Meet at 3:05 & 2.5%", knows)).toBe(
       "Meet at three oh five and two point five percent",
     );
@@ -75,7 +76,7 @@ describe("the voice on this computer", () => {
       },
     );
     vi.spyOn(mouth, "ready").mockReturnValue(true);
-    writeFileSync(join(dir, "lexicon-en-us.txt"), "hello h @ l ou\nthere D E r\n");
+    writeFileSync(join(dir, "lexicon-en-us.txt"), "hello || h @\nthere || D E r\nbo kay || x\n");
     return { mouth, loaded };
   }
 

@@ -141,7 +141,8 @@ export class Mouth {
 
   async #say(voice: string, text: string): Promise<Sound> {
     this.#words ??= readFile(join(this.#files.dir, "lexicon-en-us.txt"), "utf8").then(
-      (list) => new Set(list.split("\n").map((line) => line.slice(0, line.indexOf(" ")))),
+      // Other lines give phrases, "w1 w2 || sounds", whose words may be unknown on their own.
+      (list) => new Set(Array.from(list.matchAll(/^(\S+) \|\| /gm), ([, word]) => word as string)),
     );
     const words = await this.#words;
     if (this.#engine?.voice !== voice) {

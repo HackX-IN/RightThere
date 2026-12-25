@@ -40,7 +40,10 @@ const SIGNS: Record<string, string> = { $: "dollars", "€": "euros", "£": "pou
 
 export function pronounce(text: string, knows: (word: string) => boolean): string {
   return text
-    .replace(/([$€£₹])\s?(\d[\d,]*(?:\.\d+)?)/g, (_, sign, value) => `${value} ${SIGNS[sign]}`)
+    .replace(
+      /([$€£₹])\s?(\d(?:[\d,]*\d)?(?:\.\d+)?)/g,
+      (_, sign, value) => `${value} ${SIGNS[sign]}`,
+    )
     .replace(/(\d{1,2}):(\d{2})(?!\d)/g, (_, hour, minute) => {
       const rest = minute === "00" ? "o'clock" : minute[0] === "0" ? `oh ${minute[1]}` : minute;
       return `${hour} ${rest}`;

@@ -18,10 +18,12 @@ program (decision 38) instead of keeping a list, and may open one by its Start m
 ## Proven, and how
 
 - **Checks on Windows:** 563 unit tests and 48 browser journeys pass (one or another can time out under load and passes alone). CI results: not looked at.
-- **After the owner's test run of 25 December, tests and preview screens only, not installed:** a fixed line after
+- **After the owner's test run of 25 December, tests and preview screens only:** a fixed line after
   Deny or a timeout; one more turn when a bot says it asked and did not; terminals and the like refused without a
   popup; "Turn on" on a connect card; risk line for programs and schedules; "Expires in"; build number in About.
-- **Local voice (decision 44):** never run with the real model. Download it, listen, and time it.
+- **Local voice (decision 44):** real model on the owner's PC, 26 December: 2 s to load, then 6 s of speech in
+  0.3 s. The speech model understood ordinary words and amounts; unknown names are spelled letter by letter.
+  Nobody has listened to it yet, and it has not spoken in a meeting. Installed.
 - **Packaged app, throwaway data, stand-in model:** passes on the frozen state. First screen after 2.4 s,
   about 800 MB of memory with the panel browser open.
 - **Review:** two read-only reviews of the day's changes; their findings are fixed.
@@ -86,7 +88,7 @@ program (decision 38) instead of keeping a list, and may open one by its Start m
 - **Meeting:** add a Google Meet and a Teams link in Settings, Meetings, and let the bot in.
 - **Mac:** `pnpm check`, `pnpm desktop`, then `pnpm package`.
 - **Codex:** `codex login`, then a chat with a Codex model.
-- `~/.rightthere-before-update`, `-2` to `-13` are copies of the data from before updates; the owner may
+- `~/.rightthere-before-update`, `-2` to `-15` are copies of the data from before updates; the owner may
   delete them.
 
 ## Watch out
