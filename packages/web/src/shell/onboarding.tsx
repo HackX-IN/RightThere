@@ -6,7 +6,7 @@ import { useEngines } from "../lib/api.ts";
 import { EngineRows } from "../settings/engines.tsx";
 import { Button } from "../ui/button.tsx";
 import { openThread } from "./route.ts";
-import { WindowStrip } from "./window-buttons.tsx";
+import { Welcome } from "./welcome.tsx";
 
 const CREW = [0, 3, 5, 9].map((index, at) => ({
   kind: KINDS[index] ?? "bear",
@@ -18,9 +18,8 @@ export function Onboarding() {
   const [creating, setCreating] = useState(false);
   const ready = engines.data?.some(({ state }) => state === "ready") ?? false;
   return (
-    <main className="grid h-full place-items-center overflow-y-auto bg-panel p-6 pt-14">
-      <WindowStrip />
-      <div className="w-full max-w-[480px] animate-rise rounded-2xl border-[0.5px] border-ink/10 bg-app p-6 shadow-2xl">
+    <Welcome>
+      <div className="w-full max-w-[480px] animate-rise rounded-2xl border-[0.5px] border-ink/10 bg-app p-6 shadow-[0_30px_80px_-20px_rgb(0_0_0/0.55)]">
         <div className="mb-5 flex justify-center gap-1">
           {CREW.map((look) => (
             <BotAvatar key={look.kind} look={look} size={64} />
@@ -36,8 +35,8 @@ export function Onboarding() {
         <div className="mt-6">
           <EngineRows short />
         </div>
-        <div className="mt-6 flex justify-end">
-          <Button size="lg" disabled={!ready} onClick={() => setCreating(true)}>
+        <div className="mt-6">
+          <Button size="lg" className="w-full" disabled={!ready} onClick={() => setCreating(true)}>
             Create your first bot
           </Button>
         </div>
@@ -45,6 +44,6 @@ export function Onboarding() {
       {creating ? (
         <CreateBotDialog onCancel={() => setCreating(false)} onCreated={openThread} />
       ) : null}
-    </main>
+    </Welcome>
   );
 }

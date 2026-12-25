@@ -27,8 +27,9 @@ export function CreateBotDialog({
   const [picked, setPicked] = useState<ModelChoice | null>(null);
   const engine = picked?.engine ?? startingEngine(engines.data) ?? "claude";
   const models = useModels(engine);
-  // A plan's own first choice is safe to assume. A key is billed by use, so its owner picks.
-  const model = picked?.model ?? (PROVIDERS[engine]?.cli ? (models.data?.[0]?.id ?? null) : null);
+  // The first choice of a plan or of the owner's own server costs nothing extra. A key is billed by use, so its owner picks.
+  const isFree = PROVIDERS[engine]?.cli || engine === "local";
+  const model = picked?.model ?? (isFree ? (models.data?.[0]?.id ?? null) : null);
   const choices = engines.data?.filter(({ state }) => state === "ready").length ?? 0;
   const create = useSave(
     async () => {

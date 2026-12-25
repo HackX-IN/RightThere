@@ -2,7 +2,13 @@ import { createORPCClient, ORPCError } from "@orpc/client";
 import { RPCLink } from "@orpc/client/fetch";
 import type { RouterClient } from "@orpc/server";
 import type { router } from "@rightthere/server";
-import { QueryClient, useMutation, useQuery } from "@tanstack/react-query";
+import {
+  QueryClient,
+  queryOptions,
+  useMutation,
+  useQueries,
+  useQuery,
+} from "@tanstack/react-query";
 import { desktop } from "./desktop.ts";
 
 type Api = RouterClient<typeof router>;
@@ -65,13 +71,26 @@ export const useThreads = () =>
 export const useSkills = () => useQuery({ queryKey: ["skills"], queryFn: () => api.skills.list() });
 export const useEngines = () =>
   useQuery({ queryKey: ["engines"], queryFn: () => api.engines.status(), staleTime: 60_000 });
-export const useModels = (engine: string) =>
-  useQuery({
+const modelsOf = (engine: string) =>
+  queryOptions({
     queryKey: ["models", engine],
     queryFn: () => api.engines.models({ engine }),
     staleTime: 600_000,
     retry: false,
   });
+export const useModels = (engine: string) => useQuery(modelsOf(engine));
+/** What every connected provider offers right now. */
+export function useConnectedModels() {
+  const engines = useEngines().data?.filter(({ state }) => state === "ready") ?? [];
+  return useQueries({
+    queries: engines.map(({ engine }) => modelsOf(engine)),
+    combine: (lists) =>
+      lists.flatMap(({ data, isPending, isError }, at) => {
+        const engine = engines[at]?.engine;
+        return engine ? [{ engine, data, isPending, isError }] : [];
+      }),
+  });
+}
 export const useTools = () => useQuery({ queryKey: ["tools"], queryFn: () => api.tools.list() });
 export const useMemories = (botId: string) =>
   useQuery({ queryKey: ["memories", botId], queryFn: () => api.memories.list({ botId }) });

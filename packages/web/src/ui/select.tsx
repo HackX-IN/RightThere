@@ -49,7 +49,7 @@ function SelectTrigger({
       data-size={size}
       className={stateClassName(
         cn(
-          "flex w-fit items-center justify-between gap-1.5 rounded-full bg-ink/[0.06] py-2 pr-2.5 pl-3 hover:bg-ink/[0.1] text-body whitespace-nowrap transition-colors outline-none select-none focus-visible:outline-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-50 data-placeholder:text-ink-secondary *:data-[slot=select-value]:line-clamp-1 *:data-[slot=select-value]:flex *:data-[slot=select-value]:items-center *:data-[slot=select-value]:gap-1.5 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+          "flex w-fit items-center justify-between gap-1.5 rounded-full bg-ink/[0.06] py-2 pr-2.5 pl-3 hover:bg-ink/[0.1] text-body whitespace-nowrap transition-colors outline-none select-none focus-visible:outline-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-50 data-placeholder:text-placeholder *:data-[slot=select-value]:line-clamp-1 *:data-[slot=select-value]:flex *:data-[slot=select-value]:items-center *:data-[slot=select-value]:gap-1.5 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
           triggerSize[size],
         ),
         className,

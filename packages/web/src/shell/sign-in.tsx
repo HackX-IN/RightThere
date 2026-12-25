@@ -6,7 +6,7 @@ import { desktop } from "../lib/desktop.ts";
 import { Button } from "../ui/button.tsx";
 import { Input } from "../ui/input.tsx";
 import { Label } from "../ui/label.tsx";
-import { WindowStrip } from "./window-buttons.tsx";
+import { Welcome } from "./welcome.tsx";
 
 export function SignIn({ onDone, expired = false }: { onDone: () => void; expired?: boolean }) {
   const [key, setKey] = useState("");
@@ -21,10 +21,9 @@ export function SignIn({ onDone, expired = false }: { onDone: () => void; expire
     }
   }, onDone);
   return (
-    <main className="grid h-full place-items-center overflow-y-auto bg-panel p-6 pt-14">
-      <WindowStrip />
+    <Welcome>
       <form
-        className="flex w-full max-w-[400px] animate-rise flex-col items-center rounded-2xl border-[0.5px] border-ink/10 bg-app p-6 shadow-2xl"
+        className="flex w-full max-w-[400px] animate-rise flex-col items-center rounded-2xl border-[0.5px] border-ink/10 bg-app p-6 shadow-[0_30px_80px_-20px_rgb(0_0_0/0.55)]"
         onSubmit={(event) => {
           event.preventDefault();
           if (key.trim()) signIn.mutate(undefined);
@@ -70,6 +69,6 @@ export function SignIn({ onDone, expired = false }: { onDone: () => void; expire
           Continue
         </Button>
       </form>
-    </main>
+    </Welcome>
   );
 }

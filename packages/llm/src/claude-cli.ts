@@ -16,6 +16,17 @@ import { asObject, count, isMissingFile, PARAGRAPH, parseObject, withoutEmails }
 import { EmailRedactor, withoutAccount } from "./redact.ts";
 import { startToolServer, type ToolServer } from "./tool-server.ts";
 
+/** Claude Code's own short names, for a version that does not list its models. */
+const FAMILIES: ModelInfo[] = [
+  { id: "sonnet", label: "Sonnet", hint: "Balanced" },
+  { id: "haiku", label: "Haiku", hint: "Fastest" },
+  { id: "opus", label: "Opus", hint: "Most capable" },
+];
+const MODEL_ARGS = [
+  ...["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"],
+  ...["--tools", "", "--strict-mcp-config", "--setting-sources", ""],
+  ...["--disable-slash-commands", "--no-session-persistence"],
+];
 const STATUS_TIMEOUT_MS = 20_000;
 const DEFAULT_IDLE_TIMEOUT_MS = 120_000;
 const STDERR_TAIL_CHARS = 2_000;
@@ -55,13 +66,21 @@ export class ClaudeCliEngine implements Engine {
     this.#options = options;
   }
 
-  /** Claude Code's own short names, which always mean the newest model of each family. */
-  async models(): Promise<ModelInfo[]> {
-    return [
-      { id: "sonnet", label: "Sonnet, balanced" },
-      { id: "haiku", label: "Haiku, fastest" },
-      { id: "opus", label: "Opus, most capable" },
-    ];
+  /** Asks Claude Code what the owner's plan offers. No message is sent and nothing is used up. */
+  async models(signal?: AbortSignal): Promise<ModelInfo[]> {
+    const cli = this.#findCli();
+    if (!cli) return [];
+    try {
+      const { stdout } = await captureCli(cli, MODEL_ARGS, {
+        ...this.#statusOptions(signal),
+        input: `${JSON.stringify({ type: "control_request", request_id: "models", request: { subtype: "initialize" } })}\n`,
+      });
+      const models = readModels(stdout);
+      if (models.length > 0) return models;
+    } catch {
+      signal?.throwIfAborted();
+    }
+    return FAMILIES;
   }
 
   async status(signal?: AbortSignal): Promise<EngineStatus> {
@@ -258,6 +277,30 @@ export class ClaudeCliEngine implements Engine {
       ...ISOLATION_ENV,
     };
   }
+}
+
+/** The answer also names the account, so only the models are read from it. */
+function readModels(output: string): ModelInfo[] {
+  const answer = output
+    .split("\n")
+    .map(parseObject)
+    .find((message) => message?.type === "control_response");
+  const models = asObject(asObject(answer?.response)?.response)?.models;
+  if (!Array.isArray(models)) return [];
+  const found = models.flatMap((item) => {
+    const model = asObject(item);
+    const id = model?.value;
+    // "default" is one of the others under a second name.
+    if (typeof id !== "string" || id === "default" || !/^[\w.:/-]{1,100}$/.test(id)) return [];
+    const name = typeof model?.displayName === "string" ? model.displayName : id;
+    // "Sonnet 5.5 · Efficient for routine tasks · $2/$10 per Mtok". A plan is not billed by use.
+    const [title = "", hint = ""] =
+      typeof model?.description === "string" ? model.description.split(" · ") : [];
+    const label = (title.startsWith(name) ? title : name).slice(0, 80);
+    return [{ id, label, ...(hint && !hint.includes("$") && { hint: hint.slice(0, 120) }) }];
+  });
+  // A new bot starts with the first one: Sonnet is good enough for most and spares the allowance.
+  return found.sort((a, b) => Number(b.id === "sonnet") - Number(a.id === "sonnet"));
 }
 
 function claudeArgs(model: string, systemFile: string, mcpFile?: string): string[] {

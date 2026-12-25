@@ -24,7 +24,7 @@ function CodeBlock({ children }: { children: ReactNode }) {
   const [copied, copy] = useCopy();
   return (
     <div className="code-block group/code">
-      <pre ref={code} className="thin-scroll">
+      <pre ref={code} className="">
         {children}
       </pre>
       <Button
@@ -56,7 +56,7 @@ function LinkQuestion({ link, onClose }: { link: string; onClose: () => void }) 
           </p>
           <p
             id={`${id}-link`}
-            className="thin-scroll max-h-28 overflow-y-auto text-body-sm break-all text-ink-secondary"
+            className="max-h-28 overflow-y-auto text-body-sm break-all text-ink-secondary"
           >
             {link}
           </p>
@@ -117,7 +117,7 @@ export const Markdown = memo(function Markdown({ text }: { text: string }) {
                 <span>{children}</span>
               ),
             table: ({ children }) => (
-              <div className="table-card thin-scroll">
+              <div className="table-card ">
                 <table>{children}</table>
               </div>
             ),

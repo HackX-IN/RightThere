@@ -57,7 +57,7 @@ export function SidePanel({
           <div
             // Its own width, so that lines do not break anew while the panel moves.
             style={{ width }}
-            className="thin-scroll h-full max-w-[100vw] animate-panel-in scroll-pt-15.5 overflow-y-auto px-4 pb-7"
+            className="h-full max-w-[100vw] animate-panel-in scroll-pt-15.5 overflow-y-auto px-4 pb-7"
           >
             {open ? children : last.current}
           </div>

@@ -297,7 +297,7 @@ function Transcript({
           following.current = end;
           setAtEnd(end);
         }}
-        className="thin-scroll min-h-0 flex-1 overflow-x-hidden overflow-y-auto scroll-pt-(--chat-top-clearance) scroll-pb-7"
+        className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto scroll-pt-(--chat-top-clearance) scroll-pb-7"
       >
         <div
           ref={content}

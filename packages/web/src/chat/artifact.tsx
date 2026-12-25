@@ -145,7 +145,7 @@ function ArtifactDialog({ artifact, onClose }: { artifact: Artifact; onClose: ()
             </div>
           </ConfirmInline>
         </header>
-        <div className="thin-scroll min-h-0 flex-1 overflow-auto">
+        <div className="min-h-0 flex-1 overflow-auto">
           <Preview artifact={artifact} />
         </div>
       </DialogContent>

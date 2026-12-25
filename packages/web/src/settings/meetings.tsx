@@ -434,7 +434,7 @@ function MeetingPage({
       {meeting.transcript.length > 0 ? (
         <section>
           <h3 className="mb-2.5 px-4 text-body-sm font-medium">Transcript</h3>
-          <SettingsCard className="thin-scroll max-h-[420px] space-y-4 overflow-y-auto">
+          <SettingsCard className="max-h-[420px] space-y-4 overflow-y-auto">
             {meeting.transcript.map((line, index) => (
               <TranscriptLine
                 // biome-ignore lint/suspicious/noArrayIndexKey: two lines can have the same time.

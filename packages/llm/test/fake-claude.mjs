@@ -9,6 +9,21 @@ if (args[0] === "--version") {
 } else if (args[0] === "auth") {
   if (process.env.CLAUDE_CONFIG_DIR === "broken") console.log("not json");
   else print({ loggedIn: true, email: "owner@example.com", subscriptionType: "pro" });
+} else if (args.includes("--input-format")) {
+  const { type, request_id, request } = JSON.parse(readFileSync(0, "utf8"));
+  const model = (value, displayName, description) => ({ value, displayName, description });
+  if (process.env.CLAUDE_CONFIG_DIR === "broken") console.log("not json");
+  else if (type === "control_request" && request.subtype === "initialize") {
+    const models = [
+      model("default", "Default (recommended)", "Use the default model · $4/$20 per Mtok"),
+      model("opus", "Opus", "Opus 5.5 · Best for complex tasks · $4/$20 per Mtok"),
+      model("sonnet", "Sonnet", "Sonnet 5.5 · Efficient for routine tasks · $2/$10 per Mtok"),
+      model("--evil flag", "Evil", "Evil"),
+      model("plain", "Plain", "$1/$2 per Mtok"),
+    ];
+    const response = { models, account: { email: "owner@example.com" } };
+    print({ type: "control_response", response: { subtype: "success", request_id, response } });
+  }
 } else {
   const prompt = readFileSync(0, "utf8");
   const text = (value) =>

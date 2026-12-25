@@ -169,7 +169,7 @@ export function Sidebar(props: Props) {
           <CreateMenu {...props} mini={mini} />
         </div>
         <div
-          className={`thin-scroll flex min-h-0 flex-1 flex-col gap-0.5 overflow-x-hidden overflow-y-auto px-2 pb-2 ${mini ? "animate-swap-a" : "animate-swap-b"}`}
+          className={`flex min-h-0 flex-1 flex-col gap-0.5 overflow-x-hidden overflow-y-auto px-2 pb-2 ${mini ? "animate-swap-a" : "animate-swap-b"}`}
         >
           {pinned.length > 0 ? (
             <div className={mini ? "contents" : "mb-1 flex flex-wrap justify-center gap-1"}>

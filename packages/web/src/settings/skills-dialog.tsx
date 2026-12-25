@@ -60,7 +60,7 @@ export function SkillsDialog({ onClose }: { onClose: () => void }) {
             Ways of working that you write once and give to any bot.
           </DialogDescription>
         </header>
-        <div className="thin-scroll min-h-0 flex-1 overflow-y-auto px-6 pt-1 pb-8 sm:px-8">
+        <div className="min-h-0 flex-1 overflow-y-auto px-6 pt-1 pb-8 sm:px-8">
           {editing ? (
             <SkillForm skill={editing === "new" ? null : editing} onBack={() => setEditing(null)} />
           ) : reading ? (
@@ -74,7 +74,7 @@ export function SkillsDialog({ onClose }: { onClose: () => void }) {
                   placeholder="Search"
                   value={query}
                   onChange={(event) => setQuery(event.target.value)}
-                  className="min-w-0 flex-1 bg-transparent outline-none placeholder:text-ink-secondary"
+                  className="min-w-0 flex-1 bg-transparent outline-none placeholder:text-placeholder"
                 />
               </label>
               <SectionHeading variant="label" className="mb-2">

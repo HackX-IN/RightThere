@@ -39,6 +39,21 @@ function isAlive(pid: number): boolean {
 }
 
 describe("ClaudeCliEngine", () => {
+  it("lists the models Claude Code reports, without the account or prices", async () => {
+    const engine = new ClaudeCliEngine({ cli });
+    expect(await engine.models()).toEqual([
+      { id: "sonnet", label: "Sonnet 5.5", hint: "Efficient for routine tasks" },
+      { id: "opus", label: "Opus 5.5", hint: "Best for complex tasks" },
+      { id: "plain", label: "Plain" },
+    ]);
+  });
+
+  it("falls back to the model families when Claude Code does not list its models", async () => {
+    const env = { ...process.env, CLAUDE_CONFIG_DIR: "broken" };
+    const models = await new ClaudeCliEngine({ cli, env }).models();
+    expect(models.map(({ id }) => id)).toEqual(["sonnet", "haiku", "opus"]);
+  });
+
   it("streams text and counts cached input", async () => {
     expect(await collect(run("hi"))).toEqual({
       text: "Hello",

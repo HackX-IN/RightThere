@@ -85,7 +85,10 @@ const builtins = {
 const { services, api, db, vault, engine, engines } = world;
 // The helper names its engine "fake"; the app expects a real name.
 delete engines.fake;
-Object.assign(engines, createEngines(vault), { claude: engine });
+const local = Object.assign(Object.create(engine), {
+  models: async () => ["llama3.3:70b", "qwen3:14b"].map((id) => ({ id, label: id })),
+});
+Object.assign(engines, createEngines(vault), { claude: engine, local });
 const bot = async (name: string, avatar: string, role = "") =>
   (await api.bots.create({ name, avatar, role, engine: "claude", model: "sonnet" })).id;
 

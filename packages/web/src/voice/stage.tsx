@@ -139,7 +139,7 @@ export function Transcript({
         role="log"
         aria-label="Transcript"
         aria-live="off"
-        className="thin-scroll min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain select-text"
+        className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain select-text"
         onScroll={({ currentTarget: box }) => {
           following.current = box.scrollHeight - box.scrollTop - box.clientHeight < 36;
         }}

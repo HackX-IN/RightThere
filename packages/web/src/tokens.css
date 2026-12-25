@@ -19,6 +19,7 @@
   --ink: #f5f5f5;
   --ink-secondary: #f5f5f5a8;
   --ink-tertiary: #f5f5f591;
+  --placeholder: #f5f5f591;
   --blue: #1084fe;
   --focus: #459ffe;
   --link: #7fc0ff;
@@ -57,8 +58,9 @@
   --hairline: #0b0b0c3d;
   --edge: #0b0b0c1f;
   --ink: #0b0b0c;
-  --ink-secondary: #0b0b0ca3;
-  --ink-tertiary: #0b0b0c99;
+  --ink-secondary: #0b0b0ccc;
+  --ink-tertiary: #0b0b0cad;
+  --placeholder: #0b0b0c96;
   --blue: #126fd4;
   --focus: #0b6dd3;
   --link: #0b69cc;
@@ -70,8 +72,8 @@
   --scrollbar-hover: #a3a29d;
   --overlay: #00000080;
   --bubble-tint: 20%;
-  --user-bubble: #0b0b0c;
-  --user-bubble-ink: #ffffff;
+  --user-bubble: #d9e9fb;
+  --user-bubble-ink: #0b0b0c;
   --switch-outline: color-mix(in srgb, var(--ink) 50%, transparent);
   --button-line: color-mix(in srgb, var(--ink) 12%, transparent);
   --button-wash: color-mix(in srgb, var(--ink) 6%, transparent);

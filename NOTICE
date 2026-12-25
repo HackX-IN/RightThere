@@ -27,6 +27,13 @@ This product also ships two fonts under the SIL Open Font License 1.1:
 Geist and Geist Mono, Copyright The Geist Project Authors (https://github.com/vercel/geist-font)
 Licence texts: packages/web/public/licenses
 
+The photo behind the first screen is not under the licence of this project:
+
+"A Sea of Clouds" by Connor Scott McManus (https://www.pexels.com/photo/a-sea-of-clouds-13258030/)
+Pexels licence (https://www.pexels.com/license/): free to use and change, not to be sold or offered as
+a stock photo or wallpaper on its own.
+File: packages/web/src/assets/clouds.jpg, made smaller
+
 It also includes:
 
 Pyodide (https://github.com/pyodide/pyodide), Mozilla Public License 2.0. Unchanged; the source is at

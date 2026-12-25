@@ -132,7 +132,13 @@ const MAX_CAPTURE_CHARS = 1_000_000;
 export function captureCli(
   cli: CliCommand,
   args: string[],
-  options: { cwd: string; env: Record<string, string>; timeoutMs: number; signal?: AbortSignal },
+  options: {
+    cwd: string;
+    env: Record<string, string>;
+    timeoutMs: number;
+    signal?: AbortSignal;
+    input?: string;
+  },
 ): Promise<CapturedOutput> {
   return new Promise((resolve, reject) => {
     options.signal?.throwIfAborted();
@@ -153,7 +159,7 @@ export function captureCli(
       stdout = (stdout + chunk).slice(0, MAX_CAPTURE_CHARS);
     });
     child.stderr.resume();
-    child.stdin.on("error", () => {}).end();
+    child.stdin.on("error", () => {}).end(options.input ?? "");
     child.once("error", (error) => {
       cleanUp();
       reject(error);

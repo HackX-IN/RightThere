@@ -186,7 +186,7 @@ export function CallStage({
         ) : captions && last ? (
           <p
             role="status"
-            className="thin-scroll max-h-12 max-w-[68ch] overflow-y-auto text-center text-body-lg leading-6 text-pretty wrap-anywhere sm:text-heading3"
+            className="max-h-12 max-w-[68ch] overflow-y-auto text-center text-body-lg leading-6 text-pretty wrap-anywhere sm:text-heading3"
           >
             <bdi className="me-2 text-body-sm font-semibold text-ink-secondary">
               {last.who === "you" ? "You" : bot?.name}

@@ -11,6 +11,8 @@ export interface Engine {
 export interface ModelInfo {
   id: string;
   label: string;
+  /** What it is good at, in a few words. */
+  hint?: string;
 }
 
 export type EngineStatus =

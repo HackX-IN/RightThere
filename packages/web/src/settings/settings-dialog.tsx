@@ -100,7 +100,7 @@ export function SettingsDialog({
       >
         <nav
           aria-label="Settings"
-          className="thin-scroll flex shrink-0 gap-0.5 overflow-x-auto border-edge bg-panel p-4 pe-20 max-md:scroll-ps-4 max-md:scroll-pe-20 max-md:bg-app max-md:[mask-image:linear-gradient(to_left,transparent_3.5rem,black_5rem)] md:p-3 md:w-[216px] md:flex-col md:overflow-y-auto md:border-e-[0.5px] md:pe-3"
+          className="flex shrink-0 gap-0.5 overflow-x-auto border-edge bg-panel p-4 pe-20 max-md:scroll-ps-4 max-md:scroll-pe-20 max-md:bg-app max-md:[mask-image:linear-gradient(to_left,transparent_3.5rem,black_5rem)] md:p-3 md:w-[216px] md:flex-col md:overflow-y-auto md:border-e-[0.5px] md:pe-3"
         >
           <label className="mb-2 hidden h-9 shrink-0 items-center gap-2 rounded-full bg-ink/[0.06] ps-3 pe-2 text-body-sm md:flex">
             <Search aria-hidden="true" className="size-4 shrink-0 text-ink-secondary" />
@@ -109,7 +109,7 @@ export function SettingsDialog({
               placeholder="Search"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
-              className="min-w-0 flex-1 bg-transparent outline-none placeholder:text-ink-secondary"
+              className="min-w-0 flex-1 bg-transparent outline-none placeholder:text-placeholder"
             />
           </label>
           {SETTINGS_GROUPS.map(({ title, sections }) => {
@@ -144,7 +144,7 @@ export function SettingsDialog({
             );
           })}
         </nav>
-        <div className="thin-scroll min-h-0 min-w-0 flex-1 overflow-y-auto [scrollbar-gutter:stable] overscroll-contain px-4 pt-6 pb-12 md:ps-8 md:pe-16">
+        <div className="min-h-0 min-w-0 flex-1 overflow-y-auto [scrollbar-gutter:stable] overscroll-contain px-4 pt-6 pb-12 md:ps-8 md:pe-16">
           <div ref={setHost} className={`peer/page mx-auto ${SETTINGS_CONTENT_WIDTH}`} />
           <div
             key={section}

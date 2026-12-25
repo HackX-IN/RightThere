@@ -64,7 +64,7 @@ export function Diagnostics() {
         ))}
       </SettingsGroup>
       <SettingsGroup title="Last problems">
-        <SettingsCard className="thin-scroll max-h-64 overflow-y-auto font-mono text-label whitespace-pre-wrap text-ink-secondary">
+        <SettingsCard className="max-h-64 overflow-y-auto font-mono text-label whitespace-pre-wrap text-ink-secondary">
           {data.reports.join("\n") || "None since the start."}
         </SettingsCard>
       </SettingsGroup>

@@ -69,7 +69,7 @@ export function CreateGroupPanel({
         <p className="mt-2 text-body text-ink-secondary">
           Pick {MIN}–{MAX}
         </p>
-        <div className="thin-scroll mt-2 min-h-0 flex-1 space-y-1 overflow-x-hidden overflow-y-auto">
+        <div className="mt-2 min-h-0 flex-1 space-y-1 overflow-x-hidden overflow-y-auto">
           {shown.map((bot) => {
             const checked = picked.includes(bot.id);
             return (

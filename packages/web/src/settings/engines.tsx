@@ -54,22 +54,20 @@ export function EngineRows({ short = false }: { short?: boolean }) {
   );
   const own = engines.data?.filter(({ engine }) => PROVIDERS[engine]?.cli);
   const keyed = engines.data?.filter(({ engine }) => !PROVIDERS[engine]?.cli) ?? [];
+  const check = (
+    <Button
+      variant="secondary"
+      size="sm"
+      disabled={engines.isFetching}
+      onClick={() => void refresh()}
+    >
+      {engines.isFetching ? <Spinner /> : null}
+      Check again
+    </Button>
+  );
   return (
     <>
-      <SettingsGroup
-        title={short ? undefined : "Your plans"}
-        action={
-          <Button
-            variant="secondary"
-            size="sm"
-            disabled={engines.isFetching}
-            onClick={() => void refresh()}
-          >
-            {engines.isFetching ? <Spinner /> : null}
-            Check again
-          </Button>
-        }
-      >
+      <SettingsGroup title={short ? undefined : "Your plans"} action={short ? undefined : check}>
         {own?.map((info) => (
           <SettingsRow
             key={info.engine}
@@ -83,10 +81,17 @@ export function EngineRows({ short = false }: { short?: boolean }) {
           <SettingsRow label={engines.isError ? "Could not check your models." : "Checking…"} />
         )}
       </SettingsGroup>
-      {keyed.length && !all ? (
-        <Button variant="ghost" size="sm" className="mt-3" onClick={() => setAll(true)}>
-          Use a key or a local model instead
-        </Button>
+      {short ? (
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+          {keyed.length && !all ? (
+            <Button variant="ghost" size="sm" onClick={() => setAll(true)}>
+              Use a key or a local model
+            </Button>
+          ) : (
+            <span />
+          )}
+          {check}
+        </div>
       ) : null}
       {keyed.length && all ? (
         <SettingsGroup title="Keys and local models" {...(short && { className: "mt-6" })}>

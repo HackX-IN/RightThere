@@ -114,3 +114,23 @@ it("the page comes back by itself after the server restarts", async () => {
     await second.close();
   }
 });
+
+it("offers the models of every connected provider and of no other", async () => {
+  const { page, engine, engines, api } = await openApp();
+  Object.assign(engines, {
+    local: Object.assign(Object.create(engine), {
+      models: async () => [{ id: "llama3.3:70b", label: "llama3.3:70b" }],
+    }),
+    openai: Object.assign(Object.create(engine), {
+      status: async () => ({ state: "signed_out" as const }),
+      models: async () => [{ id: "gpt-secret", label: "Not connected" }],
+    }),
+  });
+  await page.reload();
+  await page.getByRole("button", { name: "Model: Sonnet 5.5" }).click();
+  await page.getByText("Efficient for routine tasks").waitFor();
+  expect(await page.getByText("Not connected").count()).toBe(0);
+  await page.getByRole("option", { name: "llama3.3:70b" }).click();
+  await page.getByRole("button", { name: "Model: llama3.3:70b" }).waitFor();
+  expect((await api.bots.list())[0]).toMatchObject({ engine: "local", model: "llama3.3:70b" });
+});

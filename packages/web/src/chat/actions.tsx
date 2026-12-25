@@ -59,7 +59,7 @@ function Whole({ children }: { children: ReactNode }) {
     <div className="mt-2.5 rounded-xl bg-ink/[0.045] font-mono text-label">
       <div
         ref={box}
-        className={`thin-scroll overflow-y-auto px-3 py-2 ${tall ? "max-h-[50dvh]" : "max-h-52"} ${more ? "[mask-image:linear-gradient(to_bottom,black_calc(100%-3rem),transparent)]" : ""}`}
+        className={`overflow-y-auto px-3 py-2 ${tall ? "max-h-[50dvh]" : "max-h-52"} ${more ? "[mask-image:linear-gradient(to_bottom,black_calc(100%-3rem),transparent)]" : ""}`}
       >
         {children}
       </div>

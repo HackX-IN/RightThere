@@ -74,7 +74,7 @@ export function Subpage({
   if (!context) {
     return (
       <Dialog open onOpenChange={(open) => !open && !busy && onBack()}>
-        <DialogContent className="thin-scroll max-h-[calc(100%-2rem)] overflow-y-auto sm:max-w-[440px]">
+        <DialogContent className="max-h-[calc(100%-2rem)] overflow-y-auto sm:max-w-[440px]">
           <DialogHeader>
             <DialogTitle>{title}</DialogTitle>
             {description ? <DialogDescription>{description}</DialogDescription> : null}

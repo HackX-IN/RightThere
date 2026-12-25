@@ -24,7 +24,7 @@ import { fileBlock } from "./file-blocks.ts";
 import { insertMention, mentionQuery } from "./mentions.ts";
 import { linksIn, withAddresses } from "./paste-links.ts";
 
-const TEXT = "thin-scroll whitespace-pre-wrap break-words px-0.5 py-0.5 text-body-lg";
+const TEXT = "whitespace-pre-wrap break-words px-0.5 py-0.5 text-body-lg";
 const MAX_CHARS = 32_000;
 const draftKey = (threadId: string) => `draft:${threadId}`;
 
@@ -298,7 +298,7 @@ export function Composer({
             }
             if (event.key === "Escape" && running) stop.mutate(undefined);
           }}
-          className={`${TEXT} ${expanded ? "col-span-2 row-start-1 px-1.5" : ""} block max-h-50 min-h-[24px] w-full resize-none overflow-y-auto bg-transparent outline-none placeholder-shown:text-ellipsis placeholder-shown:whitespace-nowrap placeholder-shown:overflow-hidden placeholder:text-ink-tertiary`}
+          className={`${TEXT} ${expanded ? "col-span-2 row-start-1 px-1.5" : ""} block max-h-50 min-h-[24px] w-full resize-none overflow-y-auto bg-transparent outline-none placeholder-shown:text-ellipsis placeholder-shown:whitespace-nowrap placeholder-shown:overflow-hidden placeholder:text-placeholder`}
         />
         <div className={`flex items-center gap-2 justify-self-end ${second}`}>
           {running && draft.trim() === "" ? (

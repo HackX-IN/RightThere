@@ -157,7 +157,7 @@ function OwnText({ text }: { text: string }) {
             className="shrink-0 transition-transform group-open/file:rotate-180 motion-reduce:transition-none"
           />
         </summary>
-        <pre className="thin-scroll max-h-60 overflow-auto px-2.5 pb-2.5 font-mono text-label whitespace-pre-wrap">
+        <pre className="max-h-60 overflow-auto px-2.5 pb-2.5 font-mono text-label whitespace-pre-wrap">
           {part.content}
         </pre>
       </details>
