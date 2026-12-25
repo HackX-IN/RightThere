@@ -12,10 +12,23 @@ The code is in a **private** repository: https://github.com/HackX-IN/RightThere.
 - Screens with made-up data, no plan used: `node packages/server/test/preview.ts 8799`
   (`--empty` shows the first run).
 
+**Being built now, 25 December 2026, not joined yet:**
+
+- Done and committed on `main`, not pushed: the search window, the "+" menu of the chat (camera, photos,
+  files, apps, skills, permission), photos and PDFs for the models, and "Always ask" for each bot.
+- Rich chat bubbles (code, tables, charts, file cards): uncommitted in this checkout, in
+  `packages/web/src/chat` and `packages/server/src/prompt.ts`.
+- New look of all forms: branch `worktree-agent-a00156b6a8a2937c6`, in `.claude/worktrees`.
+- A test of every screen and button, with fixes: branch `worktree-agent-a098e5fbc8b5ed05e`, same place.
+- Both branches began at 9ae94dd. If their work is still uncommitted, commit it there before joining.
+
 ## Proven, and how
 
-- **Checks:** `pnpm check` (392 tests) and `pnpm e2e` (24 journeys in a real browser) pass on Windows.
-  CI ran on Windows, macOS and Ubuntu.
+- **Checks:** 424 unit tests, types and lint passed on Windows before commit 7bc1981. The 8 chat journeys
+  passed; the full `pnpm e2e` has not run since the "+" menu. CI results of the last pushes: not looked at.
+- **Photos and PDFs:** the real Claude Code read a made-up photo and PDF. A message with `@path` could not
+  make it open a file of this computer. Every other provider: stand-ins only. The camera: a made-up
+  one in Chrome, never in the desktop app. Paste and drag-and-drop of files were not tried.
 - **Installer on the owner's PC:** installs, makes its Start menu entry, starts, shows the first run.
   Installing over an older copy keeps the bots. Uninstalling was not tried.
 - **Packaged app with throwaway data:** the first run with a local stand-in model, a chat, hiding to the
@@ -42,16 +55,21 @@ The code is in a **private** repository: https://github.com/HackX-IN/RightThere.
 
 ## Next
 
-1. Do the owner's tests below and fix what they show.
-2. Then `docs/release.md`: Windows and Mac together, signing at that time, repository public last.
+1. Join the three parts above, then run `pnpm check` and `pnpm e2e`, and look at the screens in dark, light
+   and at 375 px.
+2. Measure start time, memory and size. Run `pnpm package` and test the packaged app with throwaway data.
+3. Install it over the owner's copy (they agreed): copy `~/.rightthere` first, close the window, run the
+   setup, and check that bots, messages and Telegram are still there. Tell the owner. Then push.
+4. Do the owner's tests below and fix what they show.
+5. Then `docs/release.md`: Windows and Mac together, signing at that time, repository public last.
    Before that: the commits carry the owner's private email address, so decide whether to rewrite them.
-3. Ideas, not promised: an end date for schedules, loading only the older messages of a long chat.
+6. Ideas, not promised: an end date for schedules, loading only the older messages of a long chat.
 
 ## Waiting on the owner
 
 - **A call** with a bot, now that Claude Code is signed in.
 - **Telegram:** a bot is connected, but nobody is allowed to use it yet. Write to it from the phone, then
-  Settings, Telegram, Allow. Then test a chat and an approval. A call needs an https address, see
+  Settings, Telegram, "This is me". Do it after the install: people who wrote are forgotten on a restart. Then test a chat and an approval. A call needs an https address, see
   `docs/hosting.md`.
 - **Meeting:** add a Google Meet and a Teams link in Settings, Meetings, and let the bot in.
 - **Mac:** `pnpm check`, `pnpm desktop`, then `pnpm package`.
