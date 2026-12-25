@@ -7,8 +7,8 @@ Snapshot of the work. Rewrite it with the `handoff` skill; do not append to it.
 **Phases 1 to 5 are built.** Phase 6 (a virtual computer for bots) waits until the owner asks.
 The code is in a **private** repository: https://github.com/HackX-IN/RightThere. Nothing is released.
 **The features are frozen for the first release** (decision 37): from here only fixes and refinement.
-`v0.1.0-rc.2` is installed on the owner's PC, with their data kept. It asks before every use of a
-program (decision 38) instead of keeping a list. The owner does the remaining testing.
+`v0.1.0-rc.3` is installed on the owner's PC, with their data kept. It asks before every use of a
+program (decision 38) instead of keeping a list, and may open one by its Start menu name. The owner does the remaining testing.
 
 - Desktop app from source: `pnpm --filter @rightthere/web build`, then `pnpm desktop`.
 - Windows installer: `pnpm package`, result in `packages/desktop/dist/installer`. Unsigned.
@@ -24,8 +24,9 @@ program (decision 38) instead of keeping a list. The owner does the remaining te
 - **Installed app with Haiku:** code, chart, Python, document, memory, group handover, a real page, a
   skill, listening along to computer speech, a greeting. Calculator was read and clicked before programs
   changed to asking each time; not tried since.
-- **Weak with Haiku:** after an approval it sometimes said it would do the next step and did not. The next reply
-  is now told to do it; not tried with a real model since.
+- **After approvals, real Haiku** (`node packages/server/test/approval-live.ts`, uses the plan): three of three
+  finished a four-press task, no step twice, no "go" from the owner. Before the fix one run pressed a key 14
+  times. Opening a program has unit tests and was listed on the owner's PC, never launched.
 - **Not tried:** ClickUp with an approval, Telegram from the phone, a real Meet or Teams, the real
   microphone (it recorded silence here, and the app said so).
 - **Voice messages:** the real speech model wrote down 45 s of computer speech in 3.7 s without losing a word.
@@ -75,7 +76,7 @@ program (decision 38) instead of keeping a list. The owner does the remaining te
 - **Meeting:** add a Google Meet and a Teams link in Settings, Meetings, and let the bot in.
 - **Mac:** `pnpm check`, `pnpm desktop`, then `pnpm package`.
 - **Codex:** `codex login`, then a chat with a Codex model.
-- `~/.rightthere-before-update`, `-2` to `-11` are copies of the data from before updates; the owner may
+- `~/.rightthere-before-update`, `-2` to `-12` are copies of the data from before updates; the owner may
   delete them.
 
 ## Watch out
