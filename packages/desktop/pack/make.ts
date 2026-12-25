@@ -98,7 +98,11 @@ function copyPackage(name: string, from: string, optional = false): void {
 async function bundle(name: "desktop" | "server"): Promise<void> {
   const from = join(root, "packages", name);
   const build = await rolldown({
-    input: join(from, "src/main.ts"),
+    // The PDF reader runs as a worker, so it needs a file of its own beside the main one.
+    input: {
+      main: join(from, "src/main.ts"),
+      ...(name === "server" && { "pdf-worker": join(from, "src/pdf-worker.ts") }),
+    },
     platform: "node",
     external: (id) =>
       id === "electron" || COPIED.some((one) => id === one || id.startsWith(`${one}/`)),
