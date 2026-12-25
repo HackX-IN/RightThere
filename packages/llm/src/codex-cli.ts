@@ -10,6 +10,7 @@ import {
   type EngineEvent,
   type EngineRequest,
   type EngineStatus,
+  isEffort,
   type ModelInfo,
   type Tools,
 } from "./engine.ts";
@@ -105,10 +106,16 @@ export class CodexCliEngine implements Engine {
       return model && typeof model.model === "string" && model.hidden !== true ? [model] : [];
     });
     known.sort((a, b) => Number(b.isDefault === true) - Number(a.isDefault === true));
-    return known.map(({ model, displayName }) => ({
-      id: String(model),
-      label: typeof displayName === "string" ? displayName : String(model),
-    }));
+    return known.map(({ model, displayName, supportedReasoningEfforts }) => {
+      const efforts = Array.isArray(supportedReasoningEfforts)
+        ? supportedReasoningEfforts.map((one) => asObject(one)?.reasoningEffort).filter(isEffort)
+        : [];
+      return {
+        id: String(model),
+        label: typeof displayName === "string" ? displayName : String(model),
+        ...(efforts.length > 0 && { efforts }),
+      };
+    });
   }
 
   async *run(request: EngineRequest, signal?: AbortSignal): AsyncGenerator<EngineEvent> {
@@ -146,6 +153,7 @@ export class CodexCliEngine implements Engine {
       await codex.call("turn/start", {
         threadId,
         input: [{ type: "text", text: request.prompt, text_elements: [] }],
+        ...(isEffort(request.effort) && { effort: request.effort }),
       });
 
       let usage: Json | undefined;

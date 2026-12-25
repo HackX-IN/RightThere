@@ -51,6 +51,10 @@ const botFields = z.object({
   role: z.string().trim().max(8000),
   engine: z.string().max(40),
   model: z.string().regex(/^[\w.:/-]{1,100}$/),
+  effort: z
+    .string()
+    .regex(/^[a-z]{1,20}$/)
+    .nullable(),
 });
 const skillFields = z.object({
   name,
@@ -139,7 +143,7 @@ export const router = {
         }));
     }),
     create: base
-      .input(botFields.partial({ avatar: true, role: true }))
+      .input(botFields.partial({ avatar: true, role: true, effort: true }))
       .handler(({ context, input }) => {
         requireEngine(context, input.engine);
         const { db, events } = context;
@@ -163,6 +167,8 @@ export const router = {
       .handler(({ context, input }) => {
         const { id: botId, skillIds, ...fields } = input;
         if (fields.engine) requireEngine(context, fields.engine);
+        // Another model may not know the effort that was chosen for the one before.
+        if (fields.model && fields.effort === undefined) fields.effort = null;
         context.db.transaction((tx) => {
           requireRow(tx.select().from(bots).where(eq(bots.id, botId)).get());
           const values = { ...fields, ...(fields.name && { nameKey: fields.name.toLowerCase() }) };

@@ -42,8 +42,14 @@ describe("ClaudeCliEngine", () => {
   it("lists the models Claude Code reports, without the account or prices", async () => {
     const engine = new ClaudeCliEngine({ cli });
     expect(await engine.models()).toEqual([
-      { id: "sonnet", label: "Sonnet 5.5", hint: "Efficient for routine tasks" },
+      {
+        id: "sonnet",
+        label: "Sonnet 5.5",
+        hint: "Efficient for routine tasks",
+        efforts: ["low", "high"],
+      },
       { id: "opus", label: "Opus 5.5", hint: "Best for complex tasks" },
+      { id: "claude-opus-5", label: "Opus 5", older: true },
       { id: "plain", label: "Plain" },
     ]);
   });
@@ -52,6 +58,16 @@ describe("ClaudeCliEngine", () => {
     const env = { ...process.env, CLAUDE_CONFIG_DIR: "broken" };
     const models = await new ClaudeCliEngine({ cli, env }).models();
     expect(models.map(({ id }) => id)).toEqual(["sonnet", "haiku", "opus"]);
+  });
+
+  it("passes on the effort, and nothing that is not one", async () => {
+    const args = async (effort: string) => {
+      const request = { model: "sonnet", system: "s", prompt: "inspect", effort };
+      return JSON.parse((await collect(new ClaudeCliEngine({ cli }).run(request))).text).args;
+    };
+    const given = await args("high");
+    expect(given[given.indexOf("--effort") + 1]).toBe("high");
+    expect(await args("--evil")).not.toContain("--effort");
   });
 
   it("streams text and counts cached input", async () => {

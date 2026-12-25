@@ -10,6 +10,7 @@ import {
   type EngineEvent,
   type EngineRequest,
   type EngineStatus,
+  isEffort,
   type ModelInfo,
 } from "./engine.ts";
 import { asObject, count, isMissingFile, PARAGRAPH, parseObject, withoutEmails } from "./parse.ts";
@@ -163,7 +164,7 @@ export class ClaudeCliEngine implements Engine {
         });
       }
 
-      const running = startCli(cli, claudeArgs(request.model, systemFile, mcpFile), {
+      const running = startCli(cli, claudeArgs(request, systemFile, mcpFile), {
         cwd,
         env: this.#env(),
       });
@@ -297,13 +298,29 @@ function readModels(output: string): ModelInfo[] {
     const [title = "", hint = ""] =
       typeof model?.description === "string" ? model.description.split(" · ") : [];
     const label = (title.startsWith(name) ? title : name).slice(0, 80);
-    return [{ id, label, ...(hint && !hint.includes("$") && { hint: hint.slice(0, 120) }) }];
+    const efforts = Array.isArray(model?.supportedEffortLevels)
+      ? model.supportedEffortLevels.filter(isEffort)
+      : [];
+    return [
+      {
+        id,
+        label,
+        ...(hint && !hint.includes("$") && { hint: hint.slice(0, 120) }),
+        ...(efforts.length > 0 && { efforts }),
+        // The newest of each family goes by its short name, such as "opus".
+        ...(id.startsWith("claude-") && { older: true }),
+      },
+    ];
   });
   // A new bot starts with the first one: Sonnet is good enough for most and spares the allowance.
   return found.sort((a, b) => Number(b.id === "sonnet") - Number(a.id === "sonnet"));
 }
 
-function claudeArgs(model: string, systemFile: string, mcpFile?: string): string[] {
+function claudeArgs(
+  { model, effort }: EngineRequest,
+  systemFile: string,
+  mcpFile?: string,
+): string[] {
   return [
     "-p",
     "--output-format",
@@ -312,6 +329,7 @@ function claudeArgs(model: string, systemFile: string, mcpFile?: string): string
     "--include-partial-messages",
     "--model",
     model,
+    ...(isEffort(effort) ? ["--effort", effort] : []),
     "--system-prompt-file",
     systemFile,
     // No built-in tools, settings, commands or MCP servers but ours: only RightThere may act.

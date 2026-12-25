@@ -45,9 +45,21 @@ export class FakeEngine implements Engine {
 
   async models() {
     return [
-      { id: "sonnet", label: "Sonnet 5.5", hint: "Efficient for routine tasks" },
+      {
+        id: "sonnet",
+        label: "Sonnet 5.5",
+        hint: "Efficient for routine tasks",
+        efforts: ["low", "medium", "high", "xhigh", "max"],
+      },
       { id: "haiku", label: "Haiku 5.5", hint: "Fastest for quick answers" },
-      { id: "opus", label: "Opus 5.5", hint: "Best for complex tasks" },
+      {
+        id: "opus",
+        label: "Opus 5.5",
+        hint: "Best for complex tasks",
+        efforts: ["low", "medium", "high", "xhigh", "max"],
+      },
+      { id: "claude-opus-5", label: "Opus 5", older: true },
+      { id: "claude-sonnet-5", label: "Sonnet 5", older: true },
     ];
   }
 

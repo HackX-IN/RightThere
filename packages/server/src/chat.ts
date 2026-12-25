@@ -387,6 +387,7 @@ export class Chat {
       const tools = limited(onDemand ? withSkills(given, skillsOf) : given);
       const request = {
         model: bot.model,
+        ...(bot.effort && { effort: bot.effort }),
         ...this.#buildPrompt(message, bot, given.specs.length > 0, skillsOf, onDemand),
         ...(tools.specs.length > 0 && { tools }),
       };

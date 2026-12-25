@@ -9,6 +9,8 @@ const IDLE_MS = 30 * 60_000;
 const LOAD_MS = 30_000;
 const ACT_MS = 10_000;
 const MAX_PAGE_CHARS = 40_000;
+const CLOSED =
+  "Your browser window was closed before the page was ready. Tell the owner, and try again if they want.";
 const SEARCH = "https://html.duckduckgo.com/html/?q=";
 /** DuckDuckGo asks a browser without a window whether it is a person. */
 const HIDDEN_SEARCH = "https://www.bing.com/search?q=";
@@ -85,6 +87,18 @@ export class BrowserTools implements ToolSource {
     botId?: string,
   ): Promise<CallResult> {
     if (!botId) throw new NotStartedError("No bot.");
+    try {
+      return await this.#act(tool, input, botId);
+    } catch (error) {
+      // Reading changes nothing, so it never leaves the owner in doubt about what happened.
+      const reads = tool in TOOLS && TOOLS[tool as keyof typeof TOOLS].safe;
+      if (!reads || !(error instanceof Error) || !/has been closed/.test(error.message))
+        throw error;
+      throw new NotStartedError(CLOSED);
+    }
+  }
+
+  async #act(tool: string, input: Record<string, unknown>, botId: string): Promise<CallResult> {
     const current = await this.#page(botId);
     if (tool === "search") {
       const { query } = inputs.search.parse(input);
@@ -208,7 +222,8 @@ export class BrowserTools implements ToolSource {
 async function visit(current: Page, address: string): Promise<void> {
   try {
     await current.goto(address, { timeout: LOAD_MS, waitUntil: "domcontentloaded" });
-  } catch {
+  } catch (error) {
+    if (current.isClosed() || /closed/i.test(String(error))) throw new NotStartedError(CLOSED);
     // Chrome shows its error page a moment later, which would break off the next visit.
     await current
       .waitForURL(/^chrome-error:/, { timeout: 1000, waitUntil: "commit" })

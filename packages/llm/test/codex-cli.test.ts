@@ -31,7 +31,9 @@ test("streams a reply and hides the account's email, also when it is split", asy
 });
 
 test("starts with its own tools off, read-only, and without keeping the chat", async () => {
-  const { args, started, turn } = JSON.parse(await reply(engine("echo").run(request)));
+  const { args, started, turn } = JSON.parse(
+    await reply(engine("echo").run({ ...request, effort: "low" })),
+  );
   for (const feature of ["shell_tool", "unified_exec", "apps", "plugins", "hooks"]) {
     expect(args[args.indexOf(feature) - 1]).toBe("--disable");
   }
@@ -44,6 +46,7 @@ test("starts with its own tools off, read-only, and without keeping the chat", a
   });
   expect(started.cwd).toContain("rightthere-codex-");
   expect(turn.input[0].text).toBe("Hi");
+  expect(turn.effort).toBe("low");
 });
 
 test("refuses anything Codex asks permission for", async () => {
@@ -77,7 +80,7 @@ test("reports the plan but never the email", async () => {
 
 test("lists models with the default first and hidden ones left out", async () => {
   expect(await engine("ok").models()).toEqual([
-    { id: "big", label: "Big" },
+    { id: "big", label: "Big", efforts: ["low"] },
     { id: "small", label: "Small" },
   ]);
 });

@@ -276,12 +276,16 @@ function ModelSettings({ bot, onChange }: { bot: Bot; onChange: (change: Change)
   const [engine, setEngine] = useState<string | null>(null);
   return (
     <ModelPicker
-      value={engine ? { engine, model: null } : { engine: bot.engine, model: bot.model }}
+      value={
+        engine
+          ? { engine, model: null }
+          : { engine: bot.engine, model: bot.model, effort: bot.effort }
+      }
       onChange={(choice) => {
         if (choice.engine === bot.engine && choice.model === null) setEngine(null);
         else if (choice.model === null) setEngine(choice.engine);
         else {
-          onChange({ engine: choice.engine, model: choice.model });
+          onChange({ engine: choice.engine, model: choice.model, effort: choice.effort });
           setEngine(null);
         }
       }}

@@ -20,6 +20,8 @@ export const bots = sqliteTable("bots", {
   role: text().notNull().default(""),
   engine: text().notNull(),
   model: text().notNull(),
+  /** How hard the model thinks. null leaves it to the provider. */
+  effort: text(),
   voice: text({ mode: "json" }).$type<Voice>().notNull().default({ kind: "system", name: "" }),
   createdAt: createdAt(),
 });

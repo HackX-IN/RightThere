@@ -23,7 +23,7 @@ import {
   useState,
 } from "react";
 import { BotAvatar, chatColors, GroupAvatar, readLook } from "../bots/avatar.tsx";
-import { ModelMenu } from "../bots/model-picker.tsx";
+import { ModelMenu } from "../bots/model-menu.tsx";
 import { startersFor } from "../bots/ready-bots.ts";
 import {
   type Artifact,

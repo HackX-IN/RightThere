@@ -1,14 +1,6 @@
 import { ChevronDown } from "lucide-react";
 import { useId, useState } from "react";
-import {
-  api,
-  type Bot,
-  errorText,
-  useConnectedModels,
-  useEngines,
-  useModels,
-  useSave,
-} from "../lib/api.ts";
+import { errorText, useEngines, useModels } from "../lib/api.ts";
 import { providerName } from "../lib/providers.ts";
 import { SettingsGroup, SettingsRow } from "../settings/rows.tsx";
 import { Button } from "../ui/button.tsx";
@@ -23,12 +15,20 @@ import {
 import { OptionSelect } from "../ui/option-select.tsx";
 import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover.tsx";
 
-const SEARCH_FROM = 12;
+/** From here on, a list of models can be searched. */
+export const SEARCH_FROM = 12;
+
+const AUTOMATIC = "automatic";
+const EFFORTS: Record<string, string> = { xhigh: "Extra" };
+export const effortName = (effort: string) =>
+  EFFORTS[effort] ?? effort.charAt(0).toUpperCase() + effort.slice(1);
 
 export interface ModelChoice {
   engine: string;
   /** null until the owner picks one: which model a bot bills is never our guess. */
   model: string | null;
+  /** null leaves it to the provider. Left out, the page does not offer it. */
+  effort?: string | null;
 }
 
 export function ModelPicker({
@@ -42,6 +42,7 @@ export function ModelPicker({
   const models = useModels(value.engine);
   const engineId = useId();
   const modelId = useId();
+  const effortId = useId();
   const providers = (engines.data ?? []).filter(
     ({ engine, state }) => state === "ready" || engine === value.engine,
   );
@@ -52,6 +53,7 @@ export function ModelPicker({
     ...(known || value.model === null ? [] : [{ value: value.model, label: value.model }]),
   ];
   const pick = (model: string) => onChange({ engine: value.engine, model });
+  const efforts = loaded.find(({ id }) => id === value.model)?.efforts ?? [];
   const placeholder = models.isPending ? "Loading…" : "Choose a model";
   return (
     <SettingsGroup>
@@ -106,6 +108,26 @@ export function ModelPicker({
           )
         }
       />
+      {value.effort !== undefined && efforts.length > 0 ? (
+        <SettingsRow
+          label="Effort"
+          labelFor={effortId}
+          control={
+            <OptionSelect
+              id={effortId}
+              className="w-44"
+              value={value.effort ?? AUTOMATIC}
+              options={[AUTOMATIC, ...efforts].map((one) => ({
+                value: one,
+                label: effortName(one),
+              }))}
+              onValueChange={(effort) =>
+                onChange({ ...value, effort: effort === AUTOMATIC ? null : effort })
+              }
+            />
+          }
+        />
+      ) : null}
     </SettingsGroup>
   );
 }
@@ -156,89 +178,6 @@ function SearchSelect({
                 </CommandItem>
               ))}
             </CommandGroup>
-          </CommandList>
-        </Command>
-      </PopoverContent>
-    </Popover>
-  );
-}
-
-/** The model of a bot, at the top of its chat: everything the connected providers offer. */
-export function ModelMenu({ bot }: { bot: Bot }) {
-  const [open, setOpen] = useState(false);
-  const engines = useEngines();
-  const connected = useConnectedModels();
-  const own = useModels(bot.engine);
-  const save = useSave((choice: { engine: string; model: string }) =>
-    api.bots.update({ id: bot.id, ...choice }),
-  );
-  const label = own.data?.find(({ id }) => id === bot.model)?.label ?? bot.model;
-  const isLost = engines.isSuccess && !connected.some(({ engine }) => engine === bot.engine);
-  const count = connected.reduce((sum, { data }) => sum + (data?.length ?? 0), 0);
-  return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger
-        render={
-          <Button
-            variant="ghost"
-            className="max-w-52 min-w-0 gap-1.5 font-normal max-md:hidden"
-            aria-label={`Model: ${label}${isLost ? ", not connected" : ""}`}
-          >
-            {isLost ? <span className="size-2 shrink-0 rounded-full bg-warning" /> : null}
-            <span className="truncate">{label}</span>
-            <ChevronDown className="size-3 text-ink-tertiary" />
-          </Button>
-        }
-      />
-      <PopoverContent align="end" className="w-80 p-0">
-        <Command>
-          {count > SEARCH_FROM ? <CommandInput autoFocus placeholder="Search models" /> : null}
-          {isLost ? (
-            <p className="px-4 pt-3 pb-1 text-body-sm text-ink-secondary">
-              {providerName(bot.engine)} is not connected.{" "}
-              {count > 0 ? "Pick another model or connect it" : "Connect it"} in Settings, Models.
-            </p>
-          ) : null}
-          <CommandList>
-            {count > 0 || !isLost ? (
-              <CommandEmpty>
-                {engines.isPending || connected.some(({ isPending }) => isPending)
-                  ? "Loading…"
-                  : "No model found."}
-              </CommandEmpty>
-            ) : null}
-            {connected.map(({ engine, data, isError }) =>
-              data?.length || isError ? (
-                <CommandGroup key={engine} heading={providerName(engine)}>
-                  {isError ? (
-                    <p className="px-2 py-1.5 text-body-sm text-danger">
-                      Could not load the models.
-                    </p>
-                  ) : null}
-                  {data?.map(({ id, label: name, hint }) => (
-                    <CommandItem
-                      key={id}
-                      value={`${engine} ${id}`}
-                      data-checked={engine === bot.engine && id === bot.model}
-                      keywords={[name, providerName(engine)]}
-                      onSelect={() => {
-                        save.mutate({ engine, model: id });
-                        setOpen(false);
-                      }}
-                    >
-                      <span className="min-w-0">
-                        <span className="block truncate">{name}</span>
-                        {hint ? (
-                          <span className="block truncate text-label text-ink-secondary">
-                            {hint}
-                          </span>
-                        ) : null}
-                      </span>
-                    </CommandItem>
-                  ))}
-                </CommandGroup>
-              ) : null,
-            )}
           </CommandList>
         </Command>
       </PopoverContent>

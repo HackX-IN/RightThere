@@ -28,7 +28,13 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       data: [
         { model: "small", displayName: "Small", hidden: false, isDefault: false },
         { model: "secret", displayName: "Secret", hidden: true, isDefault: false },
-        { model: "big", displayName: "Big", hidden: false, isDefault: true },
+        {
+          model: "big",
+          displayName: "Big",
+          hidden: false,
+          isDefault: true,
+          supportedReasoningEfforts: [{ reasoningEffort: "low", description: "Quick" }],
+        },
       ],
     });
   }

@@ -128,9 +128,22 @@ it("offers the models of every connected provider and of no other", async () => 
   });
   await page.reload();
   await page.getByRole("button", { name: "Model: Sonnet 5.5" }).click();
-  await page.getByText("Efficient for routine tasks").waitFor();
+  const item = (name: string) => page.getByRole("menuitem", { name });
+  await item("Effort").click();
+  await item("Extra").click();
+  await expect.poll(async () => (await api.bots.list())[0]?.effort).toBe("xhigh");
+  await page.getByRole("button", { name: "Model: Sonnet 5.5" }).click();
+  await item("More models").click();
+  await item("Opus 5").waitFor();
   expect(await page.getByText("Not connected").count()).toBe(0);
-  await page.getByRole("option", { name: "llama3.3:70b" }).click();
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Model: Sonnet 5.5" }).click();
+  await item("Local model").click();
+  await item("llama3.3:70b").click();
   await page.getByRole("button", { name: "Model: llama3.3:70b" }).waitFor();
-  expect((await api.bots.list())[0]).toMatchObject({ engine: "local", model: "llama3.3:70b" });
+  expect((await api.bots.list())[0]).toMatchObject({
+    engine: "local",
+    model: "llama3.3:70b",
+    effort: null,
+  });
 });

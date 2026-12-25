@@ -13,7 +13,15 @@ export interface ModelInfo {
   label: string;
   /** What it is good at, in a few words. */
   hint?: string;
+  /** How hard it can be asked to think, from the least to the most. Left out: there is no choice. */
+  efforts?: string[];
+  /** A newer version of it is in the list. */
+  older?: boolean;
 }
+
+/** Values go into a command line, so anything else is dropped. */
+export const isEffort = (value: unknown): value is string =>
+  typeof value === "string" && /^[a-z]{1,20}$/.test(value);
 
 export type EngineStatus =
   /** Only a CLI has a version, and only a plan has a name. */
@@ -47,6 +55,8 @@ export interface EngineRequest {
   model: string;
   system: string;
   prompt: string;
+  /** One of the model's `efforts`. Left out, the provider decides. */
+  effort?: string;
   /**
    * Some CLIs tell the model the email of the signed-in account. It is removed from replies unless
    * this is set. Set it only when the owner alone will see the reply.
