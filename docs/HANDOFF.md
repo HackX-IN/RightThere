@@ -17,6 +17,7 @@ The code is in a **private** repository: https://github.com/HackX-IN/RightThere.
 - **Checks:** `pnpm check` (379 tests) and `pnpm e2e` (23 journeys in a real browser) pass on Windows.
   CI ran on Windows, macOS and Ubuntu.
 - **Installer on the owner's PC:** installs, makes its Start menu entry, starts, shows the first run.
+  Installing over an older copy keeps the bots. Uninstalling was not tried.
 - **Packaged app with throwaway data:** the first run with a local stand-in model, a chat, hiding to the
   tray, and a real Windows notification while hidden. Start at login writes and removes its Windows
   entry; no restart was tried. The click on a notification was simulated, not made on the real one.
