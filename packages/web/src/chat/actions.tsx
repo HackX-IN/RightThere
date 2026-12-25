@@ -225,6 +225,9 @@ export function riskOf(tool: string, harmless: boolean): keyof typeof RISKS {
   return LOOKING.test(words) ? "look" : "act";
 }
 
+/** Set by an answer, so that the next card takes the focus that would otherwise be lost. */
+let answered = false;
+
 /** A card that appears under the pointer must not be allowed by a click meant for something else. */
 function useSettled(id: string | undefined): boolean {
   const [settled, setSettled] = useState<string>();
@@ -240,6 +243,13 @@ export function ApprovalBar({ waiting }: { waiting: ReturnType<typeof useWaiting
   const [action] = waiting;
   const [open, setOpen] = useState(true);
   const settled = useSettled(action?.id);
+  const card = useRef<HTMLElement>(null);
+  useEffect(() => {
+    // The card is new for every action. Only one that follows an answer takes the focus.
+    if (!answered || !action?.id) return;
+    answered = false;
+    card.current?.focus();
+  }, [action?.id]);
   const tools = useTools();
   const approve = useSave((id: string) => api.approvals.approve({ id }));
   const decline = useSave((id: string) => api.approvals.decline({ id }));
@@ -259,6 +269,11 @@ export function ApprovalBar({ waiting }: { waiting: ReturnType<typeof useWaiting
   return (
     <section
       aria-label="Waiting for your approval"
+      ref={card}
+      tabIndex={-1}
+      onClickCapture={(event) => {
+        answered = (event.target as Element).closest("[data-answer]") !== null;
+      }}
       className="elevated mb-2 animate-msg-in rounded-2xl px-4 pt-3 pb-3.5 text-ink"
     >
       <button
@@ -313,6 +328,7 @@ export function ApprovalBar({ waiting }: { waiting: ReturnType<typeof useWaiting
       ) : null}
       <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
         <Button
+          data-answer
           variant="outline"
           disabled={busy}
           className="text-danger"
@@ -320,8 +336,9 @@ export function ApprovalBar({ waiting }: { waiting: ReturnType<typeof useWaiting
         >
           Deny
         </Button>
-        {harmless ? (
+        {harmless && action.source !== "apps" ? (
           <Button
+            data-answer
             variant="outline"
             disabled={busy || !settled}
             onClick={() => always.mutate(action.id)}
@@ -329,7 +346,7 @@ export function ApprovalBar({ waiting }: { waiting: ReturnType<typeof useWaiting
             Always allow
           </Button>
         ) : null}
-        <Button disabled={busy || !settled} onClick={() => approve.mutate(action.id)}>
+        <Button data-answer disabled={busy || !settled} onClick={() => approve.mutate(action.id)}>
           Allow once
         </Button>
       </div>

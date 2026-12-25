@@ -65,6 +65,8 @@ it("the main paths work with the keyboard alone", async () => {
   await page.getByRole("dialog", { name: "Search" }).waitFor();
   await keyboard.type("Mira");
   await page.getByRole("option", { name: "Mira" }).waitFor();
+  // Enter takes the marked row, which moves to Mira a moment after the list does.
+  await page.getByRole("option", { name: "Mira", selected: true }).waitFor();
   await keyboard.press("Enter");
   await page.getByRole("combobox", { name: "Message Mira" }).waitFor();
   await keyboard.press("ControlOrMeta+k");

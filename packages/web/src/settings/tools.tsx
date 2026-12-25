@@ -550,63 +550,13 @@ const RULES = [
   { value: "off", label: "Off" },
 ] as const;
 
-/** The programs that bots may use: those chosen before, and those that are open now. */
+/** Nothing to set up: a bot asks each time, so no list of this computer's programs is kept. */
 function Programs() {
-  const programs = useQuery({
-    queryKey: ["open-programs"],
-    queryFn: ({ signal }) => api.apps.list(undefined, { signal }),
-    retry: false,
-  });
-  const allow = useSave(
-    (next: { path: string; on: boolean }) => api.apps.allow(next),
-    () => programs.refetch(),
-  );
-  const problem = allow.error ?? programs.error;
   return (
-    <section className="space-y-3">
-      <SettingsGroup
-        title="Programs that bots may use"
-        action={
-          <Button
-            variant="secondary"
-            size="sm"
-            disabled={programs.isFetching}
-            onClick={() => programs.refetch()}
-          >
-            {programs.isFetching ? "Looking…" : "Look again"}
-          </Button>
-        }
-      >
-        {programs.data?.map(({ path, name, on }) => (
-          <SettingsSwitchRow
-            key={path}
-            label={name.charAt(0).toUpperCase() + name.slice(1)}
-            description={<span className="wrap-anywhere">{path}</span>}
-            checked={on}
-            disabled={allow.isPending}
-            onCheckedChange={(next) => allow.mutate({ path, on: next })}
-          />
-        ))}
-        {programs.data?.length ? null : (
-          <SettingsRow
-            label={
-              <span className="text-ink-secondary">
-                {programs.isPending ? "Looking for open programs…" : "None is open"}
-              </span>
-            }
-          />
-        )}
-      </SettingsGroup>
-      {problem ? (
-        <p role="alert" className="px-4 text-body-sm text-danger">
-          {errorText(problem, "RightThere could not look at the open programs.")}
-        </p>
-      ) : null}
-      <p className="px-4 text-body-sm text-ink-secondary">
-        Open a program to see it here. Browsers, terminals, password managers and system settings
-        are never offered.
-      </p>
-    </section>
+    <p className="px-4 text-body-sm text-ink-secondary">
+      A bot asks you every time it wants to look at or use an open program. Browsers, terminals,
+      password managers and system settings are never offered.
+    </p>
   );
 }
 
@@ -928,7 +878,9 @@ function ToolRules({
                     className="w-28"
                     size="sm"
                     value={tool.rule}
-                    options={RULES.filter(({ value }) => value !== "allow" || !tool.changes)}
+                    options={RULES.filter(
+                      ({ value }) => value !== "allow" || (!tool.changes && app !== "apps"),
+                    )}
                     onValueChange={(rule) => onRule(tool.name, rule)}
                   />
                 }

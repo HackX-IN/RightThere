@@ -43,6 +43,10 @@ const MAX_NAME = 46;
 const MAX_STEPS = 20;
 const MAX_ABOUT = 200;
 
+/** The programs on the owner's computer: no rule lets a bot look at or use one without asking. */
+const everyTime = ({ kind, name }: { kind: string; name: string }) =>
+  kind === "builtin" && name === "apps";
+
 /**
  * Whether a tool's name says that it only looks. A tool the owner allowed may act without saying that
  * it changes things, so anything not plainly named this way counts as having acted.
@@ -124,6 +128,10 @@ export class Toolbox {
   }
 
   setRule(sourceId: string, name: string, rule: ToolRow["rule"]): void {
+    const source = this.sources().find(({ id }) => id === sourceId);
+    if (rule === "allow" && source && everyTime(source)) {
+      throw new ToolboxError("Programs on this computer ask you every time.");
+    }
     const where = and(eq(tools.sourceId, sourceId), eq(tools.name, name));
     if (rule === "allow" && this.#db.select().from(tools).where(where).get()?.changes) {
       throw new ToolboxError("This tool says that it changes things, so it always asks.");
@@ -165,10 +173,10 @@ export class Toolbox {
     const all = this.#toolsOf(caller.bot.id);
     const offered = new Map(all.map((entry) => [nameFor(entry), entry]));
     const shelved = shelve(all);
-    const specOf = ([name, { tool }]: [string, Entry]) => ({
+    const specOf = ([name, { tool, source }]: [string, Entry]) => ({
       name,
       description:
-        tool.rule === "allow" && !asksAlways
+        tool.rule === "allow" && !asksAlways && !everyTime(source)
           ? tool.description
           : `${tool.description}\n\nNeeds the owner's approval each time.`,
       inputSchema: tool.inputSchema,
@@ -226,7 +234,7 @@ export class Toolbox {
     if (wrong) return refuse(`Nothing was done. Correct the arguments: ${wrong}`);
     const checked = input as Record<string, unknown>;
 
-    if (tool.rule === "allow" && !this.#asksAlways(caller.bot.id)) {
+    if (tool.rule === "allow" && !this.#asksAlways(caller.bot.id) && !everyTime(source)) {
       const id = this.#log({ ...audit, decision: "allowed", by: "rule", result: "started" });
       const finish = this.work.start(caller.threadId, {
         messageId: caller.messageId,

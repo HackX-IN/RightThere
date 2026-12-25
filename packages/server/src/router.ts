@@ -26,13 +26,7 @@ import { approvalRoutes, auditRoutes, toolRoutes } from "./tool-router.ts";
 import { visible } from "./visible.ts";
 import { readVoice, writeDown } from "./voice-message.ts";
 import { callRoutes, meetingRoutes, voiceRoutes } from "./voice-router.ts";
-import {
-  appRoutes,
-  browserRoutes,
-  diagnosticsRoutes,
-  scheduleRoutes,
-  telegramRoutes,
-} from "./work-router.ts";
+import { browserRoutes, diagnosticsRoutes, scheduleRoutes, telegramRoutes } from "./work-router.ts";
 
 const PAGE = 50;
 const FOUND = 8;
@@ -614,7 +608,6 @@ export const router = {
       .input(z.object({ threadId: id }))
       .handler(({ context, input }) => context.toolbox.work.list(input.threadId)),
   },
-  apps: appRoutes,
   diagnostics: diagnosticsRoutes,
   audit: auditRoutes,
 

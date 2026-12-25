@@ -3,7 +3,7 @@ import { release } from "node:os";
 import { join } from "node:path";
 import { count, eq } from "drizzle-orm";
 import { z } from "zod";
-import { base, id, type Services } from "./rpc.ts";
+import { base, id } from "./rpc.ts";
 import { scheduleFields } from "./schedules.ts";
 import { bots, messages, toolSources } from "./schema.ts";
 import { NotStartedError } from "./tool-source.ts";
@@ -41,18 +41,6 @@ export const browserRoutes = {
     }
     return browserViews.ticket(input.id);
   }),
-};
-
-const programs = ({ apps }: Services) => {
-  if (!apps) throw new NotStartedError("Bots can use programs only on Windows and macOS.");
-  return apps;
-};
-
-export const appRoutes = {
-  list: base.handler(({ context, signal }) => programs(context).choices(signal)),
-  allow: base
-    .input(z.object({ path: z.string().min(1).max(1000), on: z.boolean() }))
-    .handler(({ context, input }) => programs(context).allow(input.path, input.on)),
 };
 
 export const telegramRoutes = {

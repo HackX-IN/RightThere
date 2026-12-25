@@ -19,7 +19,7 @@ Locked with the owner on 2026-12-25. Change it only with their agreement.
 | Telegram    | One Telegram bot per RightThere bot, or one shared bot with routing. Owner chooses. Only allowed user IDs.                                                                                                 |
 | Calls       | Live voice with interruption, from the desktop app or a call page opened in Telegram.                                                                                                                      |
 | Meetings    | The bot joins Google Meet or Teams as a named guest, when assigned to a calendar event or schedule. For Zoom and every other app it listens along on the owner's computer. Notes and a summary afterwards. |
-| Programs    | Bots read and use programs on this computer that the owner chose. Every click, text and start asks first.                                                                                                  |
+| Programs    | Bots read and use the programs that are open on this computer. Every look, click and text asks first.                                                                                                      |
 | Voices      | Owner chooses, per bot, for calls and meetings: Gemini Live, installed local speech models, ElevenLabs with their own key and voices, or the operating system's voices.                                    |
 | Hosting     | Local by default. Optional own server with Docker Compose. The desktop app switches between them.                                                                                                          |
 

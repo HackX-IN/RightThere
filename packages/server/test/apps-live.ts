@@ -6,7 +6,6 @@ import { spawn } from "node:child_process";
 import { join } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 import { Apps, askApps, isBlocked, nameOf } from "../src/apps.ts";
-import { openDatabase } from "../src/db.ts";
 
 const say = (what: string, ok: unknown) => console.log(ok ? "ok  " : "FAIL", what);
 const refused = async (request: Parameters<typeof askApps>[0]) => (await askApps(request)).refused;
@@ -52,14 +51,13 @@ say("refuses other programs", await refused({ action: "read", ...target, allowed
 form.kill();
 
 if (process.argv.includes("calculator")) {
-  const apps = new Apps(openDatabase(":memory:"));
+  const apps = new Apps();
   const { windows = [] } = await askApps({ action: "windows" });
   if (windows.some(({ title }) => title === "Calculator")) throw new Error("Close it first.");
   spawn("calc.exe", { stdio: "ignore" });
   await wait(2500);
   const { path } = await find(/^Calculator$/);
   say(`${nameOf(path)} can be offered`, !isBlocked(path));
-  await apps.allow(path, true);
   const id = (await apps.call("windows", {})).text.split(" ")[0] ?? "";
   const window = { window: id, title: "Calculator" };
   const read = async () => (await apps.call("read", window)).text;

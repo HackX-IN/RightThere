@@ -767,6 +767,14 @@ export class Chat {
         text: describeAction(action),
         files: [],
       }));
+    const newest = rows.at(-1);
+    if (
+      before < Number.MAX_SAFE_INTEGER &&
+      newest?.author === "bot" &&
+      actions.some(({ messageId, status }) => messageId === newest.id && status !== "waiting")
+    ) {
+      past.push({ id: before, from: "RightThere", text: GO_ON, files: [] });
+    }
     const history = rows
       .map((row) => {
         const done = actions.filter((action) => action.messageId === row.id).map(describeAction);
@@ -984,6 +992,10 @@ const sameFact = (text: string) =>
     .toLowerCase()
     .replace(/\s+/g, " ")
     .replace(/[.!\s]+$/, "");
+
+/** Small models otherwise excuse what they wrote, or announce the next step and stop. */
+const GO_ON =
+  "The owner has answered. What you wrote before the answer was right then and needs no correcting. Give the result now. If the task has another step, call its tool in this reply instead of saying that you will.";
 
 const OUTCOMES: Record<Approval["status"], string> = {
   waiting: "is waiting for the owner. It has not been done.",

@@ -79,8 +79,7 @@ const browser = new BrowserTools(join(dataDir, "browser"), async (botId, query, 
   return engines[bot?.engine ?? ""]?.search?.(query, signal);
 });
 const browserViews = new BrowserViews(browser);
-const apps =
-  process.platform === "win32" || process.platform === "darwin" ? new Apps(db) : undefined;
+const apps = process.platform === "win32" || process.platform === "darwin" ? new Apps() : undefined;
 const builtins = {
   schedules: scheduleTools(db, () => schedules),
   browser,
