@@ -21,9 +21,17 @@ export function previewOf({ last, kind, waiting }: Thread): string {
   if (last.status === "running") return "Writing…";
   if (last.status === "failed") return "Could not reply";
   const text = last.preview
+    // Code, charts and the lines of tables say little in one short line.
+    .replace(/```[\s\S]*?(```|$)/g, " ")
+    .replace(/^\s*\|.*$/gm, " ")
+    .replace(/\[!\w+\]/g, " ")
     .replace(/[*_`#>|]+/g, "")
     .replace(/\s+/g, " ")
     .trim();
-  if (last.author === "owner") return text || !last.files ? `You: ${text}` : "You sent a file";
-  return kind === "group" ? `${last.authorName}: ${text}` : text || "Sent an artifact";
+  if (last.author === "owner") {
+    return text ? `You: ${text}` : last.files ? "You sent a file" : "You sent code or a table";
+  }
+  return kind === "group"
+    ? `${last.authorName}: ${text}`
+    : text || (last.preview.trim() ? "Sent code or a table" : "Sent an artifact");
 }
