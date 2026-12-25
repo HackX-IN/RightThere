@@ -6,10 +6,8 @@ Snapshot of the work. Rewrite it with the `handoff` skill; do not append to it.
 
 **Phases 1 to 5 are built.** Phase 6 (a virtual computer for bots) waits until the owner asks.
 The code is in a **private** repository: https://github.com/HackX-IN/RightThere. Nothing is released.
-The build of 25 December 2026, 17:25, is installed on the owner's PC, with their data kept.
-Newest in it: regenerate and edit-and-resend, a last day for repeating schedules, the owner's mascot as
-the app icon only, a loader with a bot in it, one row of message actions, approval cards that say what is
-at stake, and no card for an action that cannot work.
+**The features are frozen for the first release** (decision 37): from here only fixes and refinement.
+The frozen state is tagged `v0.1.0-rc.1` and is installed on the owner's PC, with their data kept.
 
 - Desktop app from source: `pnpm --filter @rightthere/web build`, then `pnpm desktop`.
 - Windows installer: `pnpm package`, result in `packages/desktop/dist/installer`. Unsigned.
@@ -18,15 +16,17 @@ at stake, and no card for an action that cannot work.
 
 ## Proven, and how
 
-- **Checks on Windows:** 521 unit tests and all 51 browser journeys pass. CI results: not looked at.
-- **Packaged app, throwaway data, stand-in model:** run before the logo and the approval changes.
+- **Checks on Windows:** 523 unit tests, all 51 browser journeys and `browser-live-more.ts` pass. CI results:
+  not looked at.
+- **Packaged app, throwaway data, stand-in model:** passes on the frozen state. First screen after 2.4 s,
+  about 800 MB of memory with the panel browser open.
+- **Review:** two read-only reviews of the day's changes; their findings are fixed, except that keyboard
+  focus is lost when one approval card follows another.
 - **Installed app with Haiku:** code, chart, Python, document, memory, group handover, a real page, a
-  skill followed, listening along to computer speech (every sentence right, notes written), and, with
-  Calculator: list windows, read, and one click, each allowed once on the owner's request to test it.
-- **Weak with Haiku:** after an approval it sometimes excuses earlier messages or says it will do the next
-  step and does not. The prompt was changed once; seen again after that.
+  skill, listening along to computer speech, Calculator read and one click, a greeting.
+- **Weak with Haiku:** after an approval it sometimes says it will do the next step and does not.
 - **Not tried:** ClickUp with an approval, Telegram from the phone, a real Meet or Teams, the real
-  microphone (a recording stayed silent here, and the app said so).
+  microphone (it recorded silence here, and the app said so).
 - **Voice messages:** the real speech model wrote down 45 s of computer speech in 3.7 s without losing a word.
   Recording, sending and playing: only with a made-up microphone, never with a real one.
 - **Bots' browser:** `node packages/server/test/browser-live-more.ts` passes on real sites (tabs, keys, lists,
@@ -51,7 +51,6 @@ at stake, and no card for an action that cannot work.
 
 ## Next
 
-0. Test Calculator access is still on: Settings, Connectors, Programs. Switch it off with the owner.
 1. Asked for, not built: several bots in one meeting. Needs one browser guest per bot, a rule for who
    speaks, and no bot hearing itself. The owner has to admit them in a real Meet.
 2. Decide at release whether RightThere registers its own client at Google, Slack, GitHub, HubSpot and Asana.
@@ -75,7 +74,7 @@ at stake, and no card for an action that cannot work.
 - **Meeting:** add a Google Meet and a Teams link in Settings, Meetings, and let the bot in.
 - **Mac:** `pnpm check`, `pnpm desktop`, then `pnpm package`.
 - **Codex:** `codex login`, then a chat with a Codex model.
-- `~/.rightthere-before-update`, `-2` to `-9` are copies of the data from before updates; the owner may
+- `~/.rightthere-before-update`, `-2` to `-10` are copies of the data from before updates; the owner may
   delete them.
 
 ## Watch out
