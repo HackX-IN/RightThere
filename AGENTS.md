@@ -22,6 +22,7 @@ If a doc and the code disagree, trust the code, then fix the doc in the same cha
 ```
 pnpm install
 pnpm check      # lint, types and tests; must pass before any task is called done
+pnpm e2e        # the main journeys in a real browser, with scripted replies
 pnpm format
 pnpm test <path>
 ```

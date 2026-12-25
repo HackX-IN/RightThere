@@ -15,11 +15,11 @@ services:
       - claude:/home/node/.claude
     secrets:
       - vault-key
-    # These belong to Caddy, which shares this container's network. RightThere itself only listens on
-    # 127.0.0.1 in there.
-    ports:
-      - "80:80"
-      - "443:443"
+    # RightThere only listens on 127.0.0.1, inside the network it shares with Caddy. The network
+    # belongs to Caddy, because a container loses a borrowed one when the owner of it restarts.
+    network_mode: service:caddy
+    # Ends the programs that a CLI leaves behind.
+    init: true
     security_opt:
       - no-new-privileges:true
     cap_drop:
@@ -30,11 +30,11 @@ services:
   caddy:
     image: caddy:2-alpine
     command: caddy reverse-proxy --from ${DOMAIN} --to 127.0.0.1:8786
-    network_mode: service:rightthere
+    ports:
+      - "80:80"
+      - "443:443"
     volumes:
       - certificates:/data
-    depends_on:
-      - rightthere
     restart: unless-stopped
 
 secrets:

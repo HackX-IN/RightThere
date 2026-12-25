@@ -4,23 +4,24 @@ Locked with the owner on 2026-12-25. Change it only with their agreement.
 
 ## Features
 
-| Area        | What we build                                                                                                                                                           |
-| ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Bots        | Create, edit, duplicate, delete. Each has a name, avatar, role, memory, tools, model and voice.                                                                         |
-| Models      | The owner's own Claude Code or Codex login first. API keys (OpenAI, Anthropic, Gemini, OpenRouter) and local or OpenAI-compatible servers are optional.                 |
-| Chats       | Several threads per bot. Group chats with `@mentions`. Bot-to-bot replies stop after 6 hops.                                                                            |
-| Memory      | Long-term per bot, plus a summary per thread. The owner can read, edit and delete it.                                                                                   |
-| Skills      | Instruction files a bot follows for a kind of task.                                                                                                                     |
-| Artifacts   | Documents, tables, charts and simple HTML shown beside the chat. Local only.                                                                                            |
-| Tools       | MCP over HTTPS, stdio MCP from an explicit allowlist, OpenAPI import, and direct connections for Gmail, Google Calendar, Slack, Notion, GitHub and Linear.              |
-| Browser     | One separate browser profile per bot. The owner can watch, take over and approve.                                                                                       |
-| Code runner | Python and JavaScript in a sandbox without access to the owner's files.                                                                                                 |
-| Schedules   | "Every weekday at 8am, summarise my inbox." Shows every run.                                                                                                            |
-| Telegram    | One Telegram bot per RightThere bot, or one shared bot with routing. Owner chooses. Only allowed user IDs.                                                              |
-| Calls       | Live voice with interruption, from the desktop app or a call page opened in Telegram.                                                                                   |
-| Meetings    | The bot joins Meet, Zoom or Teams as a named guest, when assigned to a calendar event or schedule. Notes and a summary afterwards. Fallback: capture through the PC.    |
-| Voices      | Owner chooses, per bot, for calls and meetings: Gemini Live, installed local speech models, ElevenLabs with their own key and voices, or the operating system's voices. |
-| Hosting     | Local by default. Optional own server with Docker Compose. The desktop app switches between them.                                                                       |
+| Area        | What we build                                                                                                                                                                                              |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Bots        | Create, edit, duplicate, delete. Each has a name, avatar, role, memory, tools, model and voice.                                                                                                            |
+| Models      | The owner's own Claude Code or Codex login first. API keys (OpenAI, Anthropic, Gemini, OpenRouter) and local or OpenAI-compatible servers are optional.                                                    |
+| Chats       | Several threads per bot. Group chats with `@mentions`. Bot-to-bot replies stop after 6 hops.                                                                                                               |
+| Memory      | Long-term per bot, plus a summary per thread. The owner can read, edit and delete it.                                                                                                                      |
+| Skills      | Instruction files a bot follows for a kind of task.                                                                                                                                                        |
+| Artifacts   | Documents, tables, charts and simple HTML shown beside the chat. Local only.                                                                                                                               |
+| Tools       | MCP over HTTPS, stdio MCP from an explicit allowlist, OpenAPI import, and direct connections for Gmail, Google Calendar, Slack, Notion, GitHub and Linear.                                                 |
+| Browser     | One separate browser profile per bot. The owner can watch, take over and approve.                                                                                                                          |
+| Code runner | Python and JavaScript in a sandbox without access to the owner's files.                                                                                                                                    |
+| Schedules   | "Every weekday at 8am, summarise my inbox." Shows every run.                                                                                                                                               |
+| Telegram    | One Telegram bot per RightThere bot, or one shared bot with routing. Owner chooses. Only allowed user IDs.                                                                                                 |
+| Calls       | Live voice with interruption, from the desktop app or a call page opened in Telegram.                                                                                                                      |
+| Meetings    | The bot joins Google Meet or Teams as a named guest, when assigned to a calendar event or schedule. For Zoom and every other app it listens along on the owner's computer. Notes and a summary afterwards. |
+| Programs    | Bots read and use programs on this computer that the owner chose. Every click, text and start asks first.                                                                                                  |
+| Voices      | Owner chooses, per bot, for calls and meetings: Gemini Live, installed local speech models, ElevenLabs with their own key and voices, or the operating system's voices.                                    |
+| Hosting     | Local by default. Optional own server with Docker Compose. The desktop app switches between them.                                                                                                          |
 
 ## Not building
 
@@ -43,7 +44,8 @@ has not confirmed it yet.
 
 State on 2026-12-25: Phases 1 to 5 are built. Open before release, because they need the owner or a real
 service: a real Telegram bot, a call from a phone, a real Google Meet, macOS, and hosting on a real
-server. Meetings work with Google Meet only; Zoom and Teams are not built.
+server. Joining a real Teams
+meeting is also open. Phase 6 waits until the owner asks for it.
 
 ## Phase 0 risks
 

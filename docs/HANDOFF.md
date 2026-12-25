@@ -4,8 +4,13 @@ Snapshot of the work. Rewrite it with the `handoff` skill; do not append to it.
 
 ## Now
 
-**Phases 1 to 5 are built.** What is left needs the owner, a phone, a Mac or a real server. There is no
-remote repository and nothing is published.
+**Phases 1 to 5 are built.** Phase 6 waits until the owner asks. No remote repository, nothing published.
+
+**In progress on 2026-12-25, not committed:** app control (`packages/server/src/apps*`, decision 20) and
+changes by seven review agents in the same checkout: orchestrator and prompts, screens, notifications,
+speed and size, robustness and security, open issues of the reference projects, end-to-end tests with
+the Mac icon. Their work is not reviewed yet. If they are gone, read `git diff`, run `pnpm check`, and
+keep only what passes and makes sense.
 
 - Desktop app from source: `pnpm --filter @rightthere/web build`, then `pnpm desktop`.
 - Windows installer: `pnpm package`, result in `packages/desktop/dist/installer`.
@@ -21,7 +26,12 @@ remote repository and nothing is published.
 - **Bots' browser and code sandbox** (decision 15): real Chrome and the real internet, on Windows
   (`browser-live.ts`). The code sandbox has no automated test. The shared Linux computer of Phase 6 is
   not built.
-- **Meetings:** real Chrome on a stand-in Meet page (`meeting-live.ts`). Never a real meeting.
+- **Meetings:** real Chrome on stand-in Meet and Teams pages (`meeting-live.ts`). On the real Teams page
+  the bot asked to join with a made-up link and was turned away. Never a real meeting.
+- **Listening along (Zoom and others):** the desktop app from source wrote down speech played on the
+  computer. The microphone was a silent stand-in. macOS never run.
+- **App control:** the real Windows Calculator and a test window (`apps-live.ts calculator`). The macOS
+  helper `apps-mac.js` has never run. Its settings screen has not been looked at.
 - **Stand-ins only:** Telegram, replies from Codex, Anthropic API, OpenAI, Gemini, OpenRouter and local
   servers, ElevenLabs and Gemini voices, every connected app (MCP).
 - **Hosting:** the server started on Windows in the layout the image would have. Docker, Caddy and a real
@@ -32,18 +42,23 @@ remote repository and nothing is published.
 
 ## Next
 
-1. Do the owner's tests below together and fix what they show.
-2. Then follow `docs/release.md`.
+1. Review the agents' changes, run `pnpm check`, commit in sensible parts without a co-author line.
+2. Look at Settings, Apps and tools, Programs in light, dark and phone width.
+3. Once the owner is signed in to GitHub: create the **private** repository, push, get CI green on
+   Windows, macOS and Ubuntu, run `security-review`, fix the findings.
+4. Rebuild web and installer, install it, and go through the whole product, start at login and
+   notifications included.
+5. Do the owner's tests below, then follow `docs/release.md`: Windows and Mac together, signing then.
 
 ## Waiting on the owner
 
 - **Telegram:** connect a bot in Settings, Telegram. Then test a chat, an approval and a call from a
   phone. A call needs an https address, see `docs/hosting.md`.
-- **Meeting:** add a Google Meet link in Settings, Meetings, and let the bot in.
+- **Meeting:** add a Google Meet and a Teams link in Settings, Meetings, and let the bot in.
 - **Mac:** `pnpm check`, `pnpm desktop`, then `pnpm package`. The app still needs an `.icns` icon.
 - **Installer:** run it once on Windows, then try start at login and notifications. It is unsigned.
 - **Codex:** `codex login`, then a chat with a Codex model.
-- **Decide:** GitHub, public or private; Composio later or not.
+- **GitHub:** sign in, so that the private repository can be made. Public only after testing.
 
 ## Watch out
 
