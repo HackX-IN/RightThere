@@ -280,7 +280,9 @@ describe("approving at Telegram", () => {
     await expect.poll(find).toBeGreaterThan(0);
     const [deny, allow] = world.fake.sent[find()]?.body.reply_markup.inline_keyboard[0] ?? [];
     expect(world.fake.sent[find()]?.body.text).toContain('"to": "ana"');
-    expect(world.fake.sent[find()]?.body.text).toMatch(/Please answer before \d\d:\d\d\.$/);
+    expect(world.fake.sent[find()]?.body.text).toMatch(
+      /Please answer before \w{3}.{1,3}\d\d:\d\d\.$/,
+    );
     return { ...world, calls, deny, allow, messageId: 1000 + find() + 1 };
   }
 

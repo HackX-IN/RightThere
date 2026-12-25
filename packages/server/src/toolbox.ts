@@ -4,7 +4,15 @@ import { and, asc, eq, inArray, lt } from "drizzle-orm";
 import type { Db } from "./db.ts";
 import type { Events } from "./events.ts";
 import { outside } from "./outside.ts";
-import { approvals, auditLog, bots, botToolSources, toolSources, tools } from "./schema.ts";
+import {
+  approvals,
+  auditLog,
+  bots,
+  botToolSources,
+  messages,
+  toolSources,
+  tools,
+} from "./schema.ts";
 import {
   type CallResult,
   findInputError,
@@ -19,6 +27,8 @@ export type Approval = typeof approvals.$inferSelect;
 type Audit = typeof auditLog.$inferInsert;
 
 const APPROVAL_MS = 30 * 60_000;
+/** A scheduled task can ask in the middle of the night. */
+const SCHEDULED_APPROVAL_MS = 24 * 60 * 60_000;
 /** Tools have their own limits. This one is for a tool whose limit fails. */
 const ACTION_MS = 15 * 60_000;
 const MAX_WAITING = 10;
@@ -186,6 +196,11 @@ export class Toolbox {
       if (waiting.length >= MAX_WAITING) {
         return refuse("Too many actions are waiting already. Finish your reply now.");
       }
+      const asked = this.#db
+        .select({ via: messages.via })
+        .from(messages)
+        .where(eq(messages.id, caller.messageId))
+        .get();
       this.#db
         .insert(approvals)
         .values({
@@ -197,7 +212,7 @@ export class Toolbox {
           tool: name,
           fingerprint: tool.fingerprint,
           input: checked,
-          expiresAt: Date.now() + APPROVAL_MS,
+          expiresAt: Date.now() + (asked?.via === "schedule" ? SCHEDULED_APPROVAL_MS : APPROVAL_MS),
         })
         .run();
       this.#log({ ...audit, decision: "asked", by: "rule", result: "none" });

@@ -152,6 +152,9 @@ export function ApprovalBar({ waiting }: { waiting: ReturnType<typeof useWaiting
             {readable(action.source)}
             {waiting.length > 1 ? ` · 1 of ${waiting.length}` : ""} · Expires at{" "}
             <time dateTime={new Date(action.expiresAt).toISOString()} className="tabular-nums">
+              {/* One from a scheduled task can wait until tomorrow. */}
+              {new Date(action.expiresAt).getDate() !== new Date().getDate() &&
+                `${new Date(action.expiresAt).toLocaleDateString(undefined, { weekday: "short" })} `}
               {clock(action.expiresAt)}
             </time>
           </span>

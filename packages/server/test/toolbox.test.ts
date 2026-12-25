@@ -92,6 +92,30 @@ it("never does what the owner declined", async () => {
   expect(source.call).not.toHaveBeenCalled();
 });
 
+it("waits a day when a scheduled task asked, and half an hour otherwise", async () => {
+  const waits = async (scheduled: boolean) => {
+    const { api, ask, botId, settled, actions } = await setup("send", { to: "a" });
+    const before = Date.now();
+    let asked: Awaited<ReturnType<typeof actions>>;
+    if (scheduled) {
+      const { id } = await api.schedules.add({
+        botId,
+        title: "Mail",
+        task: "Send it",
+        rule: { repeat: "monthly", day: 1, time: "03:00" },
+        zone: "UTC",
+      });
+      await api.schedules.runNow({ id });
+      const threadId = (await api.schedules.runs({ id }))[0]?.threadId ?? "";
+      asked = (await settled(threadId)).flatMap((one) => one.actions);
+    } else asked = await ask();
+    expect(asked).toHaveLength(1);
+    return Math.round(((asked[0]?.expiresAt ?? 0) - before) / 60_000);
+  };
+  expect(await waits(false)).toBe(30);
+  expect(await waits(true)).toBe(24 * 60);
+});
+
 it("lets an old request run out", async () => {
   const { api, ask, db, source } = await setup("send", { to: "a" });
   const [action] = await ask();

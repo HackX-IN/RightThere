@@ -517,8 +517,11 @@ export class Telegram {
   ): Promise<void> {
     const item = `approval:${action.id}`;
     if (action.status === "waiting" && !done.has(item)) {
-      const until = new Date(action.expiresAt).toLocaleTimeString("en-GB", {
-        timeStyle: "short",
+      const until = new Date(action.expiresAt).toLocaleString("en-GB", {
+        // One from a scheduled task can wait until the next day.
+        weekday: "short",
+        hour: "2-digit",
+        minute: "2-digit",
         timeZone: ownerZone(this.#db),
       });
       const text = `${describe(action)}\n\nPlease answer before ${until}.`;
