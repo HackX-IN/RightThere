@@ -7,7 +7,7 @@ Snapshot of the work. Rewrite it with the `handoff` skill; do not append to it.
 **Phases 1 to 5 are built.** Phase 6 (a virtual computer for bots) waits until the owner asks.
 The code is in a **private** repository: https://github.com/HackX-IN/RightThere. Nothing is released.
 **The features are frozen for the first release** (decision 37): from here only fixes and refinement.
-`v0.1.0-rc.3` is installed on the owner's PC, with their data kept. It asks before every use of a
+`v0.1.0-rc.4` is installed on the owner's PC, with their data kept. It asks before every use of a
 program (decision 38) instead of keeping a list, and may open one by its Start menu name. The owner does the remaining testing.
 
 - Desktop app from source: `pnpm --filter @rightthere/web build`, then `pnpm desktop`.
@@ -17,7 +17,7 @@ program (decision 38) instead of keeping a list, and may open one by its Start m
 
 ## Proven, and how
 
-- **Checks on Windows:** 523 unit tests and all 51 browser journeys pass. CI results: not looked at.
+- **Checks on Windows:** 558 unit tests and 52 browser journeys pass (one or another can time out under load and passes alone). CI results: not looked at.
 - **Packaged app, throwaway data, stand-in model:** passes on the frozen state. First screen after 2.4 s,
   about 800 MB of memory with the panel browser open.
 - **Review:** two read-only reviews of the day's changes; their findings are fixed.
@@ -29,6 +29,10 @@ program (decision 38) instead of keeping a list, and may open one by its Start m
   times. Opening a program has unit tests and was listed on the owner's PC, never launched.
 - **Not tried:** ClickUp with an approval, Telegram from the phone, a real Meet or Teams, the real
   microphone (it recorded silence here, and the app said so).
+- **New in rc.4, tests and stand-ins only, never with a real model or service:** text, Word and Excel
+  attachments (no real Office-made file), the bot library, PDF text (the packaged worker read one made-up
+  PDF), browser download and upload, idle browser close, the update check, document editing, three bots in a
+  meeting, "Allow for this task". None of the new screens was looked at in the installed app.
 - **Voice messages:** the real speech model wrote down 45 s of computer speech in 3.7 s without losing a word.
   Recording, sending and playing: only with a made-up microphone, never with a real one.
 - **Bots' browser:** `node packages/server/test/browser-live-more.ts` passes on real sites (tabs, keys, lists,
@@ -53,12 +57,11 @@ program (decision 38) instead of keeping a list, and may open one by its Start m
 
 ## Next
 
-0. **In progress, not committed, not installed** (the owner lifted the freeze for these): text, Word and Excel
-   attachments and a document library per bot; reading PDFs, download and upload in the bots' browser, and
-   closing idle bot browsers; an update check, a note on the Schedules page and editing documents (done,
-   unit tests only); up to three bots in one meeting; "Allow for this task" for looking only (done, unit
-   test). When all are in: `pnpm check`, `pnpm e2e`, packaged-app test, review, then install. Done means
-   the installed build holds them.
+0. Still open from the product review: real-service tests (the owner does them), Mac, signing (needs a paid
+   certificate), and publishing the repository, without which the update check finds nothing. AGENTS.md rule 3
+   names skills as the only gate exception; a bot's library (decision 41) is a second one: ask the owner to
+   let it be written there.
+
 1. Asked for, not built: several bots in one meeting. Needs one browser guest per bot, a rule for who
    speaks, and no bot hearing itself. The owner has to admit them in a real Meet.
 2. Decide at release whether RightThere registers its own client at Google, Slack, GitHub, HubSpot and Asana.
@@ -82,7 +85,7 @@ program (decision 38) instead of keeping a list, and may open one by its Start m
 - **Meeting:** add a Google Meet and a Teams link in Settings, Meetings, and let the bot in.
 - **Mac:** `pnpm check`, `pnpm desktop`, then `pnpm package`.
 - **Codex:** `codex login`, then a chat with a Codex model.
-- `~/.rightthere-before-update`, `-2` to `-12` are copies of the data from before updates; the owner may
+- `~/.rightthere-before-update`, `-2` to `-13` are copies of the data from before updates; the owner may
   delete them.
 
 ## Watch out
