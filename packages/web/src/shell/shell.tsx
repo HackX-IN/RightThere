@@ -182,6 +182,7 @@ export function Shell({ bots, onSignOut }: { bots: Bot[]; onSignOut: () => void 
           setPanel("create-group");
         }}
         onSettings={setSettings}
+        onNewChat={startChat}
         onSkills={() => setSkillsOpen(true)}
         onSignOut={onSignOut}
       />

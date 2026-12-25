@@ -73,6 +73,14 @@ it("the main paths work with the keyboard alone", async () => {
   await keyboard.press("Escape");
   await expect.poll(() => page.getByRole("dialog").count()).toBe(0);
 
+  // Words inside a message open its chat, although no name has them.
+  await keyboard.press("ControlOrMeta+k");
+  await keyboard.type("typed by hand");
+  await page.getByRole("option", { name: "Typed by hand" }).waitFor();
+  await keyboard.press("Enter");
+  await log(page).getByText("Typed by hand").waitFor();
+  await expect.poll(() => page.getByRole("dialog").count()).toBe(0);
+
   // The menu opens, moves and gives the focus back.
   const menu = page.getByRole("button", { name: "Menu", exact: true });
   await menu.focus();

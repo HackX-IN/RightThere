@@ -31,6 +31,19 @@ import {
 } from "./work-router.ts";
 
 const PAGE = 50;
+const FOUND = 8;
+
+/** One line of text with the words in it, or nothing when they are not there. */
+function around(text: string, query: string): string | undefined {
+  const has = (line: string) => line.toLowerCase().includes(query.toLowerCase());
+  // Without the signs of Markdown, unless the owner looks for one of them.
+  const plain = text.replace(/[*`#|]+/g, "").replace(/\s+/g, " ");
+  const line = has(plain) ? plain : text.replace(/\s+/g, " ");
+  const at = line.toLowerCase().indexOf(query.toLowerCase());
+  if (at < 0) return undefined;
+  const from = at < 40 ? 0 : line.lastIndexOf(" ", at - 24) + 1;
+  return `${from > 0 ? "…" : ""}${line.slice(from, from + 200)}`;
+}
 
 const name = z
   .string()
@@ -339,6 +352,24 @@ export const router = {
   },
 
   messages: {
+    /** The newest messages with these words, each with the text around them. */
+    search: base
+      .input(z.object({ query: z.string().trim().min(2).max(200) }))
+      .handler(({ context: { db }, input: { query } }) =>
+        db
+          .select()
+          .from(messages)
+          // Not a pattern: a percent sign or an underscore in the words means itself.
+          .where(sql`instr(lower(${messages.text}), lower(${query})) > 0`)
+          .orderBy(desc(messages.id))
+          .limit(FOUND * 3)
+          .all()
+          .flatMap(({ id, threadId, author, authorName, text, createdAt }) => {
+            const excerpt = around(text, query);
+            return excerpt ? [{ id, threadId, author, authorName, excerpt, createdAt }] : [];
+          })
+          .slice(0, FOUND),
+      ),
     /** Newest page first in time, oldest message first within the page. */
     list: base
       .input(z.object({ threadId: id, before: z.int().positive().optional() }))

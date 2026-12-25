@@ -27,7 +27,6 @@ import { AppLogo } from "../ui/app-logo.tsx";
 import { Button } from "../ui/button.tsx";
 import {
   Command,
-  CommandDialog,
   CommandEmpty,
   CommandGroup,
   CommandInput,
@@ -50,8 +49,10 @@ import {
 } from "../ui/dropdown-menu.tsx";
 import { IconTooltip } from "../ui/icon-tooltip.tsx";
 import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover.tsx";
+import { previewOf } from "./describe.ts";
 import { ConfirmDialog, RenameDialog } from "./dialogs.tsx";
 import { openThread } from "./route.ts";
+import { SearchPalette } from "./search-palette.tsx";
 import { isUnread } from "./unread.ts";
 import { useWidth } from "./use-width.ts";
 import { WindowButtons } from "./window-buttons.tsx";
@@ -69,6 +70,8 @@ interface Props {
   onOpen: (id: string) => void;
   onCreateBot: (ready?: ReadyBot) => void;
   onCreateGroup: () => void;
+  /** With the bot of the open chat. */
+  onNewChat: () => void;
   onSettings: (section: SettingsSection) => void;
   onSkills: () => void;
   onSignOut: () => void;
@@ -227,55 +230,19 @@ export function Sidebar(props: Props) {
           />
         </button>
       </nav>
-      <CommandDialog open={searching} onOpenChange={setSearching} title="Search">
-        <Command>
-          <CommandInput placeholder="Search chats and settings" />
-          <CommandList>
-            <CommandEmpty>Nothing found</CommandEmpty>
-            <CommandGroup heading="Chats">
-              {threads?.map((thread) => {
-                const { name, look, looks } = describe(thread, bots);
-                return (
-                  <CommandItem
-                    key={thread.id}
-                    value={`${name} ${thread.title} ${thread.id}`}
-                    onSelect={() => {
-                      setSearching(false);
-                      props.onOpen(thread.id);
-                    }}
-                  >
-                    {look ? (
-                      <BotAvatar look={look} size={22} />
-                    ) : (
-                      <GroupAvatar members={looks} size={22} />
-                    )}
-                    <span className="truncate">{name}</span>
-                    {name === thread.title ? null : (
-                      <span className="truncate text-ink-tertiary">{thread.title}</span>
-                    )}
-                  </CommandItem>
-                );
-              })}
-            </CommandGroup>
-            <CommandGroup heading="Settings">
-              {settingsPages.map(({ id, label, icon: Icon }) => (
-                <CommandItem
-                  key={id}
-                  onSelect={() => {
-                    setSearching(false);
-                    props.onSettings(id);
-                  }}
-                >
-                  <span className={SLOT}>
-                    <Icon />
-                  </span>
-                  {label}
-                </CommandItem>
-              ))}
-            </CommandGroup>
-          </CommandList>
-        </Command>
-      </CommandDialog>
+      <SearchPalette
+        open={searching}
+        onOpenChange={setSearching}
+        bots={bots}
+        threads={threads}
+        openId={props.openId}
+        onOpen={props.onOpen}
+        onNewChat={props.onNewChat}
+        onCreateBot={() => props.onCreateBot()}
+        onCreateGroup={props.onCreateGroup}
+        onSettings={props.onSettings}
+        onSkills={props.onSkills}
+      />
     </>
   );
 }
@@ -332,39 +299,12 @@ function readPins(): string[] {
   }
 }
 
-const looksOf = ({ botIds }: Thread, bots: Bot[]) =>
-  botIds.flatMap((id) => {
-    const bot = bots.find((other) => other.id === id);
-    return bot ? readLook(bot.avatar, bot.id) : [];
-  });
-
-function describe(thread: Thread, bots: Bot[]) {
-  const bot = thread.kind === "direct" ? bots.find(({ id }) => id === thread.botIds[0]) : undefined;
-  return bot
-    ? { name: bot.name, look: readLook(bot.avatar, bot.id), looks: [] }
-    : { name: thread.title, look: undefined, looks: looksOf(thread, bots) };
-}
-
 export function moodOf(thread: Thread, connected: boolean): Mood {
   if (!connected) return "asleep";
   const status = thread.last?.status;
   if (status === "queued") return "thinking";
   if (status === "running") return "writing";
   return status === "failed" ? "sad" : "idle";
-}
-
-function previewOf({ last, kind, waiting }: Thread): string {
-  if (!last) return "Say hello";
-  if (waiting) return "Needs your OK";
-  if (last.status === "queued") return "Thinking…";
-  if (last.status === "running") return "Writing…";
-  if (last.status === "failed") return "Could not reply";
-  const text = last.preview
-    .replace(/[*_`#>|]+/g, "")
-    .replace(/\s+/g, " ")
-    .trim();
-  if (last.author === "owner") return `You: ${text}`;
-  return kind === "group" ? `${last.authorName}: ${text}` : text || "Sent an artifact";
 }
 
 /** How a chat is doing, on the corner of its character. */

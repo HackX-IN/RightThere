@@ -122,6 +122,25 @@ describe("secrets", () => {
   });
 });
 
+describe("search", () => {
+  it("finds words in messages, takes signs as they are, and shows the text around them", async () => {
+    const { api, addBot, settled } = start(quiet);
+    const thread = await api.threads.create({ title: "Trip", botIds: [await addBot("Remy")] });
+    const send = async (text: string) => {
+      await api.messages.send({ threadId: thread.id, text });
+      await settled(thread.id);
+    };
+    await send(`${"Nothing here. ".repeat(20)}The **night train** leaves at nine.`);
+    await send("The hotel gives 10% off");
+    const [found, ...more] = await api.messages.search({ query: "NIGHT train" });
+    expect(more).toEqual([]);
+    expect(found?.excerpt).toMatch(/^….*The night train leaves at nine\.$/);
+    expect(await api.messages.search({ query: "10%" })).toHaveLength(1);
+    expect(await api.messages.search({ query: "h%t" })).toEqual([]);
+    await expect(api.messages.search({ query: " a " })).rejects.toThrow();
+  });
+});
+
 describe("backup", () => {
   const passphrase = "correct horse battery";
 
