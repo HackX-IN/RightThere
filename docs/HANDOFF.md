@@ -26,8 +26,8 @@ released. Mac testing is 27 December.
   Calendar 2, Notion, GitHub, Figma, ClickUp).
 - First read-only test through Pip failed: Composio's search names `COMPOSIO_MULTI_EXECUTE_TOOL` without our
   prefix. Fixed in `toolbox.ts` (a tool's own name is taken when only one has it); not yet retried live.
-- Also uncommitted: model lists limited in height; account cards fold past two ("Show more").
-- Next: install, retry Gmail, Calendar, Notion, ClickUp "Right There" read-only, commit and push when asked.
+- Also in: model lists limited in height; account cards fold past two ("Show more").
+- Next: retry Gmail, Calendar, Notion and ClickUp "Right There" read-only through Pip.
 
 ## Built, not tried for real
 
