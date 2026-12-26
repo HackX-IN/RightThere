@@ -756,7 +756,7 @@ export function meetingTools(all: () => Meetings): ToolSource {
       if (tool !== "join") return undefined;
       const link = readMeetingLink(String(input.url ?? ""));
       if ("site" in link && all().accounts?.[link.site].state().signedIn) return undefined;
-      return "A bot can join Google Meet and ClickUp SyncUps only, once the owner signed in the matching account (Google for Meet, ClickUp for SyncUps) under Settings, Meetings. Zoom and Teams are not supported. Tell the owner to open Settings, Meetings, paste the link and press Start: they join, and you listen on their computer.";
+      return "A bot can join Google Meet and ClickUp SyncUps only, once the owner signed in the matching account. Put the sign-in button for it on a line of its own: [Sign in to Google](#setup-meet) for Meet, [Sign in to ClickUp](#setup-clickup) for a SyncUp. Zoom and Teams are not supported. For another app, tell the owner to choose Listen to a meeting from the + button: they join, and you listen on their computer.";
     },
     call: async (tool, input, _signal, botId) => {
       if (tool === "join") {

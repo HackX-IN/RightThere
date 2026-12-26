@@ -1,9 +1,26 @@
 // Adapted from Rakazo (https://github.com/elie222/rakazo), commit a167bc0, and OpenMausBot (https://github.com/milind-soni/openmausbot), commit 5998f3b, both Apache-2.0. Changed for RightThere; see NOTICE.
-import { Check, Copy, Pencil, RefreshCw, RotateCcw } from "lucide-react";
-import { memo, type ReactNode, useEffect, useMemo, useState } from "react";
+import {
+  Check,
+  Copy,
+  LoaderCircle,
+  Pencil,
+  RefreshCw,
+  RotateCcw,
+  Square,
+  Volume2,
+} from "lucide-react";
+import { memo, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BotAvatar, readLook } from "../bots/avatar.tsx";
 import { BotCard } from "../bots/bot-card.tsx";
-import { type Artifact, api, type Bot, errorText, type Message, useSave } from "../lib/api.ts";
+import {
+  type Artifact,
+  api,
+  type Bot,
+  errorText,
+  type Message,
+  useSave,
+  useVoice,
+} from "../lib/api.ts";
 import { dropDraft, useDraft } from "../lib/live.ts";
 import { clock } from "../lib/time.ts";
 import { cn } from "../lib/utils.ts";
@@ -140,6 +157,7 @@ export const MessageView = memo(function MessageView({
           </div>
           {/* Inside a run of messages there is no row below, so copy waits at the side. */}
           {working || free || last ? null : <CopyButton message={message} />}
+          {working || free || last || own ? null : <SpeakButton message={message} />}
         </div>
       ) : null}
       {working && !text && !waiting ? (
@@ -175,6 +193,7 @@ export const MessageView = memo(function MessageView({
             )}
           >
             {message.text && !editing ? <CopyButton message={message} inline /> : null}
+            {message.text && !own ? <SpeakButton message={message} inline /> : null}
             {latest && !own && message.status === "done" ? (
               <RowButton
                 label="Regenerate"
@@ -336,6 +355,67 @@ function EditMessage({ message, onDone }: { message: Message; onDone: () => void
         </Button>
       </div>
     </div>
+  );
+}
+
+/** Reads a bot's message aloud. A second press stops it. */
+function SpeakButton({ message, inline = false }: { message: Message; inline?: boolean }) {
+  const [state, setState] = useState<"idle" | "loading" | "playing">("idle");
+  const [problem, setProblem] = useState<string | null>(null);
+  const playing = useRef<HTMLAudioElement | null>(null);
+  const stop = useCallback(() => {
+    playing.current?.pause();
+    playing.current = null;
+    setState("idle");
+  }, []);
+  useEffect(() => stop, [stop]);
+  const speaking = useVoice().data?.speaking;
+  const press = async () => {
+    if (state !== "idle") return stop();
+    setProblem(null);
+    setState("loading");
+    try {
+      const sound = await api.voice.read({ messageId: message.id });
+      const address = URL.createObjectURL(sound);
+      const audio = new Audio(address);
+      audio.addEventListener("ended", () => {
+        URL.revokeObjectURL(address);
+        setState("idle");
+      });
+      playing.current = audio;
+      await audio.play();
+      setState("playing");
+    } catch (error) {
+      // Without the voice on this computer the button fetches it, so nobody has to look for it.
+      if (speaking && !speaking.ready && !speaking.loading) {
+        await api.voice.download({ model: "speaking" }).catch(() => undefined);
+        setProblem("Downloading the voice. Press again when it is ready.");
+      } else setProblem(errorText(error, "It could not be read aloud."));
+      setState("idle");
+    }
+  };
+  const label = problem ?? (state === "idle" ? "Read aloud" : "Stop reading");
+  return (
+    <IconTooltip label={label}>
+      <button
+        type="button"
+        aria-label={state === "idle" ? "Read aloud" : "Stop reading"}
+        onClick={() => void press()}
+        className={cn(
+          "grid size-7 place-items-center rounded-full text-ink-tertiary outline-none hover:bg-ink/[0.06] hover:text-ink focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-focus",
+          inline ? "-my-1" : "absolute start-full top-1/2 z-10 ms-9 -translate-y-1/2",
+          inline || state !== "idle" || problem ? "" : "opacity-0 group-hover/message:opacity-100",
+        )}
+      >
+        {state === "loading" ? (
+          <LoaderCircle size={15} strokeWidth={1.8} className="animate-spin" />
+        ) : state === "playing" ? (
+          <Square size={13} strokeWidth={1.8} />
+        ) : (
+          <Volume2 size={15} strokeWidth={1.8} />
+        )}
+      </button>
+    </IconTooltip>
   );
 }
 

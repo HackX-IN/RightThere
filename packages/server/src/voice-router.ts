@@ -1,9 +1,10 @@
+import { ORPCError } from "@orpc/server";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { listenFields, meetingFields } from "./meetings.ts";
 import { base, id, requireRow } from "./rpc.ts";
-import { bots } from "./schema.ts";
-import { ELEVENLABS_KEY, writeWav } from "./voices.ts";
+import { bots, messages } from "./schema.ts";
+import { ELEVENLABS_KEY, speakable, writeWav } from "./voices.ts";
 
 const voice = z.object({
   kind: z.enum(["system", "elevenlabs", "gemini"]),
@@ -44,6 +45,20 @@ export const voiceRoutes = {
     const sound = await voices.speak(input, "Hi! I'm right there. How do I sound?", signal);
     return new File([new Uint8Array(writeWav(sound))], "voice.wav", { type: "audio/wav" });
   }),
+  /** Reads one message aloud, in the voice of the bot that wrote it. */
+  read: base
+    .input(z.object({ messageId: z.number().int().positive() }))
+    .handler(async ({ context: { db, voices }, input, signal }) => {
+      const where = eq(messages.id, input.messageId);
+      const message = requireRow(db.select().from(messages).where(where).get());
+      const bot = message.botId
+        ? db.select().from(bots).where(eq(bots.id, message.botId)).get()
+        : undefined;
+      const words = speakable(message.text).trim();
+      if (!words) throw new ORPCError("CONFLICT", { message: "There is nothing to read." });
+      const sound = await voices.speak(bot?.voice ?? { kind: "system", name: "" }, words, signal);
+      return new File([new Uint8Array(writeWav(sound))], "message.wav", { type: "audio/wav" });
+    }),
   choose: base
     .input(
       z.object({

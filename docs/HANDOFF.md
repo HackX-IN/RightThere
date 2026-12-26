@@ -19,8 +19,21 @@ released. Mac testing is 27 December.
 - **ClickUp SyncUp, from the app:** joined with its face, answered and answered a follow-up, left once alone.
 - Telegram with an approval, microphone notes, a voice message, one Codex chat, paste and drag-and-drop (the owner's tests).
 
+## Now being tested
+
+- Installed app, 26 December: read aloud works (about 10 s to start on a long message); Codex and Gemini
+  replied; OpenRouter is connected but its free models were out of allowance.
+- Composio lapsed because no renewable sign-in was asked for (`offline_access`); fixed. The owner presses
+  **Sign in again** on the Connectors page, then: list accounts, and read-only checks of Gmail, Calendar,
+  Notion and ClickUp (workspace "Right There").
+- Gemini's model list includes models that cannot chat (live, research, translate): filter them.
+
 ## Built, not tried for real
 
+- Several accounts per app through Composio, and disconnecting one: its answers are searched, not parsed
+  to a published shape (`composio.ts`).
+- Read aloud on a bot's message, sign-in buttons in the chat (`#setup-meet`, `#setup-clickup`,
+  `#connect-gmail`), and the app keeping on when its window is closed by default.
 - One bot sign-in profile for Meet and ClickUp: ClickUp needs signing in once more. Signing out of one site
   while keeping the other has never run.
 - The ClickUp chat notice from the app (it posted from a test script).

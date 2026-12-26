@@ -7,6 +7,24 @@ import { desktop } from "../lib/desktop.ts";
 /** After this the owner has gone on to something else. */
 const GIVE_UP_MS = 10 * 60_000;
 
+/**
+ * A browser lets a page open a tab only while the press is still fresh, so the tab is opened first
+ * and sent on once the address is known. The desktop app hands every link to the owner's browser.
+ */
+export function openLater() {
+  const tab = desktop ? null : window.open("", "_blank");
+  return {
+    open(url: string) {
+      if (!tab) window.open(url, "_blank", "noreferrer");
+      else {
+        tab.opener = null;
+        tab.location.href = url;
+      }
+    },
+    close: () => tab?.close(),
+  };
+}
+
 /** Composio's connection, once its tools are known. */
 export function useComposio() {
   return useTools().data?.find((source) => isComposio(source) && source.tools.length > 0);
@@ -26,28 +44,22 @@ export function useConnect() {
   const start = async () => {
     setProblem(null);
     setState("busy");
-    // A browser lets a page open a tab only while the press is still fresh.
-    const tab = desktop ? null : window.open("", "_blank");
-    let used = false;
+    const tab = openLater();
     try {
       const result = await api.tools.connect({ origin: location.origin });
       if (result.state === "sign_in") {
-        used = true;
         setUrl(result.url);
         setState("waiting");
-        if (tab) {
-          tab.opener = null;
-          tab.location.href = result.url;
-        } else window.open(result.url, "_blank", "noreferrer");
-      } else {
-        setState("idle");
-        await queries.invalidateQueries({ queryKey: ["tools"] });
+        tab.open(result.url);
+        return;
       }
+      setState("idle");
+      await queries.invalidateQueries({ queryKey: ["tools"] });
     } catch (error) {
       setProblem(errorText(error, `Could not connect ${COMPOSIO.name}.`));
       setState("idle");
     }
-    if (!used) tab?.close();
+    tab.close();
   };
 
   useEffect(() => {

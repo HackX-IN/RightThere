@@ -1,25 +1,29 @@
 import { COMPOSIO, COMPOSIO_APPS } from "@rightthere/server/app-catalog";
-import { Check, ExternalLink, LoaderCircle } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { ExternalLink, LoaderCircle, Plus, X } from "lucide-react";
+import { useState } from "react";
 import { api, errorText, type ToolSource } from "../lib/api.ts";
-import { desktop } from "../lib/desktop.ts";
 import { AppLogo } from "../ui/app-logo.tsx";
 import { Button } from "../ui/button.tsx";
-import { FormLink } from "../ui/form.tsx";
+import { ConfirmInline } from "../ui/confirm-inline.tsx";
+import { openLater } from "./connect.ts";
 
 const DASHBOARD = "https://dashboard.composio.dev";
 const FIRST = ["gmail", "calendar", "drive", "slack", "notion", "github", "linear", "clickup"];
-/** What was seen connected, so that the page does not ask Composio about every app each time. */
-const REMEMBERED = "composio-connected";
 
-const remembered = (): string[] => {
-  try {
-    const saved: unknown = JSON.parse(localStorage.getItem(REMEMBERED) ?? "[]");
-    return Array.isArray(saved) ? saved.filter((one) => typeof one === "string") : [];
-  } catch {
-    return [];
-  }
-};
+type App = (typeof COMPOSIO_APPS)[number];
+
+/** The connected accounts, asked for when the page opens and when the owner comes back to it. */
+export function useAccounts(sourceId: string | undefined) {
+  return useQuery({
+    queryKey: ["composio-accounts", sourceId],
+    queryFn: () => api.tools.composioAccounts({ id: sourceId ?? "" }),
+    enabled: sourceId !== undefined,
+    staleTime: 30_000,
+    refetchOnWindowFocus: "always",
+    retry: false,
+  });
+}
 
 /** Before Composio is connected: what it is for, and one button. */
 export function ComposioWelcome({ busy, onConnect }: { busy: boolean; onConnect: () => void }) {
@@ -45,7 +49,7 @@ export function ComposioWelcome({ busy, onConnect }: { busy: boolean; onConnect:
   );
 }
 
-/** The apps to connect through Composio, once it is signed in. */
+/** The apps to connect through Composio, once it is signed in. Each can have several accounts. */
 export function ComposioApps({
   source,
   words,
@@ -55,61 +59,7 @@ export function ComposioApps({
   words: string;
   onManage: () => void;
 }) {
-  const [connected, setConnected] = useState(remembered);
-  const [waiting, setWaiting] = useState<{ slug: string; url: string } | null>(null);
-  const [busy, setBusy] = useState<string | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
-
-  const ask = useCallback(
-    async (slug: (typeof COMPOSIO_APPS)[number]["slug"]) => {
-      const answer = await api.tools.connectComposio({ id: source.id, app: slug });
-      if (answer.state === "sign_in") setWaiting({ slug, url: answer.url });
-      else if (answer.state === "connected") {
-        setWaiting(null);
-        setConnected((all) => {
-          const next = [...new Set([...all, slug])];
-          localStorage.setItem(REMEMBERED, JSON.stringify(next));
-          return next;
-        });
-      }
-      return answer;
-    },
-    [source.id],
-  );
-
-  // Coming back from the browser is the moment to look again.
-  useEffect(() => {
-    const app = COMPOSIO_APPS.find(({ slug }) => slug === waiting?.slug);
-    if (!app) return;
-    const look = () => void ask(app.slug).catch(() => undefined);
-    addEventListener("focus", look);
-    return () => removeEventListener("focus", look);
-  }, [waiting?.slug, ask]);
-
-  const connect = async (slug: (typeof COMPOSIO_APPS)[number]["slug"]) => {
-    setProblem(null);
-    setBusy(slug);
-    // A browser lets a page open a tab only while the press is still fresh.
-    const tab = desktop ? null : window.open("", "_blank");
-    let used = false;
-    try {
-      const answer = await ask(slug);
-      if (answer.state === "sign_in") {
-        used = true;
-        if (tab) {
-          tab.opener = null;
-          tab.location.href = answer.url;
-        } else window.open(answer.url, "_blank", "noreferrer");
-      } else if (answer.state === "unknown") {
-        setProblem("Composio did not say. Connect it on Composio's page.");
-      }
-    } catch (error) {
-      setProblem(errorText(error, "It did not connect. Try again."));
-    }
-    if (!used) tab?.close();
-    setBusy(null);
-  };
-
+  const accounts = useAccounts(source.id);
   const shown = COMPOSIO_APPS.filter(({ name }) => name.toLowerCase().includes(words));
   return (
     <section>
@@ -119,51 +69,24 @@ export function ComposioApps({
           Manage Composio
         </Button>
       </div>
-      {problem ? (
-        <p role="alert" className="mb-2.5 px-4 text-body-sm text-danger">
-          {problem}
-        </p>
+      {accounts.isError ? (
+        <div className="mb-2.5 flex flex-wrap items-center gap-3 px-4">
+          <p role="alert" className="text-body-sm text-danger">
+            {errorText(accounts.error, "Could not ask Composio which accounts are connected.")}
+          </p>
+          <SignInAgain sourceId={source.id} />
+        </div>
       ) : null}
-      <ul className="grid grid-cols-3 gap-2.5 lg:grid-cols-4">
-        {shown.map(({ slug, name, logo }) => (
-          <li
-            key={slug}
-            className="settings-card flex flex-col items-center gap-2.5 rounded-xl bg-menu px-3 py-4 text-center"
-          >
-            <AppLogo id={logo} />
-            <span className="text-body-sm font-medium text-balance">{name}</span>
-            {connected.includes(slug) ? (
-              <span className="mt-auto flex h-7 items-center gap-1 text-body-sm text-success">
-                <Check aria-hidden="true" className="size-4" /> Connected
-              </span>
-            ) : (
-              <Button
-                variant="secondary"
-                size="sm"
-                className="mt-auto"
-                aria-label={`Connect ${name}`}
-                tip={false}
-                disabled={busy === slug}
-                onClick={() => void connect(slug)}
-              >
-                {busy === slug ? (
-                  <LoaderCircle aria-hidden="true" className="animate-spin" />
-                ) : waiting?.slug === slug ? (
-                  "Again"
-                ) : (
-                  "Connect"
-                )}
-              </Button>
-            )}
-          </li>
+      <ul className="grid grid-cols-2 gap-2.5 lg:grid-cols-3">
+        {shown.map((app) => (
+          <AppCard
+            key={app.slug}
+            app={app}
+            sourceId={source.id}
+            accounts={accounts.data?.[app.slug] ?? []}
+          />
         ))}
       </ul>
-      {waiting ? (
-        <p role="status" className="mt-2.5 px-4 text-body-sm">
-          Allow access in your browser, then come back.{" "}
-          <FormLink href={waiting.url}>Open the page again</FormLink>
-        </p>
-      ) : null}
       <p className="mt-3 px-4 text-body-sm text-ink-secondary">
         <a
           className="inline-flex items-center gap-1 underline underline-offset-2"
@@ -176,5 +99,153 @@ export function ComposioApps({
         </a>
       </p>
     </section>
+  );
+}
+
+function SignInAgain({ sourceId }: { sourceId: string }) {
+  const [problem, setProblem] = useState<string | null>(null);
+  const start = async () => {
+    const tab = openLater();
+    setProblem(null);
+    try {
+      const { url } = await api.tools.signIn({ id: sourceId, origin: location.origin });
+      if (url) tab.open(url);
+      else tab.close();
+    } catch (error) {
+      tab.close();
+      setProblem(errorText(error, "It did not open. Try again."));
+    }
+  };
+  return (
+    <>
+      <Button variant="secondary" size="sm" onClick={() => void start()}>
+        Sign in again
+      </Button>
+      {problem ? (
+        <span role="alert" className="text-body-sm text-danger">
+          {problem}
+        </span>
+      ) : null}
+    </>
+  );
+}
+
+function AppCard({
+  app,
+  sourceId,
+  accounts,
+}: {
+  app: App;
+  sourceId: string;
+  accounts: { id: string; name: string }[];
+}) {
+  const queries = useQueryClient();
+  const [busy, setBusy] = useState(false);
+  const [page, setPage] = useState<string | null>(null);
+  const [removing, setRemoving] = useState<string | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+
+  const run = async (work: () => Promise<void>) => {
+    setProblem(null);
+    setBusy(true);
+    try {
+      await work();
+    } catch (error) {
+      setProblem(errorText(error, "That did not work. Try again."));
+    }
+    setBusy(false);
+  };
+  const add = () => {
+    const tab = openLater();
+    void run(async () => {
+      try {
+        const { url } = await api.tools.composioAdd({ id: sourceId, app: app.slug });
+        setPage(url);
+        tab.open(url);
+      } catch (error) {
+        tab.close();
+        throw error;
+      }
+    });
+  };
+  const remove = (accountId: string) =>
+    run(async () => {
+      await api.tools.composioRemove({ id: sourceId, app: app.slug, accountId });
+      setRemoving(null);
+      await queries.invalidateQueries({ queryKey: ["composio-accounts"] });
+    });
+
+  return (
+    <li className="settings-card flex flex-col gap-2.5 rounded-xl bg-menu p-3.5">
+      <span className="flex items-center gap-2.5">
+        <AppLogo id={app.logo} />
+        <span className="min-w-0 flex-1 text-body-sm font-medium text-balance">{app.name}</span>
+      </span>
+      {accounts.length > 0 ? (
+        <ul className="space-y-1">
+          {accounts.map((account, index) => {
+            const name = account.name || `Account ${index + 1}`;
+            return (
+              <li key={account.id} className="flex items-center gap-1.5 text-body-sm">
+                <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-success" />
+                <span className="min-w-0 flex-1 truncate text-ink-secondary">{name}</span>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label={`Disconnect ${name} from ${app.name}`}
+                  onClick={() => setRemoving(account.id)}
+                >
+                  <X />
+                </Button>
+              </li>
+            );
+          })}
+        </ul>
+      ) : null}
+      <ConfirmInline
+        asking={removing !== null}
+        question="Disconnect this account?"
+        description="Your bots lose access to it in Composio."
+        confirmLabel="Disconnect"
+        busy={busy}
+        onConfirm={() => void (removing && remove(removing))}
+        onCancel={() => setRemoving(null)}
+      >
+        <Button
+          variant="secondary"
+          size="sm"
+          className="mt-auto"
+          aria-label={accounts.length ? `Add another ${app.name} account` : `Connect ${app.name}`}
+          tip={false}
+          disabled={busy}
+          onClick={add}
+        >
+          {busy ? (
+            <LoaderCircle aria-hidden="true" className="animate-spin" />
+          ) : accounts.length ? (
+            <>
+              <Plus aria-hidden="true" /> Add account
+            </>
+          ) : (
+            "Connect"
+          )}
+        </Button>
+      </ConfirmInline>
+      {page ? (
+        <a
+          className="text-body-sm underline underline-offset-2"
+          href={page}
+          target="_blank"
+          rel="noreferrer"
+        >
+          Open the page again
+        </a>
+      ) : null}
+      {problem ? (
+        <p role="alert" className="text-body-sm text-danger">
+          {problem}
+        </p>
+      ) : null}
+    </li>
   );
 }

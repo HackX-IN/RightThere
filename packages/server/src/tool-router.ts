@@ -16,6 +16,16 @@ const secret = z
 /** Only the app that holds the access key can answer, so this is the owner. */
 const OWNER = "owner, in the app";
 
+const app = z.enum(COMPOSIO_APPS.map(({ slug }) => slug));
+
+function done({ status, result }: { status: string; result: string }): string {
+  // The page shows the message of a conflict. Composio's own words say what it did not accept.
+  if (status !== "done") {
+    throw new ORPCError("CONFLICT", { message: `Composio said: ${result.slice(0, 300)}` });
+  }
+  return result;
+}
+
 export const toolRoutes = {
   list: base.handler(({ context: { toolSettings } }) => toolSettings.list()),
   programs: base.handler(({ context: { toolSettings } }) => toolSettings.programs()),
@@ -76,14 +86,27 @@ export const toolRoutes = {
       if (!origins.includes(input.origin)) throw new ORPCError("BAD_REQUEST");
       return { url: (await toolSettings.startSignIn(input.id, input.origin)) ?? null };
     }),
-  connectComposio: base
-    .input(z.object({ id, app: z.enum(COMPOSIO_APPS.map(({ slug }) => slug)) }))
+  /** The accounts that are connected in Composio, for every app on its page. */
+  composioAccounts: base
+    .input(z.object({ id }))
     .handler(async ({ context: { toolbox }, input, signal }) => {
-      const { status, result } = await toolbox.connectComposio(input.id, input.app, signal);
-      if (status !== "done") {
-        throw new ORPCError("BAD_REQUEST", { message: "Composio did not answer. Try again." });
-      }
-      return readComposioAnswer(result);
+      const list = COMPOSIO_APPS.map(({ slug }) => ({ name: slug, action: "list" as const }));
+      return readComposioAnswer(done(await toolbox.composio(input.id, list, signal))).accounts;
+    }),
+  /** Asks for a new connection, and answers with the page where the owner allows it. */
+  composioAdd: base
+    .input(z.object({ id, app }))
+    .handler(async ({ context: { toolbox }, input, signal }) => {
+      const add = [{ name: input.app, action: "add" as const }];
+      const { url } = readComposioAnswer(done(await toolbox.composio(input.id, add, signal)));
+      if (!url) throw new ORPCError("CONFLICT", { message: "Composio gave no page to open." });
+      return { url };
+    }),
+  composioRemove: base
+    .input(z.object({ id, app, accountId: z.string().regex(/^[\w-]{1,120}$/) }))
+    .handler(async ({ context: { toolbox }, input, signal }) => {
+      const remove = { name: input.app, action: "remove" as const, account_id: input.accountId };
+      done(await toolbox.composio(input.id, [remove], signal));
     }),
   setRule: base
     .input(z.object({ id, tool: z.string().max(200), rule: z.enum(["ask", "allow", "off"]) }))

@@ -21,7 +21,7 @@ it("keeps the owner's choices, and starts over when the file is damaged", () => 
   expect(choices.read()).toMatchObject({ background: true, zoom: 1.5, login: false });
   expect(readdirSync(dir)).toEqual(["choices.json"]);
   writeFileSync(join(dir, "choices.json"), '{"background":tr');
-  expect(choices.read()).toMatchObject({ background: false, zoom: 1 });
+  expect(choices.read()).toMatchObject({ background: true, zoom: 1 });
   choices.save({ background: true });
   expect(choices.read().background).toBe(true);
 });

@@ -534,10 +534,10 @@ export class Toolbox {
    * Reads something because the owner opened a page that shows it. No bot can reach this, and a tool
    * that changes anything is refused here whatever its rule is.
    */
-  /** Asks Composio to connect one app, because the owner pressed its button. Nothing else runs. */
-  async connectComposio(
+  /** What the owner does to their accounts on Composio's page: list, add or remove. */
+  async composio(
     sourceId: string,
-    app: string,
+    toolkits: { name: string; action: "list" | "add" | "remove"; account_id?: string }[],
     signal?: AbortSignal,
   ): Promise<{ status: "done" | "failed" | "unknown"; result: string }> {
     const source = this.sources().find(({ id }) => id === sourceId);
@@ -546,11 +546,13 @@ export class Toolbox {
     if (!source || !isComposio(source) || !tool || tool.rule === "off") {
       throw new ToolboxError("Connect Composio first.");
     }
+    const looks = toolkits.every(({ action }) => action === "list");
     const id = this.#log({
       ...{ bot: "RightThere", source: source.name, tool: COMPOSIO_CONNECT },
-      ...{ decision: "approved", by: "owner, in the app", result: "started" },
+      decision: looks ? "allowed" : "approved",
+      ...{ by: "owner, in the app", result: "started" },
     });
-    const answer = await this.#run(sourceId, tool, { toolkits: [app] }, undefined, signal);
+    const answer = await this.#run(sourceId, tool, { toolkits }, undefined, signal);
     this.#db.update(auditLog).set({ result: answer.status }).where(eq(auditLog.id, id)).run();
     return answer;
   }

@@ -1,23 +1,92 @@
 import { COMPOSIO, COMPOSIO_APPS } from "@rightthere/server/app-catalog";
+import { useQuery } from "@tanstack/react-query";
 import { Check, LoaderCircle } from "lucide-react";
-import { api, useBots, useSave, useThreads } from "../lib/api.ts";
-import { useConnect, WAITING_TEXT } from "../settings/connect.ts";
+import { useState } from "react";
+import { api, errorText, useBots, useSave, useThreads } from "../lib/api.ts";
+import { useAccounts } from "../settings/composio.tsx";
+import { openLater, useConnect, WAITING_TEXT } from "../settings/connect.ts";
 import { useOpenThreadId } from "../shell/route.ts";
 import { AppLogo } from "../ui/app-logo.tsx";
 import { Button } from "../ui/button.tsx";
 
-/** Whether a link such as `#connect-composio` is a bot's offer. Messages from before name an app. */
-export const offersConnect = (href: string): boolean =>
-  href === `#connect-${COMPOSIO.id}` ||
-  COMPOSIO_APPS.some(
+type Offer =
+  | { kind: "composio"; app?: (typeof COMPOSIO_APPS)[number] }
+  | { kind: "meeting"; site: "meet" | "clickup" };
+
+/**
+ * What a bot's link such as `#connect-gmail` or `#setup-meet` offers. Only these few exact links
+ * make a card, and the card only ever shows our own words.
+ */
+export function offerOf(href: string): Offer | undefined {
+  if (href === "#setup-meet") return { kind: "meeting", site: "meet" };
+  if (href === "#setup-clickup") return { kind: "meeting", site: "clickup" };
+  if (href === `#connect-${COMPOSIO.id}`) return { kind: "composio" };
+  const app = COMPOSIO_APPS.find(
     ({ slug, logo }) => href === `#connect-${slug}` || href === `#connect-${logo}`,
   );
+  return app && { kind: "composio", app };
+}
+
+export function OfferCard({ offer }: { offer: Offer }) {
+  return offer.kind === "meeting" ? (
+    <MeetingSignInCard site={offer.site} />
+  ) : (
+    <ConnectCard app={offer.app} />
+  );
+}
+
+/** Signs the bot in to a meeting site from the chat, so that nobody has to look for the setting. */
+function MeetingSignInCard({ site }: { site: "meet" | "clickup" }) {
+  const account = useQuery({
+    queryKey: ["meeting-accounts"],
+    queryFn: () => api.meetings.accounts(),
+    refetchInterval: (query) =>
+      Object.values(query.state.data ?? {}).some((one) => one.signingIn) ? 2000 : false,
+  }).data?.[site];
+  const signIn = useSave(() => api.meetings.signIn({ site }));
+  const name = site === "meet" ? "Google, for Meet" : "ClickUp, for SyncUps";
+  return (
+    <span className="connect-card">
+      <span className="flex items-center gap-3">
+        <AppLogo id={site} />
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-body font-medium text-ink">{name}</span>
+          <span className="block text-body-sm text-ink-secondary">
+            {account?.signedIn
+              ? "Signed in. Ask me to join again."
+              : account?.signingIn
+                ? "Sign in in the Chrome window, then close that window."
+                : "Sign in once with the account your bot joins with."}
+          </span>
+        </span>
+        {account?.signedIn ? (
+          <Check aria-label="Signed in" className="size-4 shrink-0 text-success" />
+        ) : (
+          <Button
+            size="sm"
+            aria-label={`Sign in to ${name}`}
+            tip={false}
+            disabled={account?.signingIn || signIn.isPending}
+            onClick={() => signIn.mutate(undefined)}
+          >
+            {account?.signingIn ? "Waiting…" : "Sign in"}
+          </Button>
+        )}
+      </span>
+      {signIn.isError ? (
+        <span role="alert" className="mt-2.5 block text-body-sm text-danger">
+          {errorText(signIn.error, "It did not open. Try again.")}
+        </span>
+      ) : null}
+    </span>
+  );
+}
 
 /**
  * A bot can only put this card into the chat. The owner presses the button. Only elements that may
  * stand inside a paragraph, because the link that it replaces does.
  */
-export function ConnectCard() {
+function ConnectCard({ app }: { app?: (typeof COMPOSIO_APPS)[number] | undefined }) {
   const { source, state, url, problem, start, cancel } = useConnect();
   const waiting = state === "waiting";
   const done = source !== undefined && !waiting;
@@ -29,6 +98,7 @@ export function ConnectCard() {
   const turnOn = useSave((botId: string) =>
     api.tools.setBot({ id: source?.id ?? "", botId, on: true }),
   );
+  if (app && done && !off) return <AddAppCard app={app} sourceId={source.id} />;
   return (
     <span className="connect-card">
       <span className="flex items-center gap-3">
@@ -77,6 +147,70 @@ export function ConnectCard() {
       ) : (
         <span className="mt-2.5 block text-body-sm text-ink-secondary">{COMPOSIO.help}</span>
       )}
+      {problem ? (
+        <span role="alert" className="mt-2.5 block text-body-sm text-danger">
+          {problem}
+        </span>
+      ) : null}
+    </span>
+  );
+}
+
+function AddAppCard({ app, sourceId }: { app: (typeof COMPOSIO_APPS)[number]; sourceId: string }) {
+  const accounts = useAccounts(sourceId).data?.[app.slug] ?? [];
+  const [busy, setBusy] = useState(false);
+  const [page, setPage] = useState<string | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const add = async () => {
+    const tab = openLater();
+    setBusy(true);
+    setProblem(null);
+    try {
+      const { url } = await api.tools.composioAdd({ id: sourceId, app: app.slug });
+      setPage(url);
+      tab.open(url);
+    } catch (error) {
+      tab.close();
+      setProblem(errorText(error, "It did not connect. Try again."));
+    }
+    setBusy(false);
+  };
+  return (
+    <span className="connect-card">
+      <span className="flex items-center gap-3">
+        <AppLogo id={app.logo} />
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-body font-medium text-ink">{app.name}</span>
+          <span className="block truncate text-body-sm text-ink-secondary">
+            {accounts.length > 0
+              ? `Connected${accounts[0]?.name ? `: ${accounts.map(({ name }) => name).join(", ")}` : ""}`
+              : "Allow access once, in your browser."}
+          </span>
+        </span>
+        <Button
+          size="sm"
+          variant={accounts.length ? "secondary" : "default"}
+          aria-label={accounts.length ? `Add another ${app.name} account` : `Connect ${app.name}`}
+          tip={false}
+          disabled={busy}
+          onClick={() => void add()}
+        >
+          {busy ? (
+            <LoaderCircle aria-hidden="true" className="animate-spin" />
+          ) : accounts.length ? (
+            "Add account"
+          ) : (
+            "Connect"
+          )}
+        </Button>
+      </span>
+      {page ? (
+        <span className="mt-2.5 block text-body-sm text-ink-secondary">
+          <a href={page} target="_blank" rel="noreferrer">
+            Open the page again
+          </a>
+        </span>
+      ) : null}
       {problem ? (
         <span role="alert" className="mt-2.5 block text-body-sm text-danger">
           {problem}

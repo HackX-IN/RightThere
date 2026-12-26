@@ -63,7 +63,8 @@ export class Choices {
       return saved.parse(JSON.parse(readFileSync(this.#file(), "utf8")));
     } catch {
       // Nothing chosen yet.
-      return { background: false, zoom: 1, updates: true };
+      // Schedules, Telegram and meetings need the app to go on when its window is closed.
+      return { background: true, zoom: 1, updates: true };
     }
   }
 

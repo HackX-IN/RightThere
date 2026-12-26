@@ -1,23 +1,70 @@
-/** The one Composio tool that the app itself calls, when the owner presses Connect on an app. */
+import { COMPOSIO_APPS } from "./app-catalog.ts";
+
+/** The one Composio tool that the app itself calls, for what the owner does on its page. */
 export const COMPOSIO_CONNECT = "COMPOSIO_MANAGE_CONNECTIONS";
 
-export type ComposioAnswer =
-  { state: "connected" } | { state: "sign_in"; url: string } | { state: "unknown" };
+export interface ComposioAccount {
+  id: string;
+  /** The owner's own name for it, or its address. Empty when Composio gives neither. */
+  name: string;
+}
 
-/**
- * Reads Composio's answer. Its exact shape is not published, so only two things are taken from it:
- * a link to allow access, and whether a connection is active. A link is opened only when it is
- * Composio's own, because the text comes from outside.
- */
-export function readComposioAnswer(text: string): ComposioAnswer {
+export interface ComposioAnswer {
+  /** The connected accounts of each app that the answer names. */
+  accounts: Record<string, ComposioAccount[]>;
+  /** Where the owner allows access, when a new connection was asked for. */
+  url?: string;
+}
+
+const SLUGS: ReadonlySet<string> = new Set(COMPOSIO_APPS.map(({ slug }) => slug));
+const WORKING = /^(active|connected)$/i;
+
+const word = (value: unknown): string => (typeof value === "string" ? value.slice(0, 120) : "");
+
+/** A link is opened only when it is Composio's own, because the text comes from outside. */
+function allowLink(text: string): string | undefined {
   for (const [found] of text.matchAll(/https:\/\/[^\s"'<>)\]\\]+/g)) {
     const url = URL.parse(found);
     const host = url?.hostname ?? "";
     if (url && !url.username && (host === "composio.dev" || host.endsWith(".composio.dev"))) {
-      return { state: "sign_in", url: url.href };
+      return url.href;
     }
   }
-  const active =
-    /"(status|connection_status)"\s*:\s*"active"|"has_active_connection"\s*:\s*true|"active_connections"\s*:\s*[1-9]/i;
-  return active.test(text) ? { state: "connected" } : { state: "unknown" };
+  return undefined;
+}
+
+/**
+ * Reads Composio's answer. Its exact shape is not published, so it is searched rather than
+ * expected: an account is an object with an identifier and a working state, under the app's name.
+ */
+export function readComposioAnswer(text: string): ComposioAnswer {
+  const accounts: ComposioAnswer["accounts"] = {};
+  const walk = (node: unknown, app: string, depth: number): void => {
+    if (depth > 12 || node === null || typeof node !== "object") return;
+    if (Array.isArray(node)) {
+      for (const one of node) walk(one, app, depth + 1);
+      return;
+    }
+    const fields = node as Record<string, unknown>;
+    const toolkit = word(fields.toolkit).toLowerCase();
+    const here = SLUGS.has(toolkit) ? toolkit : app;
+    const id = word(fields.account_id) || word(fields.connected_account_id) || word(fields.id);
+    if (here && id && WORKING.test(word(fields.status))) {
+      const user = (fields.user_info ?? {}) as Record<string, unknown>;
+      const name = word(fields.alias) || word(user.email) || word(fields.email);
+      const known = accounts[here] ?? [];
+      if (!known.some((one) => one.id === id)) accounts[here] = [...known, { id, name }];
+    }
+    for (const [key, value] of Object.entries(fields)) {
+      walk(value, SLUGS.has(key.toLowerCase()) ? key.toLowerCase() : here, depth + 1);
+    }
+  };
+  const start = text.indexOf("{");
+  try {
+    walk(JSON.parse(text.slice(start, text.lastIndexOf("}") + 1)), "", 0);
+  } catch {
+    // Not JSON: only a link can be taken from it.
+  }
+  const url = allowLink(text);
+  return { accounts, ...(url && { url }) };
 }

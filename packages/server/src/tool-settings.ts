@@ -171,7 +171,7 @@ export class ToolSettings {
       return { state: "connected", id: old };
     }
     const id = old ?? this.#addComposio();
-    const url = await this.#signIns.start(id, COMPOSIO.address, origin);
+    const url = await this.#signIns.start(id, COMPOSIO.address, origin, COMPOSIO.scope);
     if (url) return { state: "sign_in", url };
     await this.refresh(id, signal);
     return { state: "connected", id };
@@ -291,7 +291,8 @@ export class ToolSettings {
   startSignIn(id: string, origin: string): Promise<string | undefined> {
     const source = this.#require(id);
     if (source.kind !== "mcp") throw new ToolboxError("This tool needs no sign-in.");
-    return this.#signIns.start(id, source.target, origin);
+    const scope = isComposio(source) ? COMPOSIO.scope : undefined;
+    return this.#signIns.start(id, source.target, origin, scope);
   }
 
   async finishSignIn(query: URLSearchParams): Promise<void> {

@@ -6,6 +6,8 @@ export const COMPOSIO = {
   name: "Composio",
   about: "Hundreds of apps through your own Composio account",
   address: "https://connect.composio.dev/mcp",
+  /** Without `offline_access` the sign-in lapses after a while and cannot be renewed. */
+  scope: "openid profile email offline_access",
   help: "Composio is a company of its own. What your bots read and send through it passes through its servers, and it keeps your sign-ins to those apps there. Running an action always asks you first.",
   /** Shown before the sign-in. */
   steps: [
@@ -19,7 +21,7 @@ export const COMPOSIO = {
    * Tools that run whatever they are handed, so one "always allow" would allow every action of
    * every app behind them. They ask every time.
    */
-  runs: /execute|workbench|bash/i,
+  runs: /execute|workbench|bash|manage|use_skill/i,
 };
 
 export const isComposio = ({ kind, target }: { kind: string; target: string }): boolean =>
