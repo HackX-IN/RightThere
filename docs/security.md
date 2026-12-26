@@ -107,3 +107,5 @@ content are not stored in it.
 ## Reporting a problem
 
 See [SECURITY.md](../SECURITY.md).
+| A connector gateway runs any action through one tool | Composio's tools that execute, or run code on its side, can never be set to "always allow"; the approval card shows the action and its arguments. The sign-in page says that data passes through Composio |
+| The bot’s sign-ins are read from its browser profile | One profile under the data folder, used by the bot and the owner’s sign-in window only, never at once; bots’ own browsers use other profiles; signing out clears that site, and the last sign-out removes the folder; it is not in backups |

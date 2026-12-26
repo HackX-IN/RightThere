@@ -331,63 +331,6 @@ export function FormSelect<T extends string>({
   );
 }
 
-/** Two or three answers, side by side. With a line about each, they are cards. */
-export function FormChoice<T extends string>({
-  value,
-  options,
-  onValueChange,
-}: {
-  value: T;
-  options: readonly { value: T; label: string; about?: string; icon?: ReactNode }[];
-  onValueChange: (value: T) => void;
-}) {
-  const name = useId();
-  const cards = options.some(({ about }) => about);
-  return (
-    <div
-      className={
-        cards
-          ? "grid gap-2 sm:grid-cols-2"
-          : "grid h-9 auto-cols-fr grid-flow-col gap-0.5 rounded-lg bg-ink/[0.06] p-0.5"
-      }
-    >
-      {options.map((option) => (
-        <label
-          key={option.value}
-          className={cn(
-            "relative flex transition-colors duration-[120ms] has-focus-visible:outline-2 has-focus-visible:outline-focus",
-            cards
-              ? "gap-3 rounded-lg border border-input p-3 hover:bg-ink/[0.03] has-checked:border-ink has-checked:bg-ink/[0.04]"
-              : "items-center justify-center rounded-md text-body-sm font-medium text-ink-secondary hover:text-ink has-checked:bg-segment has-checked:text-ink has-checked:shadow-sm",
-          )}
-        >
-          <input
-            type="radio"
-            name={name}
-            aria-label={option.label}
-            className="absolute inset-0 size-full cursor-pointer opacity-0"
-            checked={option.value === value}
-            onChange={() => onValueChange(option.value)}
-          />
-          {option.icon ? (
-            <span aria-hidden="true" className="mt-px text-ink-secondary [&_svg]:size-[18px]">
-              {option.icon}
-            </span>
-          ) : null}
-          <span className="min-w-0">
-            <span className={cards ? "block text-body text-ink" : undefined}>{option.label}</span>
-            {option.about ? (
-              <span className="mt-0.5 block text-body-sm text-pretty text-ink-secondary">
-                {option.about}
-              </span>
-            ) : null}
-          </span>
-        </label>
-      ))}
-    </div>
-  );
-}
-
 /** Below every key and token that is saved. */
 export const SECRET_NOTE = (
   <span className="flex gap-1.5">

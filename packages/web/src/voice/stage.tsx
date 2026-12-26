@@ -21,8 +21,6 @@ export const STAGE_TITLE =
 export const STAGE_ASIDE =
   "flex min-h-0 min-w-0 flex-col overflow-hidden rounded-xl bg-panel p-4 max-sm:h-[45%] sm:w-[clamp(288px,25vw,380px)] sm:shrink-0 xl:p-5";
 export const STAGE_CONTROL = "shrink-0 gap-2 rounded-full px-4 max-[820px]:px-3";
-export const PRESSED = "border-transparent bg-ink text-app hover:bg-ink hover:opacity-90";
-
 export function Elapsed({ from }: { from: number }) {
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
@@ -82,21 +80,6 @@ export function Tile({
         </span>
       </div>
     </li>
-  );
-}
-
-/** Five bars that follow the owner's voice. */
-export function LevelMeter({ level }: { level: number }) {
-  return (
-    <span aria-hidden="true" className="flex h-4 items-center gap-[2px]">
-      {[0.5, 0.8, 1, 0.7, 0.45].map((weight) => (
-        <span
-          key={weight}
-          className="w-[3px] rounded-full bg-success transition-[height] duration-100"
-          style={{ height: `${Math.round(3 + level * weight * 13)}px` }}
-        />
-      ))}
-    </span>
   );
 }
 

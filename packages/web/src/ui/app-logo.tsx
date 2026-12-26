@@ -1,4 +1,4 @@
-import { CalendarClock, Globe, type LucideIcon, NotebookPen, Palette } from "lucide-react";
+import { Blocks, CalendarClock, Globe, type LucideIcon, NotebookPen, Palette } from "lucide-react";
 import type { ReactNode } from "react";
 import {
   siAirtable,
@@ -163,6 +163,7 @@ const LOGOS: Record<string, ReactNode> = {
   // A word that nobody could read this small.
   calcom: <CalendarClock className="text-ink-secondary" strokeWidth={1.75} />,
   // Their marks are not free to use.
+  composio: <Blocks className="text-ink-secondary" strokeWidth={1.75} />,
   canva: <Palette className="text-ink-secondary" strokeWidth={1.75} />,
   granola: <NotebookPen className="text-ink-secondary" strokeWidth={1.75} />,
   github: plain(siGithub),

@@ -90,15 +90,18 @@ Mark each line **Pass**, **Fail** or **Skip**, and write what you saw for every 
 | F4  | From Telegram, ask for something needing approval; answer with the buttons | It acts only after your yes, and only once    |        |
 | F5  | Write to the Telegram bot from another account                             | Ignored                                       |        |
 
-## G. Meetings (tell everyone present that bots are taking notes)
+## G. Meetings (tell everyone present that a bot is in the call)
 
-| #   | Do this                                                                      | Expect                                                            | Result |
-| --- | ---------------------------------------------------------------------------- | ----------------------------------------------------------------- | ------ |
-| G1  | Settings, Meetings: "I join, the bot listens"; play or speak for two minutes | A transcript while it runs, then notes with action items          |        |
-| G2  | Send one bot to a Google Meet you host, and admit it                         | It joins as "name - AI notes", transcript and notes are right     |        |
-| G3  | The same with three bots; say one bot's name                                 | Only that one answers; they never talk over or set each other off |        |
-| G4  | Remove one bot during the meeting                                            | The others keep listening                                         |        |
-| G5  | Repeat G2 in Microsoft Teams                                                 | As G2                                                             |        |
+| #   | Do this                                                            | Expect                                                          | Result |
+| --- | ------------------------------------------------------------------ | --------------------------------------------------------------- | ------ |
+| G1  | Settings, Meetings: sign in to Google, then ClickUp                | Both rows say "Signed in"                                       |        |
+| G2  | Paste a Meet link in a chat with a brief; allow it; let the bot in | It joins with its picture and posts that it is an AI            |        |
+| G3  | Say the bot's name with a question, then a follow-up without it    | It answers both aloud                                           |        |
+| G4  | Repeat G2 and G3 with a SyncUp's "Copy Link"                       | As G2 and G3                                                    |        |
+| G5  | Press Leave; then leave the bot alone in another call              | It goes at once; alone it goes after 90 seconds; no ghost stays |        |
+| G6  | Three bots in one Meet; say one bot's name                         | Only that one answers                                           |        |
+| G7  | "Listen to a meeting" from the + menu; speak for two minutes       | A transcript while it runs, then notes with action items        |        |
+| G8  | Sign out of ClickUp only                                           | Google stays signed in                                          |        |
 
 Speaking in meetings needs the voice model, or a Gemini or ElevenLabs voice. Without one, check notes only.
 

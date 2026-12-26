@@ -54,6 +54,7 @@ export function ToolSettings() {
   const sources = useTools();
   const [adding, setAdding] = useState<Adding>(null);
   const [openId, setOpenId] = useState<string | null>(null);
+  const [guide, setGuide] = useState<{ app: CatalogApp; go: () => void } | null>(null);
   const [group, setGroup] = useState<(typeof GROUPS)[number]>("All");
   const [words, setWords] = useState("");
   const open = sources.data?.find(({ id }) => id === openId);
@@ -110,6 +111,7 @@ export function ToolSettings() {
               app={app}
               onManage={setOpenId}
               onOwnSteps={() => setAdding(app)}
+              onGuide={(go) => setGuide({ app, go })}
               onAnother={() => setAdding({ another: app })}
             />
           ))}
@@ -167,6 +169,31 @@ export function ToolSettings() {
           Nothing fits “{words.trim()}”. Any service with an MCP address can be added under All.
         </p>
       ) : null}
+      {guide ? (
+        <Subpage
+          title={`Connect ${guide.app.name}`}
+          description={guide.app.help ?? ""}
+          leading={<AppLogo id={guide.app.id} />}
+          onBack={() => setGuide(null)}
+        >
+          <ol className="list-decimal space-y-2 px-4 pl-9 text-body-sm">
+            {guide.app.steps?.map((step) => (
+              <li key={step}>{step}</li>
+            ))}
+          </ol>
+          <div className="px-4">
+            <Button
+              size="sm"
+              onClick={() => {
+                setGuide(null);
+                guide.go();
+              }}
+            >
+              Continue
+            </Button>
+          </div>
+        </Subpage>
+      ) : null}
       {adding ? (
         <AddPage
           what={adding}
@@ -204,11 +231,13 @@ function AppTile({
   onManage,
   onOwnSteps,
   onAnother,
+  onGuide,
 }: {
   app: CatalogApp;
   onManage: (id: string) => void;
   onOwnSteps: () => void;
   onAnother: () => void;
+  onGuide: (go: () => void) => void;
 }) {
   const accounts = (useTools().data ?? []).filter((one) => appOf(one)?.id === app.id);
   const { source, state, tooLittle, url, problem, start, cancel } = useConnect(app);
@@ -231,7 +260,12 @@ function AppTile({
             size="sm"
             aria-label={waiting ? `Stop connecting ${app.name}` : `Connect ${app.name}`}
             disabled={state === "busy"}
-            onClick={() => (waiting ? cancel() : steps ? onOwnSteps() : void start())}
+            onClick={() => {
+              if (waiting) cancel();
+              else if (steps) onOwnSteps();
+              else if (app.steps) onGuide(() => void start());
+              else void start();
+            }}
           >
             {state === "busy" ? (
               <LoaderCircle aria-hidden="true" className="animate-spin" />

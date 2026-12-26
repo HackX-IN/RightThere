@@ -189,25 +189,26 @@ export function meetJoiner(
   accounts?: MeetingAccounts,
 ): JoinMeeting {
   const guests = sharedBrowser();
-  const taken = new Set<MeetingSite>();
+  // Both sites sign in within one browser profile, which one meeting at a time can use.
+  let taken = false;
   return async ({ url, name, face, notice, onHeard, onSaid, onWaiting, signal }) => {
     const link = readMeetingLink(url);
     if ("problem" in link) throw new NotStartedError(link.problem);
     const site = SITES[link.site];
     // One account can be in one place once, so a second bot comes as a guest.
     const account = accounts?.[link.site];
-    const own = account?.state().signedIn && !taken.has(link.site) ? account : undefined;
+    const own = account?.state().signedIn && !taken ? account : undefined;
     if (site.needsAccount && !own) {
       throw new NotStartedError(
-        taken.has(link.site)
+        taken
           ? "The bot's account is already in another meeting."
           : "This meeting needs your bot's account. Sign in under Settings, Meetings.",
       );
     }
-    if (own) taken.add(link.site);
+    if (own) taken = true;
     const context = own
       ? await own.open(BROWSER_ARGS).catch((error) => {
-          taken.delete(link.site);
+          taken = false;
           throw error;
         })
       : await guests.enter();
@@ -218,7 +219,7 @@ export function meetJoiner(
             .close()
             .catch(() => {})
             .then(() => {
-              taken.delete(link.site);
+              taken = false;
             })
         : guests.leave(context);
       return gone;

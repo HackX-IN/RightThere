@@ -161,17 +161,17 @@ const siteOf = (url: string): Site =>
 
 const ACCOUNTS: Record<Site, { label: string; meeting: string; needed: string; how: string }> = {
   meet: {
-    label: "Google account for Meet",
+    label: "Google, for Meet",
     meeting: "Google Meet",
     needed:
       "Meet turns away a bot without an account. Use a spare Google account, named like “Sam's AI assistant”.",
     how: "Sign in to Google in the Chrome window, then close that window.",
   },
   clickup: {
-    label: "ClickUp account for SyncUps",
+    label: "ClickUp, for SyncUps",
     meeting: "ClickUp SyncUp",
     needed:
-      "Use an account of the bot's own, invited to the channel, and name its profile as an AI assistant.",
+      "Invite the bot's account to the channel, and name its profile as an AI assistant. “Continue with Google” uses the account above.",
     how: "Sign in to ClickUp in the Chrome window, then close that window.",
   },
 };
@@ -335,7 +335,7 @@ function useAccounts() {
 /** The accounts that the bot comes into meetings with, one for each kind. */
 function BotAccounts() {
   return (
-    <SettingsGroup title="Your bot's accounts">
+    <SettingsGroup title="Your bot's sign-ins">
       <BotAccount site="meet" />
       <BotAccount site="clickup" />
     </SettingsGroup>

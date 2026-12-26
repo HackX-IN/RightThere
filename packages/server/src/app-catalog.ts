@@ -3,7 +3,7 @@ export interface CatalogApp {
   id: string;
   name: string;
   about: string;
-  group: "Google" | "Work" | "Notes" | "Design" | "Building";
+  group: "Google" | "Work" | "Notes" | "Design" | "Building" | "All-in-one";
   /** The app's own official server. */
   address: string;
   /**
@@ -16,6 +16,13 @@ export interface CatalogApp {
   tools?: { reads: string[]; changes: string[]; probe: string };
   /** What the owner has to do when there is no quicker way. */
   help?: string;
+  /** Shown before the sign-in, for an app that needs explaining. */
+  steps?: string[];
+  /**
+   * Tools that run whatever they are handed, so one "always allow" would allow every action of
+   * every app behind them. They ask every time.
+   */
+  runs?: RegExp;
 }
 
 const GOOGLE_CLIENT =
@@ -305,6 +312,23 @@ export const APPS: CatalogApp[] = [
     group: "Building",
     address: "https://huggingface.co/mcp",
     access: "sign-in",
+  },
+  {
+    id: "composio",
+    name: "Composio",
+    about: "Hundreds of apps through your own Composio account",
+    group: "All-in-one",
+    address: "https://connect.composio.dev/mcp",
+    access: "sign-in",
+    runs: /execute|workbench|bash/i,
+    help: "Composio is a company of its own. What your bots read and send through it passes through its servers, and it keeps your sign-ins to those apps there. Running an action always asks you first.",
+    steps: [
+      "Press Continue. Your browser opens Composio.",
+      "Sign up or sign in. A free account is enough to start, and heavy use is paid.",
+      "Allow RightThere and come back here. It finishes by itself.",
+      "Press Manage and choose which bots may use it.",
+      "Ask a bot, for example “Connect my Gmail with Composio”. Open the link it gives you and allow access.",
+    ],
   },
 ];
 

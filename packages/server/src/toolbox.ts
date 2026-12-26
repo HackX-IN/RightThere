@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { ToolResult, Tools } from "@rightthere/llm";
 import { and, asc, desc, eq, gt, inArray, lt } from "drizzle-orm";
-import { appIdOf } from "./app-catalog.ts";
+import { appIdOf, appOf } from "./app-catalog.ts";
 import {
   autoKind,
   MAX_AUTO_CHANGES,
@@ -62,9 +62,15 @@ const taskKey = (thread: string, bot: string, source: string, tool: string, inpu
   return JSON.stringify([thread, bot, source, tool, window ?? input]);
 };
 
-/** The programs on the owner's computer: no rule lets a bot look at or use one without asking. */
-const everyTime = ({ kind, name }: { kind: string; name: string }) =>
-  kind === "builtin" && name === "apps";
+/**
+ * What no rule lets a bot do without asking: looking at or using a program on the owner's computer,
+ * and a tool that runs any action it is handed.
+ */
+export const everyTime = (
+  source: { kind: string; name: string; target: string },
+  tool: string,
+): boolean =>
+  (source.kind === "builtin" && source.name === "apps") || appOf(source)?.runs?.test(tool) === true;
 
 /**
  * Whether a tool's name says that it only looks. A tool the owner allowed may act without saying that
@@ -163,8 +169,12 @@ export class Toolbox {
 
   setRule(sourceId: string, name: string, rule: ToolRow["rule"]): void {
     const source = this.sources().find(({ id }) => id === sourceId);
-    if (rule === "allow" && source && everyTime(source)) {
-      throw new ToolboxError("Programs on this computer ask you every time.");
+    if (rule === "allow" && source && everyTime(source, name)) {
+      throw new ToolboxError(
+        source.kind === "builtin"
+          ? "Programs on this computer ask you every time."
+          : "This tool can run any action, so it asks you every time.",
+      );
     }
     const where = and(eq(tools.sourceId, sourceId), eq(tools.name, name));
     if (rule === "allow" && this.#db.select().from(tools).where(where).get()?.changes) {
@@ -211,9 +221,9 @@ export class Toolbox {
     const specOf = ([name, { tool, source }]: [string, Entry]) => ({
       name,
       description:
-        tool.rule === "allow" && !asksAlways && !everyTime(source)
+        tool.rule === "allow" && !asksAlways && !everyTime(source, tool.name)
           ? tool.description
-          : `${tool.description}\n\n${permission === "smart" && !everyTime(source) ? "May wait for the owner's approval. Call it, and the answer says which." : "Needs the owner's approval each time."}`,
+          : `${tool.description}\n\n${permission === "smart" && !everyTime(source, tool.name) ? "May wait for the owner's approval. Call it, and the answer says which." : "Needs the owner's approval each time."}`,
       inputSchema: tool.inputSchema,
     });
     return {
@@ -275,7 +285,7 @@ export class Toolbox {
         this.#askedAt(caller.threadId);
     if (
       lookedBefore ||
-      (tool.rule === "allow" && !this.#asksAlways(caller.bot.id) && !everyTime(source))
+      (tool.rule === "allow" && !this.#asksAlways(caller.bot.id) && !everyTime(source, tool.name))
     ) {
       const by = lookedBefore ? "owner, for this task" : "rule";
       return this.#runNow(caller, source, tool, checked, signal, { decision: "allowed", by });
