@@ -22,6 +22,7 @@ import {
   botToolSources,
   messages,
   settings,
+  stepResults,
   toolSources,
   tools,
 } from "./schema.ts";
@@ -53,6 +54,8 @@ const MAX_NAME = 46;
 
 const MAX_STEPS = 20;
 const MAX_ABOUT = 200;
+/** Of each result, for the turns that follow. */
+const MAX_KEPT_RESULT = 6_000;
 
 /**
  * The same look, by the same bot, in the same chat. What is asked for has to be the same too: words
@@ -464,19 +467,25 @@ export class Toolbox {
     const { status, result } = await this.#run(source.id, tool, checked, caller.bot.id, signal);
     finish(status, result);
     this.#db.update(auditLog).set({ result: status }).where(eq(auditLog.id, id)).run();
-    this.#remember(caller.messageId, {
-      source: source.name,
-      tool: name,
-      about: stepAbout(source.kind === "builtin" && source.name === "browser", checked, result),
-      status,
-      // Which actions Composio ran, without their details, so the chat can name them.
-      ...(composioActions(name, checked) && {
-        input: {
-          tools: (checked.tools as { tool_slug: string }[]).map(({ tool_slug }) => ({ tool_slug })),
-        },
-      }),
-      ...(how.decision === "auto" && { auto: true }),
-    });
+    this.#remember(
+      caller.messageId,
+      {
+        source: source.name,
+        tool: name,
+        about: stepAbout(source.kind === "builtin" && source.name === "browser", checked, result),
+        status,
+        // Which actions Composio ran, without their details, so the chat can name them.
+        ...(composioActions(name, checked) && {
+          input: {
+            tools: (checked.tools as { tool_slug: string }[]).map(({ tool_slug }) => ({
+              tool_slug,
+            })),
+          },
+        }),
+        ...(how.decision === "auto" && { auto: true }),
+      },
+      result,
+    );
     return { text: outside(source.name, result), isError: status !== "done" };
   }
 
@@ -682,7 +691,29 @@ export class Toolbox {
     if (ended.changes > 0) this.#events.changed();
   }
 
-  #remember(messageId: number, step: (typeof messages.$inferSelect)["steps"][number]): void {
+  /** What the steps of these replies gave back, by message and then by the step's place. */
+  stepResults(messageIds: number[]): Map<number, Map<number, string>> {
+    const found = new Map<number, Map<number, string>>();
+    const rows = this.#db
+      .select()
+      .from(stepResults)
+      .where(inArray(stepResults.messageId, messageIds))
+      .all();
+    for (const { messageId, position, text } of rows) {
+      found.set(messageId, (found.get(messageId) ?? new Map()).set(position, text));
+    }
+    return found;
+  }
+
+  forgetStepResults(messageId: number): void {
+    this.#db.delete(stepResults).where(eq(stepResults.messageId, messageId)).run();
+  }
+
+  #remember(
+    messageId: number,
+    step: (typeof messages.$inferSelect)["steps"][number],
+    result: string,
+  ): void {
     const kept = this.#db
       .select({ steps: messages.steps })
       .from(messages)
@@ -694,6 +725,10 @@ export class Toolbox {
       .update(messages)
       .set({ steps: [...kept.steps, step] })
       .where(eq(messages.id, messageId))
+      .run();
+    this.#db
+      .insert(stepResults)
+      .values({ messageId, position: kept.steps.length, text: result.slice(0, MAX_KEPT_RESULT) })
       .run();
   }
 

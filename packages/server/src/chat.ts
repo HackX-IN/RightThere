@@ -49,6 +49,8 @@ const MAX_MEMORY_CHARS = 500;
 /** Longer threads get their oldest part replaced by a summary, down to the second number. */
 export const HISTORY_CHARS = 60_000;
 const RECENT_CHARS = 20_000;
+/** What earlier tool calls gave back, all together. */
+const RECALLED_CHARS = 16_000;
 /** When no summary could be made, the oldest messages are left out beyond this. */
 const MAX_PROMPT_CHARS = 120_000;
 const SUMMARY_MS = 5 * 60_000;
@@ -334,6 +336,7 @@ export class Chat {
       })
       .where(eq(messages.id, messageId))
       .run();
+    if (message.status === "done") this.#toolbox.forgetStepResults(messageId);
     this.#events.changed(message.threadId);
     this.#startNext();
   }
@@ -760,7 +763,7 @@ export class Chat {
       skills: { name: string; description: string; body?: string }[];
     },
   ) {
-    const { summary, history } = this.#history(message.threadId, message.id);
+    const { summary, history } = this.#history(message.threadId, message.id, bot.id);
     const shown = newest(history);
     const hasFiles = shown.some(({ files }) => files.length > 0);
     const accepts = hasFiles ? await this.#acceptedBy(bot, signal) : undefined;
@@ -823,6 +826,7 @@ export class Chat {
   #history(
     threadId: string,
     before = Number.MAX_SAFE_INTEGER,
+    reader?: string,
   ): { summary: string; history: Past[] } {
     const thread = this.#db.select().from(threads).where(eq(threads.id, threadId)).get();
     const rows = this.#db
@@ -886,6 +890,10 @@ export class Chat {
     if (this.#nudged.has(before)) {
       past.push({ id: before, from: "RightThere", text: NOT_ASKED, files: [] });
     }
+    // Only its own: another bot in the chat may not be allowed that app.
+    const own = rows.filter((row) => reader !== undefined && row.botId === reader);
+    const results = this.#toolbox.stepResults(own.map((row) => row.id));
+    const recalled = recall(rows, results);
     const history = rows
       .flatMap((row) => {
         const done = actions.filter((action) => action.messageId === row.id).map(describeAction);
@@ -910,7 +918,10 @@ export class Chat {
             ),
         ];
         // What was done is the app's record, not the bot's words: a model doubts it inside its own.
-        const record = [...done, ...row.steps.map(describeStep)].join("\n\n");
+        const record = [
+          ...done,
+          ...row.steps.map((step, at) => describeStep(step, recalled.get(row.id)?.get(at))),
+        ].join("\n\n");
         const end = ENDINGS[row.status];
         if (end && (parts.length > 0 || record)) parts.push(end);
         const files = added.filter(
@@ -1156,9 +1167,32 @@ function describeAction({ source, tool, input, status, result }: Approval): stri
   return result ? `${what}\n${outside(source, result)}` : what;
 }
 
-function describeStep({ source, tool, about, status }: Message["steps"][number]): string {
+function describeStep(
+  { source, tool, about, status }: Message["steps"][number],
+  result: string | undefined,
+): string {
   const outcome = status === "done" ? "It worked." : "It did not work.";
-  return `[Used in this reply: "${tool}" of "${source}" with ${about}. ${outcome}]`;
+  const what = `[Used in this reply: "${tool}" of "${source}" with ${about}. ${outcome}]`;
+  return result === undefined
+    ? `${what} [What came back is no longer shown here. What was said from it still stands.]`
+    : `${what}\n${outside(source, result)}`;
+}
+
+/** The newest results, as many as are worth their place in the prompt. */
+function recall(
+  rows: Message[],
+  results: Map<number, Map<number, string>>,
+): Map<number, Map<number, string>> {
+  const recalled = new Map<number, Map<number, string>>();
+  let left = RECALLED_CHARS;
+  for (const { id } of rows.toReversed()) {
+    for (const [at, text] of [...(results.get(id) ?? [])].sort(([a], [b]) => b - a)) {
+      if (left <= 0) return recalled;
+      recalled.set(id, (recalled.get(id) ?? new Map()).set(at, text.slice(0, left)));
+      left -= text.length;
+    }
+  }
+  return recalled;
 }
 
 /** A code the app can explain. Details of an unexpected error stay out of the chat. */

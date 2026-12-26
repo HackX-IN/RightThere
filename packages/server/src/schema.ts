@@ -118,6 +118,24 @@ export const messages = sqliteTable(
   ],
 );
 
+/**
+ * What a tool that ran without asking gave back, so the bot still has it in its next turn. Apart
+ * from the message because it is not sent to the app.
+ */
+export const stepResults = sqliteTable(
+  "step_results",
+  {
+    id: integer().primaryKey({ autoIncrement: true }),
+    messageId: integer()
+      .notNull()
+      .references(() => messages.id, { onDelete: "cascade" }),
+    /** Which of the message's steps it belongs to. */
+    position: integer().notNull(),
+    text: text().notNull(),
+  },
+  (table) => [index("step_results_message").on(table.messageId)],
+);
+
 /** Photos and PDFs that the owner added to a message, and what they said in a voice message. */
 export const messageFiles = sqliteTable(
   "message_files",

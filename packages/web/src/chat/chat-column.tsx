@@ -276,6 +276,14 @@ function useMessages(threadId: string) {
     for (const message of [...(older?.messages ?? []), ...(page?.messages ?? [])]) {
       known.current.set(message.id, message);
     }
+    // What the newest page covers and no longer holds was deleted, by changing a message.
+    if (page) {
+      const from = page.hasMore ? (page.messages[0]?.id ?? 0) : 0;
+      const there = new Set(page.messages.map(({ id }) => id));
+      for (const id of known.current.keys()) {
+        if (id >= from && !there.has(id)) known.current.delete(id);
+      }
+    }
     return [...known.current.values()].sort((a, b) => a.id - b.id);
   }, [older, page]);
   return { recent, messages, hasMore: older?.hasMore ?? page?.hasMore ?? false, loadOlder };

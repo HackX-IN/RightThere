@@ -223,7 +223,7 @@ it("never runs a reply again that already did something outside", async () => {
   }
 });
 
-it("tells the bot later which tools a reply used, but not what came back", async () => {
+it("tells the bot later which tools a reply used, and what came back as outside text", async () => {
   const { api, ask, id, engine, settled, threadId } = await setup("look", { to: "a" });
   await api.tools.setRule({ id, tool: "look", rule: "allow" });
   await ask();
@@ -231,7 +231,7 @@ it("tells the bot later which tools a reply used, but not what came back", async
   await settled(threadId);
   const later = engine.requests.at(-1)?.prompt;
   expect(later).toContain('[Used in this reply: "look" of "mail" with {"to":"a"}. It worked.]');
-  expect(later).not.toContain("<outside-");
+  expect(later).toMatch(/It worked\.\]\n<outside-[0-9a-f]+/);
 });
 
 it("always asks for a tool that says it changes things", async () => {

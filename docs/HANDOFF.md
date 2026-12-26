@@ -4,6 +4,10 @@ Snapshot of the work. Rewrite it with the `handoff` skill; do not append to it.
 
 ## Now
 
+- 27 December, on `main` and installed: a bot keeps what its own tools gave back (table
+  `step_results`, migration 0013, never sent to the page), shown to it again as outside text. A
+  changed message no longer leaves the old ones on screen (this was the flaky "writes a reply again"
+  journey). Lint, types, 570 tests and 47 browser journeys pass. Windows untried.
 - 27 December, on `main` and installed: on Auto the actions inside Composio run or ask by their own
   names (reads run, sends and deletes ask) and opening a page goes to the second model. Account
   picker card (`#account-gmail`: just once or always). Drafts are copyable cards. A bell and an
