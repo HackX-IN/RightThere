@@ -184,7 +184,7 @@ function FromCalendar({ bots, planned, deaf }: { bots: Bot[]; planned: Meeting[]
               ? waitingText(CALENDAR, tooLittle)
               : state === "unavailable"
                 ? "One click needs Claude Code, signed in on this computer. Connectors has the longer way."
-                : (problem ?? "Connect it once. Your next Meet and Teams meetings appear here.")
+                : (problem ?? "Connect it once. Your next Meet meetings appear here.")
           }
           control={
             waiting ? (
@@ -249,7 +249,7 @@ function FromCalendar({ bots, planned, deaf }: { bots: Bot[]; planned: Meeting[]
           minute: "2-digit",
         });
         // Without its own account a bot cannot come into Meet, so there is nothing to switch on.
-        if (event.url.includes("meet.google") && !signedIn) {
+        if (!signedIn) {
           return (
             <SettingsRow
               key={event.id}
@@ -266,7 +266,7 @@ function FromCalendar({ bots, planned, deaf }: { bots: Bot[]; planned: Meeting[]
           <SettingsSwitchRow
             key={event.id}
             label={event.title}
-            description={`${at} · ${event.url.includes("meet.google") ? "Google Meet" : "Teams"}`}
+            description={`${at} · Google Meet`}
             checked={plans.length > 0}
             disabled={deaf || !bot || send.isPending || call.isPending}
             onCheckedChange={(on) =>
@@ -292,7 +292,7 @@ function FromCalendar({ bots, planned, deaf }: { bots: Bot[]; planned: Meeting[]
             <span className="text-ink-secondary">
               {upcoming.isPending
                 ? "Reading your calendar…"
-                : "No Meet or Teams meeting in the next seven days"}
+                : "No Meet meeting in the next seven days"}
             </span>
           }
         />

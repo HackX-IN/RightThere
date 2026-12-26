@@ -209,7 +209,7 @@ describe("listening on this computer", () => {
   });
 });
 
-it("accepts the links that let a guest in, and nothing that only looks like one", () => {
+it("accepts the links that a bot can use, and nothing that only looks like one", () => {
   const url = (text: string) => {
     const link = readMeetingLink(text);
     return "url" in link ? link.url : undefined;
@@ -217,23 +217,18 @@ it("accepts the links that let a guest in, and nothing that only looks like one"
   expect(url("https://meet.google.com/abc-defg-hij?authuser=1")).toBe(
     "https://meet.google.com/abc-defg-hij",
   );
-  expect(url("https://teams.live.com/meet/9312345678901?p=aB1&track=x")).toBe(
-    "https://teams.live.com/meet/9312345678901?p=aB1",
-  );
-  const work = `https://teams.microsoft.com/l/meetup-join/19%3ameeting_abc%40thread.v2/0?context=${encodeURIComponent('{"Tid":"1"}')}`;
-  expect(url(work)).toContain("context=%7B%22Tid%22");
   for (const wrong of [
     "http://meet.google.com/abc-defg-hij",
     "https://meet.google.com.evil.example/abc-defg-hij",
-    "https://teams.live.com/settings",
-    "https://user@teams.live.com/meet/9312345678901",
+    "https://teams.live.com/meet/9312345678901",
+    "https://user@meet.google.com/abc-defg-hij",
     "file:///C:/secret",
     "nonsense",
   ]) {
     expect(url(wrong), wrong).toBeUndefined();
   }
   expect(readMeetingLink("https://us02web.zoom.us/j/123?pwd=x")).toEqual({
-    problem: expect.stringMatching(/listen on your computer/),
+    problem: expect.stringMatching(/Google Meet only/),
   });
 });
 

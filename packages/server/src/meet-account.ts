@@ -70,6 +70,11 @@ export class MeetAccount {
     }
   }
 
+  /** The sign-in no longer works. The settings then offer to sign in again. */
+  async forget(): Promise<void> {
+    await rm(this.#mark, { force: true });
+  }
+
   async signOut(): Promise<void> {
     await rm(this.#folder, { recursive: true, force: true });
   }

@@ -65,11 +65,12 @@ it("a meeting comes from the calendar with one switch", async () => {
       id: "1",
       summary: "Weekly planning",
       start: { dateTime: new Date(startsAt).toISOString() },
-      conferenceUrl: "https://teams.live.com/meet/9876543210",
+      conferenceUrl: "https://meet.google.com/abc-defg-hij",
     },
   ];
   const world = await openApp({
-    parts: { hearing },
+    // A switch is offered only once the bot has an account to join Meet with.
+    parts: { hearing, account: { state: () => ({ signedIn: true, signingIn: false }) } },
     source: {
       list: async () => [],
       call: async () => ({ text: JSON.stringify({ events }) }),

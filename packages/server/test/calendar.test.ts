@@ -12,8 +12,7 @@ it("finds the meeting link wherever an invitation has it, in the order of time",
       summary: "Review",
       start: at("15:00"),
       end: at("16:00"),
-      description:
-        'Join: <a href="https://teams.microsoft.com/l/meetup-join/19%3ameeting_x/0?a=1&amp;b=2">here</a>',
+      description: 'Join: <a href="https://meet.google.com/klm-nopq-rst?a=1&amp;b=2">here</a>',
     },
     {
       id: "1",
@@ -25,7 +24,7 @@ it("finds the meeting link wherever an invitation has it, in the order of time",
   ]);
   expect(found?.map(({ title }) => title)).toEqual(["Stand-up", "Review"]);
   expect(found?.[0]?.url).toBe("https://meet.google.com/abc-defg-hij");
-  expect(found?.[1]?.url).toMatch(/^https:\/\/teams\.microsoft\.com\/l\/meetup-join\//);
+  expect(found?.[1]?.url).toBe("https://meet.google.com/klm-nopq-rst");
 });
 
 it("leaves out what no bot can join", () => {

@@ -17,6 +17,7 @@ const readyMessage = z.object({
   token: z.string().min(32),
 });
 
+const busyMessage = z.object({ type: z.literal("busy"), on: z.boolean() });
 const dueMessage = z.object({
   type: z.literal("due"),
   due: z.object({ title: z.string().max(200), at: z.number() }).nullable(),
@@ -30,9 +31,11 @@ export class LocalServer {
   #child: UtilityProcess | undefined;
   #stopping = false;
   readonly #onCrash: () => void;
+  readonly #onBusy: (on: boolean) => void;
 
-  constructor(onCrash: () => void) {
+  constructor(onCrash: () => void, onBusy: (on: boolean) => void = () => {}) {
     this.#onCrash = onCrash;
+    this.#onBusy = onBusy;
   }
 
   start(): Promise<{ origin: string; key: string }> {
@@ -53,6 +56,8 @@ export class LocalServer {
       };
       let timer = setTimeout(tooLong, START_TIMEOUT_MS);
       child.on("message", (message: unknown) => {
+        const busy = busyMessage.safeParse(message);
+        if (busy.success) return this.#onBusy(busy.data.on);
         if (ready) return;
         if (updatingMessage.safeParse(message).success) {
           clearTimeout(timer);
@@ -72,6 +77,7 @@ export class LocalServer {
       });
       child.once("exit", (code) => {
         clearTimeout(timer);
+        this.#onBusy(false);
         if (this.#child === child) this.#child = undefined;
         if (ready) {
           if (!this.#stopping) this.#onCrash();

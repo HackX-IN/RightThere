@@ -39,7 +39,8 @@ interface PageHooks {
 
 interface Site {
   /** Gives the name and asks to be let in. */
-  enter(page: Page, name: string): Promise<void>;
+  /** `asked` runs when the page wants a name, which a signed-in account is never asked for. */
+  enter(page: Page, name: string, asked: () => Promise<void>): Promise<void>;
   /** There only during the call, or while waiting for it. */
   leaveButton(page: Page): Locator;
   waiting?: RegExp;
@@ -47,21 +48,26 @@ interface Site {
   writeNotice(page: Page, notice: string): Promise<void>;
 }
 
-/** What Meet and Teams show when the bot is the only one left, and when it was put out. */
-const ALONE =
-  /you're the only one here|no one else is (here|in this meeting)|waiting for others to join/i;
+/** What Meet shows when the bot is the only one left, put out, cut off, or asked into a side room. */
+const ALONE = /you're the only one here|no one else is (here|in this meeting)/i;
+const CUT_OFF = /trying to reconnect|reconnecting|you lost your network connection/i;
+/** How long a lost connection has to come back. */
+const RECONNECT_MS = 90_000;
 const REMOVED = /you've been removed|you were removed|removed you from/i;
 /** Long enough for somebody whose connection dropped to come back. */
 const ALONE_MS = 90_000;
 
 const SITES: Record<MeetingSite, Site> = {
   meet: {
-    async enter(page, name) {
+    async enter(page, name, asked) {
       // A guest types a name first. A signed-in account already has one.
       const nameBox = page.getByRole("textbox", { name: /your name/i });
       const join = page.getByRole("button", { name: /ask to join|join now/i });
       await nameBox.or(join).first().waitFor({ timeout: LOAD_MS });
-      if (await nameBox.count()) await nameBox.fill(name, { timeout: LOAD_MS });
+      if (await nameBox.count()) {
+        await asked();
+        await nameBox.fill(name, { timeout: LOAD_MS });
+      }
       await join.click({ timeout: LOAD_MS });
     },
     leaveButton: (page) => page.getByRole("button", { name: /leave call/i }),
@@ -71,32 +77,6 @@ const SITES: Record<MeetingSite, Site> = {
       const box = page.getByRole("textbox", { name: /send a message/i });
       await box.fill(notice, { timeout: 5000 });
       await box.press("Enter");
-    },
-  },
-  teams: {
-    async enter(page, name) {
-      const inBrowser = page.locator('[data-tid="joinOnWeb"]');
-      const nameBox = page.locator('[data-tid="prejoin-display-name-input"]');
-      await inBrowser.or(nameBox).first().waitFor({ timeout: LOAD_MS });
-      if (await inBrowser.count()) await inBrowser.click({ timeout: LOAD_MS });
-      // Teams loads its whole app here, which takes much longer than any other page.
-      // It refuses a name with any other sign in it.
-      const plain = name.replace(/[^\p{L}\p{M}\p{N} \-'._@]/gu, "").trim();
-      await nameBox.fill(plain, { timeout: 2 * LOAD_MS });
-      const camera = page.locator('input[data-tid="toggle-video"]');
-      await camera.uncheck({ timeout: 2000, force: true }).catch(() => {});
-      await page.locator('[data-tid="prejoin-join-button"]').click({ timeout: LOAD_MS });
-    },
-    leaveButton: (page) =>
-      page.locator('#hangup-button, [data-tid="call-hangup"], [data-tid="hangup-main-btn"]'),
-    waiting: /let you in|waiting for (someone|others|the meeting)|when the meeting starts/i,
-    refused:
-      /can.t find this meeting|denied access|request to join was declined|you were removed|sign in to join/i,
-    async writeNotice(page, notice) {
-      await page.locator("#chat-button, [data-tid='chat-button']").first().click({ timeout: 8000 });
-      const box = page.locator('[data-tid="ckeditor"][contenteditable="true"]');
-      await box.fill(notice, { timeout: 5000 });
-      await box.press("Control+Enter");
     },
   },
 };
@@ -159,7 +139,14 @@ export function meetJoiner(
       await context.addInitScript(pageHooks, HEARING_RATE);
       await prepare?.(context);
       const page = await context.newPage();
-      await enter(page, site, url, name);
+      // Looked for before anything is typed: a signed-in account is never asked for its name.
+      await enter(page, site, url, name, async () => {
+        if (!own) return;
+        await account.forget();
+        throw new NotStartedError(
+          "The bot's Google sign-in has run out. Sign in again under Settings, Meetings.",
+        );
+      });
       onWaiting();
       const until = Date.now() + ADMIT_MS;
       const leaveButton = site.leaveButton(page).first();
@@ -185,6 +172,8 @@ export function meetJoiner(
       signal.removeEventListener("abort", abort);
       const meet = link.site === "meet";
       let aloneSince = 0;
+      let cutSince = 0;
+      let rejoined = false;
       let problem = "";
       return {
         noticeSent,
@@ -192,7 +181,27 @@ export function meetJoiner(
           try {
             if (page.isClosed()) return false;
             if (await shows(page, REMOVED)) problem = "Somebody took the bot out of the meeting.";
-            if ((await leaveButton.count()) === 0) return false;
+            // A lost network is waited for, and Meet's offer to come back is taken once.
+            const cut =
+              (await shows(page, CUT_OFF)) || (await page.evaluate(() => !navigator.onLine));
+            cutSince = cut ? cutSince || Date.now() : 0;
+            const back = page.getByRole("button", { name: /^rejoin$/i });
+            if (!rejoined && !problem && (await back.count()) > 0) {
+              rejoined = true;
+              await back.first().click({ timeout: 3000 });
+              return true;
+            }
+            if ((await leaveButton.count()) === 0) {
+              if (cutSince && Date.now() - cutSince < RECONNECT_MS) return true;
+              if (cutSince) problem = "The connection was lost.";
+              return false;
+            }
+            // Asked into a breakout room, the bot goes where the people are.
+            await page
+              .getByRole("button", { name: /join (breakout )?room|join now/i })
+              .first()
+              .click({ timeout: 300 })
+              .catch(() => {});
             // An empty call stays open for hours, so the bot goes when everybody else has.
             aloneSince = (await shows(page, ALONE)) ? aloneSince || Date.now() : 0;
             if (aloneSince && Date.now() - aloneSince > ALONE_MS) return false;
@@ -330,7 +339,7 @@ const BROWSER_ARGS = [
   "--use-fake-device-for-media-stream",
   "--autoplay-policy=no-user-gesture-required",
   "--mute-audio",
-  // The app shows the meeting. Its window is needed, because Meet and Teams want a real one,
+  // The app shows the meeting. Its window is needed, because Meet want a real one,
   // but not in the owner's way.
   "--window-position=-32000,-32000",
   "--disable-backgrounding-occluded-windows",
@@ -343,11 +352,18 @@ const launch = () => launchBrowser({ headless: false, args: BROWSER_ARGS });
 const shows = async (page: Page, text: RegExp) =>
   (await page.getByText(text).filter({ visible: true }).count()) > 0;
 
-async function enter(page: Page, site: Site, url: string, name: string): Promise<void> {
+async function enter(
+  page: Page,
+  site: Site,
+  url: string,
+  name: string,
+  asked: () => Promise<void>,
+): Promise<void> {
   try {
     await page.goto(url, { timeout: LOAD_MS, waitUntil: "domcontentloaded" });
-    await site.enter(page, name);
-  } catch {
+    await site.enter(page, name, asked);
+  } catch (error) {
+    if (error instanceof NotStartedError) throw error;
     if (await shows(page, site.refused).catch(() => false)) {
       throw new NotStartedError(
         'The meeting turned the bot away before it could ask to join. Google Meet can refuse a browser that a program runs. Join yourself and choose "I join, the bot listens".',

@@ -112,6 +112,8 @@ const meetings = new Meetings({
   voices,
   listening,
   account: meetAccount,
+  // The desktop app keeps the computer awake meanwhile, or the meeting would be lost to sleep.
+  busy: (on) => process.parentPort?.postMessage({ type: "busy", on }),
   join: meetJoiner(undefined, meetAccount),
 });
 const addOwnTools = () => addBuiltins(db, toolbox, Object.keys(builtins));

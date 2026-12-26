@@ -18,7 +18,7 @@ it("a planned meeting is listed and can be cancelled", async () => {
   await api.meetings.add({
     botId: ids.Kit?.botId ?? "",
     title: "Weekly planning",
-    url: "https://teams.live.com/meet/9876543210",
+    url: "https://meet.google.com/abc-defg-hij",
     startsAt,
     speaks: false,
   });

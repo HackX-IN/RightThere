@@ -71,6 +71,8 @@ type Meeting = typeof meetings.$inferSelect;
 type Bot = typeof bots.$inferSelect;
 
 export interface MeetingParts {
+  /** Told when a bot starts being in a meeting, and when the last one is out. */
+  busy?(on: boolean): void;
   /** The bot's own Google account, for Meet. */
   account?: MeetAccount;
   db: Db;
@@ -308,6 +310,7 @@ export class Meetings {
       this.#set(meeting.id, { status: "failed", problem: "The bot was deleted." });
       return;
     }
+    if (!this.#now) this.#parts.busy?.(true);
     this.#now ??= new Gathering(meeting.url);
     const gathering = this.#now;
     const guest: Guest = {
@@ -408,7 +411,10 @@ export class Meetings {
       gathering.record.delete(meeting.id);
       return;
     }
-    if (this.#now === gathering) this.#now = undefined;
+    if (this.#now === gathering) {
+      this.#now = undefined;
+      this.#parts.busy?.(false);
+    }
     for (const segments of gathering.speakers.values()) segments.end();
     await Promise.all(gathering.work);
     if (this.#closing.signal.aborted) return;
@@ -732,7 +738,7 @@ export function meetingTools(all: () => Meetings): ToolSource {
       {
         name: "join",
         description:
-          "Sends you into a meeting. Use it as soon as the owner gives you a meeting link and wants you there. Give a title, the link, the start as an ISO date with time zone (leave it out for now), and, when you should speak for the owner, a brief: what to say and ask for them, taken only from what they told you. The owner sees the brief before they allow it. You can join Microsoft Teams, and Google Meet once the owner signed in your Google account under Settings, Meetings. You cannot join Zoom or other apps.",
+          "Sends you into a Google Meet. Use it as soon as the owner gives you a meet.google.com link and wants you there. Give a title, the link, the start as an ISO date with time zone (leave it out for now), and, when you should speak for the owner, a brief: what to say and ask for them, taken only from what they told you. The owner sees the brief before they allow it. It works once the owner signed in your Google account under Settings, Meetings. You cannot join Zoom, ClickUp, Teams or other apps yet.",
         inputSchema: z.toJSONSchema(planInput) as Record<string, unknown>,
         changes: true,
       },
@@ -748,9 +754,8 @@ export function meetingTools(all: () => Meetings): ToolSource {
     refusal: (tool, input) => {
       if (tool !== "join") return undefined;
       const link = readMeetingLink(String(input.url ?? ""));
-      if ("site" in link && link.site === "teams") return undefined;
       if ("site" in link && all().account?.state().signedIn) return undefined;
-      return "A bot can only come into Microsoft Teams by itself, or into Google Meet once the owner signed in its Google account under Settings, Meetings. Tell the owner to open Settings, Meetings, paste the link and press Start: they join, and you listen on their computer.";
+      return "A bot can join Google Meet only, once the owner signed in its Google account under Settings, Meetings. Zoom, ClickUp and Teams are not supported yet. Tell the owner to open Settings, Meetings, paste the link and press Start: they join, and you listen on their computer.";
     },
     call: async (tool, input, _signal, botId) => {
       if (tool === "join") {

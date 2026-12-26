@@ -9,6 +9,7 @@ import {
   Menu,
   nativeTheme,
   net,
+  powerSaveBlocker,
   safeStorage,
   session,
   shell,
@@ -41,7 +42,16 @@ let tray: Tray | undefined;
 const choices = new Choices(app);
 /** Started by the computer itself, not by the owner. */
 const startedHidden = process.argv.includes(HIDDEN) && choices.read().background;
-const server = new LocalServer(() => void afterCrash());
+let awake: number | undefined;
+/** While a bot is in a meeting the computer must not fall asleep. The screen still may. */
+function stayAwake(on: boolean): void {
+  if (on) awake ??= powerSaveBlocker.start("prevent-app-suspension");
+  else if (awake !== undefined) {
+    powerSaveBlocker.stop(awake);
+    awake = undefined;
+  }
+}
+const server = new LocalServer(() => void afterCrash(), stayAwake);
 
 // Windows shows notifications and groups windows by this. The installer gives the shortcut the same.
 if (process.platform === "win32") app.setAppUserModelId("com.squirrel.rightthere.RightThere");

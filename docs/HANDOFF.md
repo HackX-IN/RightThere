@@ -17,6 +17,14 @@ program (decision 38) instead of keeping a list, and may open one by its Start m
 
 ## Proven, and how
 
+- **Zoom, 26 December:** one guest join from the web client got in. The next, minutes later and the same
+  way, was refused with "Automated bots aren't allowed to join this meeting". Zoom is not offered: its
+  refusal is explicit, and signing in or disguising the browser to get past it is not done.
+
+- **Only Google Meet (decision 47).** Waits 90 s for a lost connection and presses Rejoin once, joins a
+  breakout room when asked, notices an expired bot sign-in, and the desktop app keeps the PC awake while a bot
+  is in a meeting. None of these has been seen in a real call. Zoom and ClickUp need a real link to try.
+
 - **Leaving and endings (26 December):** Leave had closed the bot's browser before pressing the meeting's
   button, which left a ghost. Now it presses it, then leaves the page. It also leaves 90 s after it is alone,
   notices being removed, unmutes before speaking and turns captions back on. The Leave button offers "Leave,
