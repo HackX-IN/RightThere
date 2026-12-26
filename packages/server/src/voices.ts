@@ -58,9 +58,23 @@ export class Voices {
     return voices.map(({ voice_id: id, name }) => ({ id, name }));
   }
 
+  async #paid(signal?: AbortSignal): Promise<Voice | undefined> {
+    signal?.throwIfAborted();
+    if (this.#vault.get(KEYS.gemini ?? ""))
+      return { kind: "gemini", name: GEMINI_VOICES[0] as string };
+    if (!this.#vault.get(ELEVENLABS_KEY)) return undefined;
+    const [first] = await this.list("elevenlabs");
+    return first && { kind: "elevenlabs", name: first.id };
+  }
+
   async speak(voice: Voice, text: string, signal?: AbortSignal): Promise<Sound> {
     const words = text.slice(0, MAX_TEXT);
     if (voice.kind === "system") {
+      // The voice here has no Tamil, so a paid voice says it when the owner has set one up.
+      if (/\p{Script=Tamil}/u.test(words)) {
+        const paid = await this.#paid(signal);
+        if (paid) return this.speak(paid, words, signal);
+      }
       if (!this.#mouth) throw new NotStartedError("There is no voice on this computer.");
       return this.#mouth.speak(voice.name, words, signal);
     }

@@ -46,6 +46,8 @@ interface PageProps {
   onOpen: (threadId: string) => void;
   /** Shows a meeting that is going on. */
   onMeeting: (id: string) => void;
+  /** Whose activity to show first. Empty for everyone's. */
+  activityOf: string;
 }
 
 const CONTENT: Record<SettingsSection, (props: PageProps) => ReactNode> = {
@@ -63,7 +65,7 @@ const CONTENT: Record<SettingsSection, (props: PageProps) => ReactNode> = {
   memory: () => <MemoryOverview />,
   vault: () => <VaultSettings />,
   backup: () => <Backup />,
-  activity: () => <ActivityLog />,
+  activity: ({ activityOf }) => <ActivityLog of={activityOf} />,
   diagnostics: () => <Diagnostics />,
   about: () => <About />,
 };

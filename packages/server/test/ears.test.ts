@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, truncateSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { Ears } from "../src/ears.ts";
+import { Ears, isIndian } from "../src/ears.ts";
 
 let dir: string;
 beforeEach(() => {
@@ -15,11 +15,19 @@ afterEach(() => {
 });
 
 const SIZES = {
-  "tokens.txt": 93_939,
-  "joiner.int8.onnx": 6_355_277,
-  "decoder.int8.onnx": 11_845_274,
-  "encoder.int8.onnx": 653_312_901,
+  "encoder.int8.onnx": 131_113_202,
+  "decoder.int8.onnx": 3_955_863,
+  "joiner.int8.onnx": 1_411_403,
+  "tokens.txt": 9953,
+  "model.int8.onnx": 103_729_802,
+  "indic-tokens.txt": 504_662,
 };
+
+it("believes the Indian model only when it wrote an Indian script", () => {
+  expect(isIndian("नमस्ते आज की बैठक")).toBe(true);
+  expect(isIndian("வணக்கம்")).toBe(true);
+  for (const text of ["", "ド", "call ravi D policy", "。"]) expect(isIndian(text)).toBe(false);
+});
 
 it("counts a speech model that was cut short as missing, and fetches only that file again", async () => {
   for (const [name, size] of Object.entries(SIZES)) {

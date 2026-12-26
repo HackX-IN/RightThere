@@ -53,7 +53,7 @@ it("the owner connects an app from the chat with one click", async () => {
   connectAtOnce(world, ids.Kit?.botId ?? "");
   await say(page, "Sum up my mail");
   await log(page).getByRole("button", { name: "Connect Gmail" }).click();
-  await log(page).getByText("Connected. Your bots can use it now.").waitFor();
+  await log(page).getByText("Signed in. Your bots can try it now.").waitFor();
   expect(await log(page).getByRole("button", { name: "Connect Evil" }).count()).toBe(0);
 });
 

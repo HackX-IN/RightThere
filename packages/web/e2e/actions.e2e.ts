@@ -36,6 +36,11 @@ it("a declined email never goes out", async () => {
   const { page, sent, api, settled, ids } = await withMail();
   await say(page, "Write to Ana");
   const card = page.getByRole("region", { name: "Waiting for your approval" });
+  await card.getByRole("button", { name: "Past activity" }).click();
+  const settings = page.getByRole("dialog");
+  await settings.getByText("Asked you").waitFor();
+  await page.keyboard.press("Escape");
+  await expect.poll(() => settings.count()).toBe(0);
   await card.getByRole("button", { name: "Deny" }).click();
   await expect.poll(() => card.count()).toBe(0);
   await say(page, "And now?");

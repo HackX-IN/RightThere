@@ -99,6 +99,12 @@ export const approvalRoutes = {
   decline: base
     .input(z.object({ id }))
     .handler(({ context: { chat }, input }) => chat.decline(input.id, OWNER)),
+  /** The owner's own click, on the record of an action that opened a program. */
+  closeProgram: base
+    .input(z.object({ id: z.uuid() }))
+    .handler(async ({ context: { toolbox, apps }, input }) => ({
+      closed: (await apps?.closeOpened(toolbox.openedProgram(input.id))) ?? null,
+    })),
 };
 
 export const auditRoutes = {

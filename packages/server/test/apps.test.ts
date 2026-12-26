@@ -133,3 +133,43 @@ describe("programs on this computer", () => {
     }
   });
 });
+
+describe("closing a program that a bot opened", () => {
+  it("closes only its windows that were not there before", async () => {
+    let started = false;
+    const closed: unknown[] = [];
+    const calculator = join(folder, "CalculatorApp.exe");
+    writeFileSync(calculator, "");
+    const apps = new Apps(
+      async (request) => {
+        if (request.action === "startable") {
+          return { programs: [{ name: "Calculator", id: "calc" }] };
+        }
+        if (request.action === "close") {
+          closed.push(request.window);
+          return { done: true };
+        }
+        const mine = { id: "1", title: "Calculator", path: calculator };
+        const after = [
+          { id: "2", title: "Calculator", path: calculator },
+          { id: "3", title: "Shopping list", path: notes },
+        ];
+        return { windows: started ? [mine, ...after] : [mine] };
+      },
+      async () => {
+        started = true;
+      },
+    );
+    expect(await apps.closeOpened("Calculator")).toBeNull();
+    await apps.call("open", { program: "Calculator" });
+    expect(await apps.closeOpened("Calculator")).toBe(1);
+    expect(closed).toEqual(["2"]);
+  });
+
+  it("refuses a request that opened nothing", async () => {
+    const { api } = world();
+    await expect(api.approvals.closeProgram({ id: crypto.randomUUID() })).rejects.toThrow(
+      "No program was opened",
+    );
+  });
+});

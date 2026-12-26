@@ -1,9 +1,4 @@
-import { soundOut } from "./sound-out.ts";
-
-/**
- * The local voice knows only the words in its pronunciation list and silently leaves out all
- * others. So numbers become words here, and other words get guessed sounds or are spelled.
- */
+/** Work is written in signs and short forms. These become the words that people say. */
 const ONES =
   "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split(
     " ",
@@ -131,29 +126,9 @@ function written(text: string): string {
   );
 }
 
-/**
- * `learn` takes a word whose sounds were guessed from its letters, so that the voice can be told
- * them. Without it, and for abbreviations, an unknown word is spelled.
- */
-export function pronounce(
-  text: string,
-  knows: (word: string) => boolean,
-  learn?: (word: string, sounds: string) => void,
-): string {
+export function pronounce(text: string): string {
   return written(text)
     .replace(/\d[\d,]*\d(?:\.\d+)?|\d(?:\.\d+)?/g, (found) => ` ${number(found)} `)
-    .replace(/[\p{L}][\p{L}\p{M}']*/gu, (word) => {
-      if (knows(word.toLowerCase())) return word;
-      // Accents are dropped first: "José" is known or spelled as "Jose".
-      const plain = word.normalize("NFD").replace(/\p{M}/gu, "");
-      if (knows(plain.toLowerCase())) return plain;
-      const sounds = learn && plain !== plain.toUpperCase() ? soundOut(plain) : undefined;
-      if (sounds) {
-        learn?.(plain.toLowerCase(), sounds);
-        return plain;
-      }
-      return [...plain].filter((letter) => /[a-z]/i.test(letter)).join(" ");
-    })
     .replace(/\s+/g, " ")
     .replace(/ (?=[.,!?;:](\s|$))/g, "")
     .trim();

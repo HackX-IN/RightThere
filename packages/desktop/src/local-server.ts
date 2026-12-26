@@ -6,6 +6,7 @@ const START_TIMEOUT_MS = 30_000;
 /** A new version first copies everything the owner has. */
 const UPDATE_TIMEOUT_MS = 15 * 60_000;
 const STOP_TIMEOUT_MS = 8_000;
+const DUE_TIMEOUT_MS = 1_000;
 const PORT_IN_USE = 98;
 
 const failedMessage = z.object({ type: z.literal("failed"), reason: z.string().max(2000) });
@@ -15,6 +16,12 @@ const readyMessage = z.object({
   port: z.number().int().positive(),
   token: z.string().min(32),
 });
+
+const dueMessage = z.object({
+  type: z.literal("due"),
+  due: z.object({ title: z.string().max(200), at: z.number() }).nullable(),
+});
+export type Due = z.infer<typeof dueMessage>["due"];
 
 export class ServerError extends Error {}
 
@@ -78,6 +85,26 @@ export class LocalServer {
           ),
         );
       });
+    });
+  }
+
+  /** The schedule that would be missed by quitting now. Null when there is none, or no answer. */
+  async due(): Promise<Due> {
+    const child = this.#child;
+    if (!child) return null;
+    return new Promise((resolve) => {
+      const done = (due: Due) => {
+        clearTimeout(timer);
+        child.off("message", look);
+        resolve(due);
+      };
+      const look = (message: unknown) => {
+        const parsed = dueMessage.safeParse(message);
+        if (parsed.success) done(parsed.data.due);
+      };
+      const timer = setTimeout(() => done(null), DUE_TIMEOUT_MS);
+      child.on("message", look);
+      child.postMessage("due");
     });
   }
 

@@ -47,11 +47,10 @@ DiceBear (https://github.com/dicebear/dicebear), MIT, draws avatars on your comp
 "Open Peeps" by Pablo Stanley, CC0 1.0; "Fun Emoji Set" by Davis Uche, "Custom Avatar" by Ashley Seo
 and "Adventurer" by Lisa Wischofsky, CC BY 4.0, remixed by DiceBear.
 
-When you install the speech model, RightThere downloads Parakeet TDT 0.6B v3 by NVIDIA
-(https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3), CC BY 4.0, converted for sherpa-onnx.
+When you install the speech model, RightThere downloads two models converted for sherpa-onnx:
+Parakeet TDT 110M by NVIDIA (https://huggingface.co/nvidia/parakeet-tdt_ctc-110m), CC BY 4.0, and
+Dolphin base by DataoceanAI (https://huggingface.co/DataoceanAI/dolphin-base), Apache-2.0.
 
-When you install the voice model, RightThere downloads two Piper voices, converted for sherpa-onnx:
-"ljspeech" (trained on LJSpeech) and "norman" (trained on LibriVox recordings), both public domain
-speech (https://github.com/rhasspy/piper, voices MIT). It also downloads the English pronunciation
-list of sherpa-onnx (https://github.com/k2-fsa/sherpa-onnx), whose words come from Misaki (Apache-2.0)
-and whose pronunciations were generated with espeak-ng. espeak-ng itself is not included.
+When you install the voice model, RightThere downloads Supertonic 3 by Supertone Inc., converted for
+sherpa-onnx. The model is under the BigScience OpenRAIL-M licence, which restricts some uses:
+https://huggingface.co/Supertone/supertonic-3/blob/main/LICENSE

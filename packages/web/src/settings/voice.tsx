@@ -32,7 +32,7 @@ export function VoiceSettings({ onModels }: { onModels: () => void }) {
           model="hearing"
           label="Speech model"
           icon={<Ear />}
-          ready="Ready. It understands 25 European languages, on this computer."
+          ready="Ready. It understands English, Hindi and Tamil, on this computer."
           missing={(size) =>
             `Needed for voice messages and meetings. ${size} MB from huggingface.co, once.`
           }
@@ -41,9 +41,9 @@ export function VoiceSettings({ onModels }: { onModels: () => void }) {
           model="speaking"
           label="Voice model"
           icon={<AudioLines />}
-          ready="Ready. Your bots can speak English in meetings, and nothing leaves this computer."
+          ready="Ready. Your bots speak English and Hindi on this computer. Tamil needs a Gemini or ElevenLabs key, and that text is sent to the service."
           missing={(size) =>
-            `Lets a bot speak in meetings without a key. English. ${size} MB from huggingface.co and github.com, once.`
+            `Lets a bot speak in meetings without a key, in English and Hindi. ${size} MB from huggingface.co, once. Its licence (OpenRAIL-M) forbids harmful uses.`
           }
         />
       </SettingsGroup>

@@ -28,10 +28,9 @@ const answer = z.object({
   programs: z.array(z.object({ name: z.string(), id: z.string() })).optional(),
 });
 export type AppAnswer = z.infer<typeof answer>;
-type Request = { action: "windows" | "read" | "click" | "fill" | "startable" } & Record<
-  string,
-  unknown
->;
+type Request = {
+  action: "windows" | "read" | "click" | "fill" | "startable" | "close";
+} & Record<string, unknown>;
 /** Asks the system about windows. Throws `NotStartedError` when nothing was clicked or filled. */
 export type AskApps = (request: Request, signal?: AbortSignal) => Promise<AppAnswer>;
 
@@ -195,6 +194,8 @@ const quote = (value: string) => JSON.stringify(value.replace(/\s+/g, " "));
 export class Apps implements ToolSource {
   #ask: AskApps;
   #start: (id: string) => Promise<void>;
+  /** For each program that a bot opened, the windows that were there before. Those stay. */
+  readonly #before = new Map<string, Set<string>>();
 
   constructor(ask: AskApps = askApps, start = startProgram) {
     this.#ask = ask;
@@ -243,10 +244,35 @@ export class Apps implements ToolSource {
     if (isBlocked(program.name) || isBlocked(program.id)) {
       throw new NotStartedError("Bots may not open this program.");
     }
+    const before = await this.#open(signal).catch(() => undefined);
     await this.#start(program.id);
+    const key = program.name.toLowerCase();
+    if (before && !this.#before.has(key))
+      this.#before.set(key, new Set(before.map(({ id }) => id)));
     return text(
       `${program.name} is starting. List the windows to see it. It stays open afterwards, so tell the owner that when you finish.`,
     );
+  }
+
+  /**
+   * Asks the windows of a program that a bot opened to close, for the owner. The program may still
+   * ask to save first. Null when it is not known which windows were the owner's own.
+   */
+  async closeOpened(program: string, signal?: AbortSignal): Promise<number | null> {
+    const name = program.trim().toLowerCase();
+    const before = this.#before.get(name);
+    if (!before) return null;
+    const open = await this.#open(signal);
+    const allowed = [...new Set(open.map(({ path }) => path))];
+    let asked = 0;
+    for (const { id, title, path } of open) {
+      const itsOwn = `${title}\n${nameOf(path)}`.toLowerCase().includes(name);
+      if (before.has(id) || !itsOwn) continue;
+      const result = await this.#ask({ action: "close", window: id, title, allowed }, signal);
+      if (result.refused) throw new NotStartedError(result.refused);
+      asked++;
+    }
+    return asked;
   }
 
   async call(

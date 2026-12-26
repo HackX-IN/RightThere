@@ -1,6 +1,5 @@
 packages:
   - packages/*
-  - spikes
 allowBuilds:
   electron-winstaller: true
   esbuild: false

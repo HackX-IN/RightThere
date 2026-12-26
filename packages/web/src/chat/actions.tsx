@@ -1,7 +1,15 @@
 // Adapted from OpenMausBot (https://github.com/milind-soni/openmausbot), commit 5998f3b, Apache-2.0. Changed for RightThere; see NOTICE.
 import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, Eye, PencilLine, ShieldCheck, TriangleAlert } from "lucide-react";
-import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  createContext,
+  type ReactNode,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { api, errorText, type Message, useSave, useTools } from "../lib/api.ts";
 import { ruleText } from "../lib/rule.ts";
 import { clock } from "../lib/time.ts";
@@ -167,6 +175,30 @@ function Whole({ children }: { children: ReactNode }) {
   );
 }
 
+/** For a program that stays open after the task. */
+function CloseProgram({ id, name }: { id: string; name: string }) {
+  const close = useSave(() => api.approvals.closeProgram({ id }));
+  const closed = close.data?.closed;
+  return (
+    <div className="mt-1.5 flex flex-wrap items-center gap-2 text-body-sm text-ink-secondary">
+      <Button variant="outline" size="sm" disabled={close.isPending} onClick={() => close.mutate()}>
+        Close {name}
+      </Button>
+      <span role="status">
+        {close.error
+          ? errorText(close.error, "Could not close it.")
+          : closed === null
+            ? "RightThere restarted since it opened this, so close it yourself."
+            : closed === 0
+              ? "It is not open any more."
+              : closed
+                ? "Asked it to close. If it wants to save first, answer it there."
+                : null}
+      </span>
+    </div>
+  );
+}
+
 /** What became of the actions in a message. The ones that wait are above the text box. */
 export function Actions({ message }: { message: Message }) {
   const settled = message.actions.flatMap((action) =>
@@ -194,6 +226,9 @@ export function Actions({ message }: { message: Message }) {
       </div>
     </details>
   ));
+  const opened = settled.filter(
+    ({ source, tool, status }) => source === "apps" && tool === "open" && status === "done",
+  );
   return (
     <>
       {stale ? (
@@ -202,9 +237,15 @@ export function Actions({ message }: { message: Message }) {
         </p>
       ) : null}
       {rows}
+      {opened.map(({ id, input }) => (
+        <CloseProgram key={id} id={id} name={String(input.program)} />
+      ))}
     </>
   );
 }
+
+/** Opens the activity log at what one bot did. */
+export const SeeActivity = createContext<(bot: string) => void>(() => {});
 
 /** Everything that waits for the owner in this chat, the oldest first. */
 export function useWaiting(threadId: string) {
@@ -212,11 +253,16 @@ export function useWaiting(threadId: string) {
     queryKey: ["messages", threadId],
     queryFn: () => api.messages.list({ threadId }),
   });
-  return (data?.messages ?? []).flatMap((message) =>
-    message.actions
-      .filter(({ status }) => status === "waiting")
-      .map((action) => ({ ...action, bot: message.authorName })),
-  );
+  // How many actions each bot has asked for since the owner last wrote, so a stall is easy to see.
+  const steps = new Map<string, number>();
+  return (data?.messages ?? []).flatMap((message) => {
+    if (message.author === "owner") steps.clear();
+    return message.actions.flatMap((action) => {
+      const step = (steps.get(message.authorName) ?? 0) + 1;
+      steps.set(message.authorName, step);
+      return action.status === "waiting" ? [{ ...action, bot: message.authorName, step }] : [];
+    });
+  });
 }
 
 /** Words in a tool's name after which nothing can be called back. */
@@ -283,6 +329,7 @@ export function ApprovalBar({ waiting }: { waiting: ReturnType<typeof useWaiting
   const [action] = waiting;
   const [open, setOpen] = useState(true);
   const settled = useSettled(action?.id);
+  const seeActivity = useContext(SeeActivity);
   const card = useRef<HTMLElement>(null);
   useEffect(() => {
     // The card is new for every action. Only one that follows an answer takes the focus.
@@ -314,6 +361,13 @@ export function ApprovalBar({ waiting }: { waiting: ReturnType<typeof useWaiting
       aria-label="Waiting for your approval"
       ref={card}
       tabIndex={-1}
+      // Only with the keyboard on the card: a stray Esc elsewhere must not answer it.
+      onKeyDown={(event) => {
+        if (event.key !== "Escape" || busy) return;
+        event.stopPropagation();
+        answered = true;
+        decline.mutate(action.id);
+      }}
       onClickCapture={(event) => {
         answered = (event.target as Element).closest("[data-answer]") !== null;
       }}
@@ -336,6 +390,7 @@ export function ApprovalBar({ waiting }: { waiting: ReturnType<typeof useWaiting
         <span className="min-w-0 flex-1">
           <span className="block text-body-sm text-ink-secondary">
             {source ? sourceLabel(source) : readable(action.source)}
+            {action.step > 1 ? ` · Step ${action.step} of this task` : ""}
             {waiting.length > 1 ? ` · 1 of ${waiting.length}` : ""} · Expires{" "}
             <time dateTime={new Date(action.expiresAt).toISOString()} className="tabular-nums">
               {until(action.expiresAt)}
@@ -371,10 +426,19 @@ export function ApprovalBar({ waiting }: { waiting: ReturnType<typeof useWaiting
       ) : null}
       <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
         <Button
+          variant="link"
+          className="me-auto h-auto p-0 text-label text-ink-secondary"
+          onClick={() => seeActivity(action.bot)}
+        >
+          Past activity
+        </Button>
+        <Button
           data-answer
           variant="outline"
           disabled={busy}
           className="text-danger"
+          aria-keyshortcuts="Escape"
+          title="Deny (Esc while on this card)"
           onClick={() => decline.mutate(action.id)}
         >
           Deny

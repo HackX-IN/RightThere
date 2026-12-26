@@ -392,6 +392,22 @@ export class Toolbox {
     this.#forTask.set(key, this.#askedAt(row.threadId));
   }
 
+  /** The name of the program that an approved action opened. */
+  openedProgram(approvalId: string): string {
+    const row = this.#db.select().from(approvals).where(eq(approvals.id, approvalId)).get();
+    const source =
+      row?.sourceId &&
+      this.#db.select().from(toolSources).where(eq(toolSources.id, row.sourceId)).get();
+    const opened =
+      source &&
+      source.kind === "builtin" &&
+      source.name === "apps" &&
+      row.tool === "open" &&
+      row.status === "done";
+    if (!opened) throw new ToolboxError("No program was opened by this.");
+    return String(row.input.program ?? "");
+  }
+
   /** The owner's newest message in a chat. */
   #askedAt(threadId: string): number {
     const asked = this.#db

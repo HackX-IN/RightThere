@@ -117,6 +117,16 @@ export class Schedules {
     return this.#db.select().from(schedules).orderBy(asc(schedules.createdAt)).all();
   }
 
+  /** The schedule that runs next, if that is within a day. */
+  nextDue(now = Date.now()): { title: string; at: number } | null {
+    let next: { title: string; at: number } | null = null;
+    for (const { title, nextAt } of this.list()) {
+      if (nextAt === null || nextAt > now + DAY_MS) continue;
+      if (!next || nextAt < next.at) next = { title, at: nextAt };
+    }
+    return next;
+  }
+
   /** The newest runs, with what became of each reply. */
   runs(scheduleId: string) {
     return this.#db

@@ -163,6 +163,13 @@ public static class Apps {
     return window;
   }
 
+  // The same as the close button of the window, so the program can still ask to save.
+  public static void Close(AutomationElement window) {
+    var state = Get<WindowPattern>(window, WindowPattern.Pattern);
+    if (state == null) throw new Refused("This window cannot be closed from here.");
+    state.Close();
+  }
+
   public static AutomationElement Find(AutomationElement window, string wanted, string name) {
     var open = new Stack<AutomationElement>();
     open.Push(window);
@@ -224,6 +231,11 @@ try {
   if ($request.action -eq 'read') {
     $parts = @([Apps]::Read($window))
     ConvertTo-Json -Compress -Depth 5 @{ parts = $parts; more = [Apps]::More }
+    exit 0
+  }
+  if ($request.action -eq 'close') {
+    [Apps]::Close($window)
+    '{"done":true}'
     exit 0
   }
   $part = [Apps]::Find($window, $request.ref, $request.name)

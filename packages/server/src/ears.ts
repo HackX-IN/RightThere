@@ -5,38 +5,71 @@ import { NotStartedError } from "./tool-source.ts";
 export const HEARING_RATE = 16_000;
 const IDLE_MS = 10 * 60_000;
 
+const PARAKEET =
+  "https://huggingface.co/punitd/sherpa-onnx-nemo-parakeet_tdt_transducer_110m-en-36000-int8/resolve/66a4fa70643dc7ce25c9b38b2f87e1b35ddad33d";
+const DOLPHIN =
+  "https://huggingface.co/csukuangfj/sherpa-onnx-dolphin-base-ctc-multi-lang-int8-2025-04-02/resolve/1f3a53d0ecf658f8b0974e2cfde368eee40732fa";
+
 /**
- * Parakeet TDT 0.6B v3 by NVIDIA, CC BY 4.0, converted for sherpa-onnx. The commit and the checksums
- * are fixed, so nobody can swap a file later.
+ * Two small models: Parakeet TDT 110M by NVIDIA (CC BY 4.0) for English, and Dolphin base by
+ * DataoceanAI (Apache-2.0) for Hindi and Tamil, both converted for sherpa-onnx. The commits and the
+ * checksums are fixed, so nobody can swap a file later, whoever hosts it.
  */
-const SOURCE =
-  "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/resolve/1b9656b62082e659d631466eedad15e7fa75b2e0";
-const FILES: ModelFile[] = [
-  {
-    name: "tokens.txt",
-    size: 93_939,
-    sha256: "d58544679ea4bc6ac563d1f545eb7d474bd6cfa467f0a6e2c1dc1c7d37e3c35d",
-    url: `${SOURCE}/tokens.txt`,
-  },
-  {
-    name: "joiner.int8.onnx",
-    size: 6_355_277,
-    sha256: "cbd02f3696e9944970111fb439d9c3fd365a80374565f13f2b9c7007d253fc98",
-    url: `${SOURCE}/joiner.int8.onnx`,
-  },
-  {
-    name: "decoder.int8.onnx",
-    size: 11_845_274,
-    sha256: "0222a86147299d4dee90edf95b6d13827edb42ad8b7c9cf0b2582f030937c0b5",
-    url: `${SOURCE}/decoder.int8.onnx`,
-  },
-  {
-    name: "encoder.int8.onnx",
-    size: 653_312_901,
-    sha256: "75746d7d8c3c386eb12e4a853f97bc821c577f2635aba078777ed3466c5dfd2f",
-    url: `${SOURCE}/encoder.int8.onnx`,
-  },
-];
+const FILES: ModelFile[] = (
+  [
+    [
+      PARAKEET,
+      "encoder.int8.onnx",
+      131_113_202,
+      "0f35509ddeb9b39002fb077d979a9fe74f06eb0bc4dd5c34f512f82e5111d657",
+    ],
+    [
+      PARAKEET,
+      "decoder.int8.onnx",
+      3_955_863,
+      "f7c331c5504c2e593c76ed22b728e3f554af6c4a383dde862e719ced08b1da19",
+    ],
+    [
+      PARAKEET,
+      "joiner.int8.onnx",
+      1_411_403,
+      "bf7dff69e9f2cdbe9943d70da358f38b361c115ba0105bae7e908e0d6ec782f6",
+    ],
+    [
+      PARAKEET,
+      "tokens.txt",
+      9953,
+      "450e56bd2f036fe5b6aa821865838cc5aa9d8b0106134ce9a9ba0664abe6cd10",
+    ],
+    [
+      DOLPHIN,
+      "model.int8.onnx",
+      103_729_802,
+      "a3aa46c97f3f60f135ff949793cb05fabe7a0b3c484dc2e3cc699d354ee11b76",
+    ],
+    [
+      DOLPHIN,
+      "tokens.txt",
+      504_662,
+      "c3788261a51df1899ea4b210b552cd42139204de72c0ad60f6cebb199078872e",
+      "indic-tokens.txt",
+    ],
+  ] as const
+).map(([source, remote, size, sha256, name]) => ({
+  name: name ?? remote,
+  size,
+  sha256,
+  url: `${source}/${remote}`,
+}));
+
+/**
+ * The Indian model writes its own script for Hindi and Tamil and next to nothing for English, so
+ * the script of what it wrote says which of the two to believe.
+ */
+export function isIndian(text: string): boolean {
+  const own = text.match(/[\p{Script=Devanagari}\p{Script=Tamil}]/gu)?.length ?? 0;
+  return own >= 2 && own * 2 >= text.replace(/\s/g, "").length;
+}
 
 export interface Hearing {
   ready(): boolean;
@@ -52,7 +85,7 @@ interface Recognizer {
 /** Turns speech into text on this computer. What is heard never leaves it. */
 export class Ears implements Hearing {
   readonly #files: ModelFiles;
-  #recognizer: Promise<Recognizer> | undefined;
+  #recognizer: Promise<[Recognizer, Recognizer]> | undefined;
   #queue: Promise<unknown> = Promise.resolve();
   #idle: NodeJS.Timeout | undefined;
 
@@ -89,15 +122,20 @@ export class Ears implements Hearing {
         throw new NotStartedError(problem);
       });
       this.#files.report("");
-      const stream = recognizer.createStream();
-      stream.acceptWaveform({ samples, sampleRate: HEARING_RATE });
-      return (await recognizer.decodeAsync(stream)).text.trim();
+      const [english, indian] = recognizer;
+      const read = async (model: Recognizer) => {
+        const stream = model.createStream();
+        stream.acceptWaveform({ samples, sampleRate: HEARING_RATE });
+        return (await model.decodeAsync(stream)).text.trim();
+      };
+      const other = await read(indian);
+      return isIndian(other) ? other : read(english);
     });
     this.#queue = run.catch(() => {
       this.#recognizer = undefined;
     });
     clearTimeout(this.#idle);
-    // The model takes about a gigabyte of memory, so it goes when nobody talks.
+    // The models take hundreds of megabytes of memory, so they go when nobody talks.
     this.#idle = setTimeout(() => {
       this.#recognizer = undefined;
     }, IDLE_MS);
@@ -105,12 +143,16 @@ export class Ears implements Hearing {
     return run;
   }
 
-  async #load(): Promise<Recognizer> {
+  async #load(): Promise<[Recognizer, Recognizer]> {
     const { default: sherpa } = await import("sherpa-onnx-node");
     const file = (name: string) => join(this.#files.dir, name);
-    return sherpa.OfflineRecognizer.createAsync({
-      featConfig: { sampleRate: HEARING_RATE, featureDim: 80 },
-      modelConfig: {
+    const load = (modelConfig: object): Promise<Recognizer> =>
+      sherpa.OfflineRecognizer.createAsync({
+        featConfig: { sampleRate: HEARING_RATE, featureDim: 80 },
+        modelConfig: { ...modelConfig, numThreads: 4, provider: "cpu" },
+      });
+    return Promise.all([
+      load({
         transducer: {
           encoder: file("encoder.int8.onnx"),
           decoder: file("decoder.int8.onnx"),
@@ -118,9 +160,8 @@ export class Ears implements Hearing {
         },
         tokens: file("tokens.txt"),
         modelType: "nemo_transducer",
-        numThreads: 4,
-        provider: "cpu",
-      },
-    });
+      }),
+      load({ dolphin: { model: file("model.int8.onnx") }, tokens: file("indic-tokens.txt") }),
+    ]);
   }
 }

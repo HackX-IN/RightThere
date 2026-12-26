@@ -10,7 +10,8 @@ import { readMeetingLink } from "../src/meeting-link.ts";
 import { isCalled, isEcho } from "../src/meetings.ts";
 import { Segmenter } from "../src/segmenter.ts";
 import { keepAlive } from "../src/socket.ts";
-import { readWav, speakable, writeWav } from "../src/voices.ts";
+import type { Vault } from "../src/vault.ts";
+import { readWav, speakable, Voices, writeWav } from "../src/voices.ts";
 import { type Script, start, untilAborted } from "./helpers.ts";
 
 const tone = (seconds: number, level = 0.3) =>
@@ -46,6 +47,27 @@ it("knows its own voice from the owner's", () => {
 it("reads out words and not signs", () => {
   const text = "# Plan\n- **Ana** calls [Bo](https://x.y/z)\n```js\nx()\n```\nSee https://a.b";
   expect(speakable(text)).toBe("Plan Ana calls Bo See a link");
+});
+
+it("has a paid voice say Tamil when the owner set one up, and the local one otherwise", async () => {
+  const local = vi.fn(async () => ({ pcm: Buffer.alloc(2), rate: 44_100 }));
+  const mouth = { ready: () => true, speak: local };
+  const asked: string[] = [];
+  const request = (async (url: string) => {
+    asked.push(url);
+    return new Response(null, { status: 401 });
+  }) as unknown as typeof fetch;
+  const vault = (key?: string) => ({ get: () => key }) as unknown as Vault;
+  const system = { kind: "system" as const, name: "" };
+
+  await new Voices(vault(), request, mouth).speak(system, "வணக்கம்");
+  await new Voices(vault("k"), request, mouth).speak(system, "Hello");
+  expect([local.mock.calls.length, asked.length]).toEqual([2, 0]);
+
+  await expect(new Voices(vault("k"), request, mouth).speak(system, "வணக்கம்")).rejects.toThrow(
+    "does not accept",
+  );
+  expect(asked[0]).toContain("googleapis.com");
 });
 
 it("finds the samples in a WAV file, and refuses a strange one", () => {

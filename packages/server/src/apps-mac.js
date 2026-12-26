@@ -152,6 +152,14 @@ function run() {
     if (request.action === "startable") return print({ programs: startable() });
     const window = findWindow(request);
     if (request.action === "read") return print(read(window));
+    if (request.action === "close") {
+      const button = window.buttons
+        .whose({ subrole: "AXCloseButton" })()
+        .find((one) => attempt(() => one.enabled(), true));
+      if (!button) throw new Refused("This window cannot be closed from here.");
+      click(button);
+      return print({ done: true });
+    }
     const part = findPart(window, request.ref, request.name);
     if (request.action === "click") click(part);
     else if (request.action === "fill") fill(part, request.text);

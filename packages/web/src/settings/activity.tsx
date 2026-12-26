@@ -1,5 +1,6 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { ShieldCheck } from "lucide-react";
+import { useState } from "react";
 import { deed, readable } from "../chat/actions.tsx";
 import { api } from "../lib/api.ts";
 import { separatorTime } from "../lib/time.ts";
@@ -25,7 +26,7 @@ const RESULTS: Record<Entry["result"], { text: string; dot: string } | null> = {
   unknown: { text: "May have happened", dot: "bg-warning" },
 };
 
-export function ActivityLog() {
+export function ActivityLog({ of = "" }: { of?: string }) {
   const log = useInfiniteQuery({
     queryKey: ["audit"],
     queryFn: ({ pageParam }) => api.audit.list(pageParam ? { before: pageParam } : {}),
@@ -34,6 +35,9 @@ export function ActivityLog() {
     staleTime: 0,
   });
   const entries = log.data?.pages.flat() ?? [];
+  const [only, setOnly] = useState(of);
+  const names = [...new Set(entries.map((entry) => entry.bot))];
+  const shown = only ? entries.filter((entry) => entry.bot === only) : entries;
   if (log.isPending) return <Loader className="my-10" />;
   if (entries.length === 0) {
     return (
@@ -50,8 +54,24 @@ export function ActivityLog() {
   }
   return (
     <>
+      {names.length > 1 ? (
+        <fieldset className="mb-3 flex flex-wrap gap-2">
+          <legend className="sr-only">Show the activity of</legend>
+          {["", ...names].map((name) => (
+            <Button
+              key={name}
+              size="sm"
+              variant={only === name ? "default" : "outline"}
+              aria-pressed={only === name}
+              onClick={() => setOnly(name)}
+            >
+              {name || "All bots"}
+            </Button>
+          ))}
+        </fieldset>
+      ) : null}
       <SettingsGroup as="ul">
-        {entries.map((entry) => {
+        {shown.map((entry) => {
           const result = RESULTS[entry.result];
           return (
             <li key={entry.id}>

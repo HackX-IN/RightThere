@@ -1,4 +1,4 @@
-// The parts of sherpa-onnx-node 2.0.4 used here and in the spikes. It has no type declarations.
+// The parts of sherpa-onnx-node 2.0.4 used here. It has no type declarations.
 declare module "sherpa-onnx-node" {
   interface Audio {
     samples: Float32Array;

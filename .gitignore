@@ -1,15 +1,12 @@
 node_modules/
 dist/
 coverage/
+*.tsbuildinfo
 *.log
 .env
 .env.*
 !.env.example
 
-# Speech models and recordings used by spikes
-spikes/local-speech/models/
-spikes/**/output/
-spikes/**/profile/
 
 # The key of a self-hosted server
 hosting/vault-key

@@ -13,7 +13,7 @@ Nothing has been released yet. Go through this in order. Stop at the first step 
 ## Windows
 
 - [ ] `pnpm package` on Windows makes `packages/desktop/dist/installer/RightThere-<version>-setup.exe`.
-- [ ] Install it on a PC without Node. Create a bot, get a reply, make a call, restart the PC, uninstall.
+- [ ] Install it on a PC without Node. Create a bot, get a reply, play a voice sample, restart the PC, uninstall.
 - [ ] It is unsigned, so Windows warns the person who opens it. Say so in the release notes.
 
 - [ ] Set `ICON_URL` to the public https address of `packages/desktop/icons/icon.ico` when building.
@@ -22,7 +22,7 @@ Nothing has been released yet. Go through this in order. Stop at the first step 
 ## macOS
 
 - [ ] `pnpm package` on a Mac. This has never been run.
-- [ ] Open it, allow the microphone, and make a call.
+- [ ] Open it, allow the microphone, and send a voice message.
 - [ ] Without Apple signing, people must allow the app by hand in System Settings. Say so.
 
 ## Hosting

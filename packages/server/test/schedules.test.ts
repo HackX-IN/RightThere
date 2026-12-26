@@ -246,3 +246,19 @@ it("does not ask the owner to remove a schedule that is not there", () => {
   expect(source.refusal?.("remove", wrong, "bot")).toContain("no schedule");
   expect(source.refusal?.("add", {}, "bot")).toBeUndefined();
 });
+
+describe("what quitting would miss", () => {
+  it("names the next schedule within a day, and nothing later or paused", async () => {
+    const world = start(async function* () {
+      yield "Done.";
+    });
+    const botId = await world.addBot("Mira");
+    expect(world.schedules.nextDue()).toBeNull();
+    const { id } = await world.api.schedules.add({ ...fields, botId });
+    const nextAt = world.schedules.list()[0]?.nextAt ?? 0;
+    expect(world.schedules.nextDue(nextAt - 60_000)).toEqual({ title: "Inbox", at: nextAt });
+    expect(world.schedules.nextDue(nextAt - 2 * 86_400_000)).toBeNull();
+    await world.api.schedules.setOn({ id, on: false });
+    expect(world.schedules.nextDue(nextAt - 60_000)).toBeNull();
+  });
+});

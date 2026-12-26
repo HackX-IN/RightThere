@@ -98,8 +98,8 @@ const toolSettings = new ToolSettings(db, vault, toolbox, signIns, dataDir, conn
 const chat = new Chat(db, engines, events, toolbox);
 const schedules = new Schedules(db, chat, events);
 const telegram = new Telegram({ db, vault, chat, toolbox, events });
-const ears = new Ears(join(dataDir, "models", "parakeet-v3"), () => events.changed());
-const mouth = new Mouth(join(dataDir, "models", "piper"), () => events.changed());
+const ears = new Ears(join(dataDir, "models", "hearing"), () => events.changed());
+const mouth = new Mouth(join(dataDir, "models", "supertonic-3"), () => events.changed());
 const voices = new Voices(vault, fetch, mouth);
 const listening = new Listening();
 const meetings = new Meetings({
@@ -214,7 +214,12 @@ async function close(): Promise<void> {
 }
 process.once("SIGINT", close);
 process.once("SIGTERM", close);
-process.parentPort?.once("message", () => void close().finally(() => process.exit(0)));
+// The desktop app asks what is due before it quits, and then says to close.
+process.parentPort?.on("message", ({ data }) => {
+  if (data === "due") {
+    process.parentPort?.postMessage({ type: "due", due: schedules.nextDue() });
+  } else void close().finally(() => process.exit(0));
+});
 
 function loadToken(path: string): string {
   // An empty file is what a power cut can leave of the first start.

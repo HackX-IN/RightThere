@@ -100,20 +100,20 @@ Mark each line **Pass**, **Fail** or **Skip**, and write what you saw for every 
 | G4  | Remove one bot during the meeting                                            | The others keep listening                                         |        |
 | G5  | Repeat G2 in Microsoft Teams                                                 | As G2                                                             |        |
 
-Speaking in meetings needs a Gemini or ElevenLabs voice. Without one, check notes only.
+Speaking in meetings needs the voice model, or a Gemini or ElevenLabs voice. Without one, check notes only.
 
 ## H. Look, comfort and recovery
 
-| #   | Do this                                                                  | Expect                                                          | Result |
-| --- | ------------------------------------------------------------------------ | --------------------------------------------------------------- | ------ |
-| H1  | Switch light and dark theme                                              | Everything readable, window and tray icon follow                |        |
-| H2  | Narrow the window as far as it goes; fold the chat list                  | Nothing overlaps or is cut off                                  |        |
-| H3  | Use only the keyboard: search, new chat, answer two popups in a row      | Focus stays visible and moves to the next popup                 |        |
-| H4  | Disconnect the internet and send a message; reconnect and try again      | A clear error, then it works                                    |        |
-| H5  | Restore your backup from "Before you start" on a copy or at the very end | Bots, chats and library documents come back                     |        |
-| H6  | Task Manager after ten idle minutes                                      | Roughly 500 MB for the app                                      |        |
-| H7  | Settings, About                                                          | Version shown; no update notice while private                   |        |
-| H8  | Settings, Voice: download the voice model, then listen to both voices    | Both speak clearly and soon; names and numbers are not left out |        |
+| #   | Do this                                                                            | Expect                                                                           | Result |
+| --- | ---------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- | ------ |
+| H1  | Switch light and dark theme                                                        | Everything readable, window and tray icon follow                                 |        |
+| H2  | Narrow the window as far as it goes; fold the chat list                            | Nothing overlaps or is cut off                                                   |        |
+| H3  | Use only the keyboard: search, new chat, answer two popups in a row                | Focus stays visible and moves to the next popup                                  |        |
+| H4  | Disconnect the internet and send a message; reconnect and try again                | A clear error, then it works                                                     |        |
+| H5  | Restore your backup from "Before you start" on a copy or at the very end           | Bots, chats and library documents come back                                      |        |
+| H6  | Task Manager after ten idle minutes                                                | Roughly 500 MB for the app                                                       |        |
+| H7  | Settings, About                                                                    | Version shown; no update notice while private                                    |        |
+| H8  | Settings, Voice: download both models, try each voice; speak English, Hindi, Tamil | Clear and quick; names and numbers are not left out; your words are written down |        |
 
 ## I. Only if you have them
 
@@ -125,3 +125,12 @@ Speaking in meetings needs a Gemini or ElevenLabs voice. Without one, check note
 
 Write the test number, what you did, what you expected and what happened, and add a screenshot. Take
 Settings, Diagnostics with it. Do not include keys or private messages.
+
+## Added on 26 December
+
+| #   | Do                                                            | Expect                                               |
+| --- | ------------------------------------------------------------- | ---------------------------------------------------- |
+| N1  | Press "Past activity" on an approval card                     | Settings, Activity opens for that bot                |
+| N2  | Ask for a task with two approvals                             | The second card says "Step 2 of this task"           |
+| N3  | Have a schedule due today, turn off background running, close | It asks; "Keep running" keeps the window             |
+| N4  | Let a bot open Calculator, then press "Close Calculator"      | Only that window closes; one you opened before stays |

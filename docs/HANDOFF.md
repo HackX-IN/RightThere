@@ -17,13 +17,19 @@ program (decision 38) instead of keeping a list, and may open one by its Start m
 
 ## Proven, and how
 
-- **Checks on Windows:** 563 unit tests and 48 browser journeys pass (one or another can time out under load and passes alone). CI results: not looked at.
+- **Card, quit and close (26 December, from source):** "Past activity" in a browser journey; the quit
+  warning in the real desktop app on throwaway data, both buttons; closing on the real Windows Calculator,
+  where the window that was already open stayed. "Close" and the step number on made-up data only.
+  The Mac close has never run.
+
+- **Checks on Windows:** lint, types, 548 unit tests and 48 browser journeys pass. CI results: not looked at.
 - **After the owner's test run of 25 December, tests and preview screens only:** a fixed line after
   Deny or a timeout; one more turn when a bot says it asked and did not; terminals and the like refused without a
   popup; "Turn on" on a connect card; risk line for programs and schedules; "Expires in"; build number in About.
-- **Local voice (decision 44):** real model on the owner's PC, 26 December: 2 s to load, then 6 s of speech in
-  0.3 s. The speech model understood ordinary words and amounts; names are sounded out from their letters (not yet committed or installed).
-  Nobody has listened to it yet, and it has not spoken in a meeting. Installed.
+- **Voice and hearing (decision 44), installed app, 26 December:** both models downloaded from Settings,
+  checksums passed, a sample played, and listening along wrote down made-up English and Hindi speech
+  correctly and made notes. Nobody has judged the sound. Tamil hearing, Tamil by a paid voice and a real
+  meeting are untested.
 - **Packaged app, throwaway data, stand-in model:** passes on the frozen state. First screen after 2.4 s,
   about 800 MB of memory with the panel browser open.
 - **Review:** two read-only reviews of the day's changes; their findings are fixed.
@@ -63,6 +69,10 @@ program (decision 38) instead of keeping a list, and may open one by its Start m
 
 ## Next
 
+- **Now:** Mac testing on 27 December. The installed app on the owner's PC does not have the four newest
+  changes (step number and "Past activity" on a card, warning before quit, "Close program").
+  `pnpm package` and install to get them.
+
 0. Still open from the product review: real-service tests (the owner does them), Mac, signing (needs a paid
    certificate), and publishing the repository, without which the update check finds nothing.
 
@@ -88,7 +98,7 @@ program (decision 38) instead of keeping a list, and may open one by its Start m
 - **Meeting:** add a Google Meet and a Teams link in Settings, Meetings, and let the bot in.
 - **Mac:** `pnpm check`, `pnpm desktop`, then `pnpm package`.
 - **Codex:** `codex login`, then a chat with a Codex model.
-- `~/.rightthere-before-update`, `-2` to `-15` are copies of the data from before updates; the owner may
+- `~/.rightthere-before-update`, `-2` to `-18` are copies of the data from before updates; the owner may
   delete them.
 
 ## Watch out

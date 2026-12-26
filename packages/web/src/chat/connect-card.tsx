@@ -37,7 +37,7 @@ export function ConnectCard({ app }: { app: CatalogApp }) {
             {off
               ? `Connected, but switched off for ${off.name}.`
               : done
-                ? "Connected. Your bots can use it now."
+                ? "Signed in. Your bots can try it now."
                 : app.about}
           </span>
         </span>

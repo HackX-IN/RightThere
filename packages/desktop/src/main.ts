@@ -24,6 +24,7 @@ import {
   remoteInput,
   savedRemote,
 } from "./connection.ts";
+import { dueLine } from "./due.ts";
 import { handleInstaller } from "./installer.ts";
 import { LocalServer, ServerError } from "./local-server.ts";
 import { Restarts } from "./restarts.ts";
@@ -57,11 +58,20 @@ if (!installing && app.requestSingleInstanceLock()) {
   // macOS: a click in the Dock.
   app.on("activate", () => window?.show());
   app.on("window-all-closed", () => app.quit());
+  let asking = false;
   app.on("before-quit", (event) => {
     if (quitting) return;
     event.preventDefault();
-    quitting = true;
-    void server.stop().finally(() => app.quit());
+    if (asking) return;
+    asking = true;
+    void mayQuit()
+      .catch(() => true)
+      .then((yes) => {
+        asking = false;
+        if (!yes) return;
+        quitting = true;
+        void server.stop().finally(() => app.quit());
+      });
   });
   app.on("web-contents-created", (_event, contents) => {
     contents.on("will-attach-webview", (event) => event.preventDefault());
@@ -294,15 +304,35 @@ function createWindow(): BrowserWindow {
     );
   });
   created.on("close", (event) => {
-    // The bots keep working. The icon in the tray, or menu bar, brings the window back.
-    if (quitting || !choices.read().background) return;
+    if (quitting) return;
     event.preventDefault();
-    created.hide();
+    // The bots keep working. The icon in the tray, or menu bar, brings the window back.
+    if (choices.read().background) created.hide();
+    // The window stays until quitting is certain, so that the owner can still say no.
+    else app.quit();
   });
   created.once("closed", () => {
     window = undefined;
   });
   return created;
+}
+
+/** Quitting ends the schedules, so one that is due within a day is said first. */
+async function mayQuit(): Promise<boolean> {
+  const due = await server.due();
+  if (!due) return true;
+  const options = {
+    type: "question" as const,
+    message: dueLine(due, Date.now()),
+    detail: "Schedules run only while RightThere is open.",
+    buttons: ["Keep running", "Quit anyway"],
+    defaultId: 0,
+    cancelId: 0,
+  };
+  const { response } = window?.isVisible()
+    ? await dialog.showMessageBox(window, options)
+    : await dialog.showMessageBox(options);
+  return response === 1;
 }
 
 /** The way back to a hidden window. */
