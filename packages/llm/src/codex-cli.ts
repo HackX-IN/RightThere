@@ -28,6 +28,7 @@ import {
 import { EmailRedactor, withoutAccount } from "./redact.ts";
 
 const CALL_TIMEOUT_MS = 20_000;
+const MAX_MODEL_PAGES = 10;
 const DEFAULT_IDLE_TIMEOUT_MS = 120_000;
 
 /** Everything that lets the model act by itself or that loads the owner's own setup. */
@@ -101,8 +102,18 @@ export class CodexCliEngine implements Engine {
   async models(signal?: AbortSignal): Promise<ModelInfo[]> {
     const cli = this.#findCli();
     if (!cli) return [];
-    const { data } = await this.#connect(cli, signal, (codex) => codex.call("model/list", {}));
-    if (!Array.isArray(data)) return [];
+    const data = await this.#connect(cli, signal, async (codex) => {
+      const found: unknown[] = [];
+      let cursor: string | undefined;
+      // A plan with many models gets them a page at a time.
+      for (let page = 0; page < MAX_MODEL_PAGES; page++) {
+        const answer = await codex.call("model/list", cursor ? { cursor } : {});
+        if (Array.isArray(answer.data)) found.push(...answer.data);
+        if (typeof answer.nextCursor !== "string" || !answer.nextCursor) break;
+        cursor = answer.nextCursor;
+      }
+      return found;
+    });
     const known = data.flatMap((item) => {
       const model = asObject(item);
       return model && typeof model.model === "string" && model.hidden !== true ? [model] : [];

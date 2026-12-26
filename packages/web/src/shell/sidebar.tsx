@@ -1,4 +1,5 @@
 // Adapted from Rakazo (https://github.com/elie222/rakazo), commit a167bc0, and OpenMausBot (https://github.com/milind-soni/openmausbot), commit 5998f3b, both Apache-2.0. Changed for RightThere; see NOTICE.
+import { useQuery } from "@tanstack/react-query";
 import {
   ChevronLeft,
   ChevronRight,
@@ -92,6 +93,12 @@ export function Sidebar(props: Props) {
   const [searching, setSearching] = useState(false);
   const [pins, setPins] = useState<string[]>(readPins);
   const mini = collapsed && !drawer;
+  const list = useRef<HTMLDivElement>(null);
+  // In a long list the open chat could be out of sight, for example after a search.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: these say when to look again.
+  useEffect(() => {
+    list.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: "nearest" });
+  }, [props.openId, mini]);
   const togglePin = (id: string) => {
     const next = pins.includes(id) ? pins.filter((pin) => pin !== id) : [...pins, id];
     localStorage.setItem(PINS, JSON.stringify(next));
@@ -176,7 +183,8 @@ export function Sidebar(props: Props) {
           <CreateMenu {...props} mini={mini} />
         </div>
         <div
-          className={`flex min-h-0 flex-1 flex-col gap-0.5 overflow-x-hidden overflow-y-auto px-2 pb-2 ${mini ? "animate-swap-a" : "animate-swap-b"}`}
+          ref={list}
+          className={`scroll-fade-b flex min-h-0 flex-1 flex-col gap-0.5 overflow-x-hidden overflow-y-auto overscroll-contain px-2 pb-2 ${mini ? "animate-swap-a" : "animate-swap-b"}`}
         >
           {pinned.length > 0 ? (
             <div className={mini ? "contents" : "mb-1 flex flex-wrap justify-center gap-1"}>
@@ -411,19 +419,21 @@ function BotChats({
             </span>
           </span>
         </button>
-        <button
-          type="button"
-          aria-expanded={unfolded}
-          aria-controls={id}
-          aria-label={`Chats with ${bot.name}`}
-          onClick={() => setChoice(!unfolded)}
-          className="absolute end-1.5 top-1/2 grid size-7 -translate-y-1/2 place-items-center rounded-lg text-ink-tertiary outline-none hover:bg-ink/[0.08] hover:text-ink focus-visible:outline-2 focus-visible:outline-focus"
-        >
-          <ChevronRight
-            aria-hidden="true"
-            className={`size-4 transition-transform duration-200 motion-reduce:transition-none ${unfolded ? "rotate-90" : "rtl:-scale-x-100"}`}
-          />
-        </button>
+        <IconTooltip label={`Chats with ${bot.name}`}>
+          <button
+            type="button"
+            aria-expanded={unfolded}
+            aria-controls={id}
+            aria-label={`Chats with ${bot.name}`}
+            onClick={() => setChoice(!unfolded)}
+            className="absolute end-1.5 top-1/2 grid size-7 -translate-y-1/2 place-items-center rounded-lg text-ink-tertiary outline-none hover:bg-ink/[0.08] hover:text-ink focus-visible:outline-2 focus-visible:outline-focus"
+          >
+            <ChevronRight
+              aria-hidden="true"
+              className={`size-4 transition-transform duration-200 motion-reduce:transition-none ${unfolded ? "rotate-90" : "rtl:-scale-x-100"}`}
+            />
+          </button>
+        </IconTooltip>
       </div>
       {unfolded ? (
         <div id={id} className="chat-tree mt-0.5 mb-1 animate-rise">
@@ -501,6 +511,7 @@ function Row({
         shape === "row" || shape === "sub" ? undefined : `${name}${unread ? " (unread)" : ""}`
       }
       aria-current={selected ? "page" : undefined}
+      data-chat={thread.id}
       onClick={() => onOpen(thread.id)}
       className={cn(
         "press flex items-center rounded-xl text-start outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus",
@@ -745,13 +756,29 @@ const IN_MENU: SettingsSection[] = ["general", "usage", "activity", "shortcuts"]
 const MENU = settingsPages.filter(({ id }) => IN_MENU.includes(id));
 
 function Footer({ mini, onSettings, onSkills, onSignOut }: Props & { mini: boolean }) {
+  const owner = useQuery({ queryKey: ["owner"], queryFn: () => api.owner.get() });
+  // The first letters of the first and last word of the owner's name, if they gave one.
+  const words = owner.data?.name.trim().split(/\s+/).filter(Boolean) ?? [];
+  const initials = [words[0], words.length > 1 ? words.at(-1) : undefined]
+    .map((word) => [...(word ?? "")][0] ?? "")
+    .join("")
+    .toUpperCase();
   return (
     <div
-      className={`flex shrink-0 items-center gap-2 px-4 pt-2 pb-4 ${mini ? "flex-col px-1" : ""}`}
+      className={`flex shrink-0 items-center gap-2 border-t-[0.5px] border-edge pt-3 pb-4 ${mini ? "flex-col px-1" : "px-3"}`}
     >
       <DropdownMenu>
         <DropdownMenuTrigger render={<Button variant="round" size="icon-lg" />} aria-label="Menu">
-          <UserRound />
+          {initials ? (
+            <span
+              aria-hidden="true"
+              className="text-label font-medium tracking-wide text-ink-secondary"
+            >
+              {initials}
+            </span>
+          ) : (
+            <UserRound />
+          )}
         </DropdownMenuTrigger>
         <DropdownMenuContent side="top" align="start" className="w-56">
           {MENU.map(({ id, label, icon: Icon }) => (
@@ -775,16 +802,20 @@ function Footer({ mini, onSettings, onSkills, onSignOut }: Props & { mini: boole
         <Button
           variant="ghost"
           size="lg"
-          className="min-w-0 flex-1 px-3"
+          // The logos make room first when the sidebar is narrow, then the words are cut short.
+          className="@container min-w-0 flex-1 gap-1.5 overflow-hidden px-1"
           onClick={() => onSettings("tools")}
         >
-          Connect apps
-          <span aria-hidden="true" className="flex items-center gap-1 text-ink-tertiary">
+          <span className="truncate">Connect apps</span>
+          <span
+            aria-hidden="true"
+            className="hidden shrink-0 items-center gap-0.5 text-ink-tertiary @min-[9rem]:flex"
+          >
             {["gmail", "calendar", "slack"].map((id) => (
               <AppLogo
                 key={id}
                 id={id}
-                className="size-4 rounded-none bg-transparent [&_svg]:size-3.5"
+                className="size-3.5 rounded-none bg-transparent [&_svg]:size-3"
               />
             ))}
           </span>

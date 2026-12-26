@@ -26,6 +26,7 @@ import { Ears } from "./ears.ts";
 import { Events } from "./events.ts";
 import { LISTEN_PATH, Listening } from "./listening.ts";
 import { meetJoiner } from "./meet.ts";
+import { MeetAccount } from "./meet-account.ts";
 import { Meetings, meetingTools } from "./meetings.ts";
 import { Mouth } from "./mouth.ts";
 import { createEngines } from "./providers.ts";
@@ -102,6 +103,7 @@ const ears = new Ears(join(dataDir, "models", "hearing"), () => events.changed()
 const mouth = new Mouth(join(dataDir, "models", "supertonic-3"), () => events.changed());
 const voices = new Voices(vault, fetch, mouth);
 const listening = new Listening();
+const meetAccount = new MeetAccount(dataDir);
 const meetings = new Meetings({
   db,
   chat,
@@ -109,7 +111,8 @@ const meetings = new Meetings({
   ears,
   voices,
   listening,
-  join: meetJoiner(),
+  account: meetAccount,
+  join: meetJoiner(undefined, meetAccount),
 });
 const addOwnTools = () => addBuiltins(db, toolbox, Object.keys(builtins));
 await addOwnTools();

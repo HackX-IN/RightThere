@@ -418,11 +418,15 @@ export const meetings = sqliteTable("meetings", {
   id: id(),
   botId: text().references(() => bots.id, { onDelete: "set null" }),
   threadId: text().references(() => threads.id, { onDelete: "set null" }),
+  /** The chat the bot was sent from. The notes belong there. */
+  askedIn: text().references(() => threads.id, { onDelete: "set null" }),
   title: text().notNull(),
   url: text().notNull(),
   startsAt: integer().notNull(),
   /** Answers out loud when somebody says its name. */
   speaks: integer({ mode: "boolean" }).notNull().default(false),
+  /** What the owner wrote for the bot to attend with. With one, it speaks for the owner. */
+  brief: text().notNull().default(""),
   status: text({ enum: ["planned", "joining", "waiting", "live", "ended", "failed", "missed"] })
     .notNull()
     .default("planned"),

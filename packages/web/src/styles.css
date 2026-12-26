@@ -862,7 +862,8 @@ body,
   -webkit-app-region: drag;
 }
 /* Drag areas ignore what lies above them, so everything that opens has to opt out. */
-[data-desktop] :is([role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]),
+[data-desktop]
+  :is([role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [popover]),
 [data-desktop] .drag :is(button, input, a, [role="button"], .no-drag) {
   -webkit-app-region: no-drag;
 }
@@ -1009,4 +1010,14 @@ body,
   display: grid;
   height: 100%;
   place-items: center;
+}
+
+/* The built-in text pointer of Windows can vanish on a white surface, so light mode brings its own. */
+[data-desktop][data-theme="light"] :is(textarea, input:not([type])),
+[data-desktop][data-theme="light"]
+  :is(input[type="text"], input[type="search"], input[type="url"]) {
+  cursor:
+    url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20width%3D%2724%27%20height%3D%2724%27%20fill%3D%27none%27%20stroke-linecap%3D%27round%27%3E%3Cpath%20d%3D%27M7%203h3a2%202%200%200%201%202%202%202%202%200%200%201%202-2h3M12%205v14M7%2021h3a2%202%200%200%200%202-2%202%202%200%200%200%202%202h3%27%20stroke%3D%27white%27%20stroke-width%3D%273.5%27%2F%3E%3Cpath%20d%3D%27M7%203h3a2%202%200%200%201%202%202%202%202%200%200%201%202-2h3M12%205v14M7%2021h3a2%202%200%200%200%202-2%202%202%200%200%200%202%202h3%27%20stroke%3D%27black%27%20stroke-width%3D%271.5%27%2F%3E%3C%2Fsvg%3E")
+    12 12,
+    text;
 }

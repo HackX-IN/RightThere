@@ -1,5 +1,6 @@
 import { Pause, Play } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { IconTooltip } from "../ui/icon-tooltip.tsx";
 import { barsOf, clockOf, secondsIn } from "../voice/recorder.ts";
 
 const BARS = 36;
@@ -37,18 +38,20 @@ export function VoiceNote({
   const Icon = playing ? Pause : Play;
   return (
     <div className="user-bubble flex items-center gap-2.5 rounded-[18px] py-2 ps-2 pe-3.5">
-      <button
-        type="button"
-        aria-label={playing ? "Pause" : "Play voice message"}
-        disabled={!url}
-        onClick={() => {
-          if (playing) audio.current?.pause();
-          else void audio.current?.play().catch(() => setPlaying(false));
-        }}
-        className="press grid size-8 shrink-0 place-items-center rounded-full bg-current/15 outline-none focus-visible:outline-2 focus-visible:outline-current"
-      >
-        <Icon aria-hidden="true" size={14} fill="currentColor" strokeWidth={0} />
-      </button>
+      <IconTooltip label={playing ? "Pause" : "Play voice message"}>
+        <button
+          type="button"
+          aria-label={playing ? "Pause" : "Play voice message"}
+          disabled={!url}
+          onClick={() => {
+            if (playing) audio.current?.pause();
+            else void audio.current?.play().catch(() => setPlaying(false));
+          }}
+          className="press grid size-8 shrink-0 place-items-center rounded-full bg-current/15 outline-none focus-visible:outline-2 focus-visible:outline-current"
+        >
+          <Icon aria-hidden="true" size={14} fill="currentColor" strokeWidth={0} />
+        </button>
+      </IconTooltip>
       <span aria-hidden="true" className="flex h-7 items-center gap-[2px]">
         {bars.map((level, index) => (
           <span

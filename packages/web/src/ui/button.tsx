@@ -4,6 +4,7 @@ import type { VariantProps } from "class-variance-authority";
 import { cva } from "class-variance-authority";
 import { controlHeight, controlSquare } from "../lib/control-size.ts";
 import { stateClassName } from "../lib/utils.ts";
+import { Tooltip, TooltipContent, TooltipTrigger } from "./tooltip.tsx";
 
 const buttonVariants = cva(
   "press group/button inline-flex shrink-0 items-center justify-center rounded-full border border-transparent bg-clip-border text-body-sm font-medium whitespace-nowrap transition-[background-color,color,scale] duration-[120ms] outline-none select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:cursor-not-allowed aria-invalid:border-danger [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
@@ -59,14 +60,28 @@ function Button({
   className,
   variant = "default",
   size = "default",
+  tip = true,
   ...props
-}: ButtonPrimitive.Props & VariantProps<typeof buttonVariants>) {
-  return (
+}: ButtonPrimitive.Props &
+  VariantProps<typeof buttonVariants> & {
+    /** Off where something else already says what an icon button does. */
+    tip?: boolean;
+  }) {
+  const button = (
     <ButtonPrimitive
       data-slot="button"
       className={stateClassName(buttonVariants({ variant, size }), className)}
       {...props}
     />
+  );
+  // A button with only a picture says its name on hover and on keyboard focus.
+  const name = props["aria-label"];
+  if (!tip || !name || !size?.startsWith("icon")) return button;
+  return (
+    <Tooltip>
+      <TooltipTrigger render={button} />
+      <TooltipContent>{name}</TooltipContent>
+    </Tooltip>
   );
 }
 

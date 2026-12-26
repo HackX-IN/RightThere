@@ -25,16 +25,24 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     return reply({ account: { type: "chatgpt", planType: "plus", email: "owner@example.com" } });
   }
   if (method === "model/list") {
+    // In two pages, the default on the second one.
+    if (!params?.cursor) {
+      return reply({
+        nextCursor: "more",
+        data: [
+          {
+            model: "small",
+            displayName: "Small",
+            hidden: false,
+            isDefault: false,
+            inputModalities: ["text"],
+          },
+          { model: "secret", displayName: "Secret", hidden: true, isDefault: false },
+        ],
+      });
+    }
     return reply({
       data: [
-        {
-          model: "small",
-          displayName: "Small",
-          hidden: false,
-          isDefault: false,
-          inputModalities: ["text"],
-        },
-        { model: "secret", displayName: "Secret", hidden: true, isDefault: false },
         {
           model: "big",
           displayName: "Big",

@@ -1,6 +1,6 @@
 import { APPS, type CatalogApp } from "@rightthere/server/app-catalog";
 import { useQuery } from "@tanstack/react-query";
-import { Headphones, NotebookPen, Plus, UserRoundPlus, Video } from "lucide-react";
+import { NotebookPen, Video } from "lucide-react";
 import { useState } from "react";
 import { BotAvatar, readLook } from "../bots/avatar.tsx";
 import {
@@ -17,11 +17,9 @@ import {
 import { AppLogo } from "../ui/app-logo.tsx";
 import { Button } from "../ui/button.tsx";
 import { ConfirmInline } from "../ui/confirm-inline.tsx";
-import { Form, FormChoice, FormField, FormLink, FormPart, FormSelect } from "../ui/form.tsx";
-import { Input } from "../ui/input.tsx";
+import { FormLink } from "../ui/form.tsx";
 import { OptionSelect } from "../ui/option-select.tsx";
 import { EmptyState } from "../ui/scene.tsx";
-import { ListenError, startListening } from "../voice/listen-client.ts";
 import { TranscriptLine } from "../voice/stage.tsx";
 import { useConnect, waitingText } from "./connect.ts";
 import {
@@ -57,20 +55,9 @@ export function MeetingSettings({
   const meetings = useMeetings();
   const voice = useVoice();
   const bots = useBots();
-  const [planning, setPlanning] = useState(false);
   const [shownId, setShownId] = useState<string | null>(null);
   const shown = meetings.data?.find(({ id }) => id === shownId);
   const deaf = voice.data?.hearing.ready === false;
-  const plan = (
-    <Button
-      variant="secondary"
-      size="sm"
-      disabled={!bots.data?.length || deaf}
-      onClick={() => setPlanning(true)}
-    >
-      <Plus aria-hidden="true" /> Send a bot
-    </Button>
-  );
   const groups = [
     {
       title: "Next",
@@ -96,6 +83,7 @@ export function MeetingSettings({
           />
         </SettingsGroup>
       ) : null}
+      <BotAccount />
       <FromCalendar
         bots={bots.data ?? []}
         planned={meetings.data?.filter(({ status }) => status === "planned") ?? []}
@@ -107,16 +95,15 @@ export function MeetingSettings({
             look={{ kind: "cat", color: "#8f6bff" }}
             icon={Video}
             title={meetings.isError ? "Could not load your meetings" : "No meetings yet"}
-            action={plan}
           >
-            A bot joins as a guest, says that it is an AI, listens, and writes the notes and action
-            items for you.
+            Paste a meeting link in a bot's chat and ask it to join. Tell it what to say for you,
+            and it attends in your place.
           </EmptyState>
         </SettingsCard>
       ) : (
         groups.map(({ title, list }, index) =>
           list?.length || index === 0 ? (
-            <SettingsGroup key={title} title={title} action={index === 0 ? plan : undefined}>
+            <SettingsGroup key={title} title={title}>
               {list?.map((meeting) => {
                 const bot = bots.data?.find(({ id }) => id === meeting.botId);
                 return (
@@ -153,14 +140,6 @@ export function MeetingSettings({
         Tell everybody that a bot is writing along, and send it out when somebody does not want
         that. In many places the law asks for their consent.
       </p>
-      {planning ? (
-        <PlanPage
-          bots={bots.data ?? []}
-          onVoice={onVoice}
-          onStage={onStage}
-          onBack={() => setPlanning(false)}
-        />
-      ) : null}
       {shown ? (
         <MeetingPage
           meeting={shown}
@@ -177,6 +156,7 @@ const CALENDAR = APPS.find(({ id }) => id === "calendar") as CatalogApp;
 
 /** The owner's next meetings. One switch sends a bot, so that no link has to be copied. */
 function FromCalendar({ bots, planned, deaf }: { bots: Bot[]; planned: Meeting[]; deaf: boolean }) {
+  const signedIn = useAccount()?.signedIn;
   const { source, state, tooLittle, url, problem, start, cancel } = useConnect(CALENDAR);
   const [chosen, setChosen] = useState("");
   const upcoming = useQuery({
@@ -204,8 +184,7 @@ function FromCalendar({ bots, planned, deaf }: { bots: Bot[]; planned: Meeting[]
               ? waitingText(CALENDAR, tooLittle)
               : state === "unavailable"
                 ? "One click needs Claude Code, signed in on this computer. Connectors has the longer way."
-                : (problem ??
-                  "Connect it once. Your next Meet and Teams meetings appear here, each with a switch to send a bot.")
+                : (problem ?? "Connect it once. Your next Meet and Teams meetings appear here.")
           }
           control={
             waiting ? (
@@ -262,6 +241,24 @@ function FromCalendar({ bots, planned, deaf }: { bots: Bot[]; planned: Meeting[]
         />
       ) : null}
       {list.map((event) => {
+        const at = new Date(event.startsAt).toLocaleString([], {
+          weekday: "long",
+          day: "numeric",
+          month: "short",
+          hour: "2-digit",
+          minute: "2-digit",
+        });
+        // Without its own account a bot cannot come into Meet, so there is nothing to switch on.
+        if (event.url.includes("meet.google") && !signedIn) {
+          return (
+            <SettingsRow
+              key={event.id}
+              label={event.title}
+              description={`${at} · Google Meet. Sign in your bot's account above to send it.`}
+              control={<FormLink href={event.url}>Open</FormLink>}
+            />
+          );
+        }
         const plans = planned.filter(
           (meeting) => meeting.url === event.url && meeting.startsAt === event.startsAt,
         );
@@ -269,7 +266,7 @@ function FromCalendar({ bots, planned, deaf }: { bots: Bot[]; planned: Meeting[]
           <SettingsSwitchRow
             key={event.id}
             label={event.title}
-            description={`${new Date(event.startsAt).toLocaleString([], { weekday: "long", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })} · ${event.url.includes("meet.google") ? "Google Meet" : "Teams"}`}
+            description={`${at} · ${event.url.includes("meet.google") ? "Google Meet" : "Teams"}`}
             checked={plans.length > 0}
             disabled={deaf || !bot || send.isPending || call.isPending}
             onCheckedChange={(on) =>
@@ -304,253 +301,44 @@ function FromCalendar({ bots, planned, deaf }: { bots: Bot[]; planned: Meeting[]
   );
 }
 
-/** The server holds to the same number. */
-const MAX_GUESTS = 3;
+function useAccount() {
+  return useQuery({
+    queryKey: ["meet-account"],
+    queryFn: () => api.meetings.account(),
+    // The owner is in another window while they sign in.
+    refetchInterval: (query) => (query.state.data?.signingIn ? 2000 : false),
+  }).data;
+}
 
-const twoDigits = (value: number) => String(value).padStart(2, "0");
-
-const listenProblem = (error: unknown) =>
-  error instanceof ListenError ? error.message : errorText(error, "It did not start. Try again.");
-
-const ZOOM = /^https:\/\/([\w-]+\.)*zoom\.(us|com)\//;
-const JOINABLE =
-  /^https:\/\/(meet\.google\.com\/[a-z-]{12}|teams\.(microsoft\.com|live\.com|cloud\.microsoft)\/(meet|l\/meetup-join)\/)/;
-
-function PlanPage({
-  bots,
-  onVoice,
-  onStage,
-  onBack,
-}: {
-  bots: Bot[];
-  onVoice: () => void;
-  onStage: (id: string) => void;
-  onBack: () => void;
-}) {
-  // The next full hour, which late in the evening is tomorrow.
-  const next = new Date(Date.now() + 3_600_000);
-  const [how, setHow] = useState<"guest" | "listen">("guest");
-  const [url, setUrl] = useState("");
-  const [title, setTitle] = useState("");
-  const [chosen, setChosen] = useState(bots[0] ? [bots[0].id] : []);
-  const [when, setWhen] = useState<"now" | "later">("now");
-  const [date, setDate] = useState(next.toLocaleDateString("en-CA"));
-  const [time, setTime] = useState(`${twoDigits(next.getHours())}:00`);
-  const [speaks, setSpeaks] = useState(false);
-  const [botId = "", ...alsoBotIds] = chosen;
-  const bot = bots.find(({ id }) => id === botId);
-  // Only a guest can bring company: listening on this computer is one bot.
-  const going = how === "guest" ? chosen : chosen.slice(0, 1);
-  const local = useVoice().data?.speaking.ready;
-  const mute = bots.some(
-    ({ id, voice }) => going.includes(id) && voice.kind === "system" && !local,
-  );
-  const later = new Date(`${date}T${time}`).getTime();
-  const save = useSave(
-    () =>
-      api.meetings.add({
-        url,
-        title,
-        botId,
-        alsoBotIds,
-        speaks: speaks && !mute,
-        startsAt: when === "now" ? Date.now() : later,
-      }),
-    onBack,
-  );
-  const listen = useSave(
-    () => startListening({ botId, title: title.trim() || "Meeting" }),
-    (id) => {
-      onBack();
-      onStage(id);
-    },
-  );
-  const listens = how === "listen";
-  const zoom = ZOOM.test(url);
-  const busy = save.isPending || listen.isPending;
-  const problem = listens
-    ? listen.error && listenProblem(listen.error)
-    : save.error && errorText(save.error, "Could not plan it. Check the link.");
+/** Signs the bot's own Google account in, so that Meet lets it ask to come in. */
+function BotAccount() {
+  const account = useAccount();
+  const signIn = useSave(() => api.meetings.signIn());
+  const signOut = useSave(() => api.meetings.signOut());
   return (
-    <Subpage
-      title="Send a bot to a meeting"
-      description="It listens, then writes the notes and action items for you."
-      leading={<AppLogo id={listens ? undefined : "meet"} fallback={Video} />}
-      busy={busy}
-      onBack={onBack}
-    >
-      <Form
-        save={listens ? listen : save}
-        submit={listens ? "Start listening" : when === "now" ? "Join now" : "Plan it"}
-        problem={problem}
-        onSubmit={() => (listens ? listen : save).mutate(undefined)}
-        onCancel={onBack}
-      >
-        <FormPart>
-          <FormField label="How">
-            <FormChoice
-              value={how}
-              options={[
-                {
-                  value: "guest",
-                  label: "The bot joins as a guest",
-                  about: "Google Meet and Microsoft Teams, when the meeting allows guests.",
-                  icon: <UserRoundPlus />,
-                },
-                {
-                  value: "listen",
-                  label: "I join, the bot listens",
-                  about: "Any app on this computer. The bot hears what you hear.",
-                  icon: <Headphones />,
-                },
-              ]}
-              onValueChange={setHow}
-            />
-          </FormField>
-          {listens ? null : (
-            <FormField
-              label="Meeting link"
-              help={
-                zoom ? (
-                  <>
-                    Zoom turns automated guests away.{" "}
-                    <button
-                      type="button"
-                      className="text-link underline"
-                      onClick={() => setHow("listen")}
-                    >
-                      Let the bot listen on this computer
-                    </button>
-                  </>
-                ) : undefined
-              }
-              missing={!url && "Paste the link from the invitation."}
-              problem={!zoom && !JOINABLE.test(url) && "This is not a Google Meet or Teams link."}
-            >
-              {(control) => (
-                <Input
-                  {...control}
-                  inputMode="url"
-                  autoComplete="off"
-                  spellCheck={false}
-                  placeholder="https://meet.google.com/abc-defg-hij"
-                  value={url}
-                  onChange={(event) => setUrl(event.target.value.trim())}
-                />
-              )}
-            </FormField>
-          )}
-          <FormField
-            label="Name"
-            optional={listens}
-            missing={!listens && !title.trim() && "Give the meeting a name for your notes."}
+    <SettingsGroup>
+      <SettingsRow
+        label="Google Meet account for your bot"
+        description={
+          account?.signedIn
+            ? "Signed in. Your bot can ask to join Meet meetings."
+            : account?.signingIn
+              ? "Sign in to the bot's account in the Chrome window, then close that window."
+              : "Meet turns away a bot without an account. Use a spare Google account, not yours, named like “Sam's AI assistant”."
+        }
+        control={
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            disabled={account?.signingIn || signIn.isPending || signOut.isPending}
+            onClick={() => (account?.signedIn ? signOut : signIn).mutate(undefined)}
           >
-            {(control) => (
-              <Input
-                {...control}
-                autoComplete="off"
-                maxLength={120}
-                placeholder="Weekly planning"
-                value={title}
-                onChange={(event) => setTitle(event.target.value)}
-              />
-            )}
-          </FormField>
-          {listens || bots.length < 2 ? (
-            <FormField label="Who goes" missing={!bot && "Choose a bot."}>
-              {(control) => (
-                <FormSelect
-                  {...control}
-                  value={botId}
-                  options={bots.map(({ id, name }) => ({ value: id, label: name }))}
-                  onValueChange={(id) => setChosen([id])}
-                />
-              )}
-            </FormField>
-          ) : null}
-        </FormPart>
-        {listens || bots.length < 2 ? null : (
-          <SettingsGroup title="Who goes, up to three">
-            {bots.map(({ id, name }) => (
-              <SettingsSwitchRow
-                key={id}
-                label={name}
-                checked={chosen.includes(id)}
-                disabled={chosen.includes(id) ? chosen.length === 1 : chosen.length >= MAX_GUESTS}
-                onCheckedChange={(on) =>
-                  setChosen(on ? [...chosen, id] : chosen.filter((one) => one !== id))
-                }
-              />
-            ))}
-          </SettingsGroup>
-        )}
-        {listens ? (
-          <FormPart>
-            <p className="text-body-sm text-ink-secondary">
-              Tell everybody first that a bot is writing along. It hears your microphone and every
-              sound of this computer until you stop it, so close what should not be in the notes.
-            </p>
-          </FormPart>
-        ) : (
-          <FormPart>
-            <FormField label="When">
-              <FormChoice
-                value={when}
-                options={[
-                  { value: "now", label: "Now" },
-                  { value: "later", label: "Later" },
-                ]}
-                onValueChange={setWhen}
-              />
-            </FormField>
-            {when === "later" ? (
-              <div className="grid grid-cols-[3fr_2fr] gap-3 sm:grid-cols-2">
-                <FormField label="Date" missing={!date && "Choose a day."}>
-                  {(control) => (
-                    <Input
-                      {...control}
-                      type="date"
-                      value={date}
-                      onChange={(event) => setDate(event.target.value)}
-                    />
-                  )}
-                </FormField>
-                <FormField label="Time" missing={!time && "Choose a time."}>
-                  {(control) => (
-                    <Input
-                      {...control}
-                      type="time"
-                      value={time}
-                      onChange={(event) => setTime(event.target.value)}
-                    />
-                  )}
-                </FormField>
-              </div>
-            ) : null}
-          </FormPart>
-        )}
-        {listens ? null : (
-          <SettingsSwitchRow
-            label="Answer when somebody says its name"
-            description={
-              mute ? (
-                <>
-                  Needs a voice.{" "}
-                  <button type="button" className="text-link underline" onClick={onVoice}>
-                    Choose one
-                  </button>
-                </>
-              ) : (
-                "It speaks only about what was said there. It cannot use your tools, memory or chats."
-              )
-            }
-            checked={speaks && !mute}
-            disabled={mute}
-            onCheckedChange={setSpeaks}
-          />
-        )}
-      </Form>
-    </Subpage>
+            {account?.signedIn ? "Sign out" : account?.signingIn ? "Waiting…" : "Sign in"}
+          </Button>
+        }
+      />
+    </SettingsGroup>
   );
 }
 

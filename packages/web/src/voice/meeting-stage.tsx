@@ -1,12 +1,27 @@
 // Adapted from OpenMausBot (https://github.com/milind-soni/openmausbot), commit 5998f3b, Apache-2.0. Changed for RightThere; see NOTICE.
-import { AudioLines, LogOut, Minimize2, UsersRound } from "lucide-react";
-import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { AudioLines, LogOut, Minimize2, UserRound, UsersRound } from "lucide-react";
+import {
+  type ComponentProps,
+  cloneElement,
+  type ReactElement,
+  type ReactNode,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+} from "react";
 import { BotAvatar, readLook } from "../bots/avatar.tsx";
 import { api, type Bot, useSave } from "../lib/api.ts";
 import { leave as leaveStage } from "../lib/leave.ts";
 import { MEETING_STATUS, type Meeting } from "../settings/meetings.tsx";
 import { WindowButtons } from "../shell/window-buttons.tsx";
 import { Button } from "../ui/button.tsx";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "../ui/dropdown-menu.tsx";
 import {
   Elapsed,
   LiveBar,
@@ -147,17 +162,56 @@ export function MeetingStage({
         )}
       </div>
       <footer className="flex shrink-0 justify-center pb-4 sm:pb-5">
-        <Button
-          variant="destructive"
-          size="lg"
-          className={STAGE_CONTROL}
-          disabled={leave.isPending}
-          onClick={() => leave.mutate(undefined)}
+        <LeaveButton
+          url={meeting.url}
+          pending={leave.isPending}
+          onLeave={() => leave.mutate(undefined)}
+          button={<Button variant="destructive" size="lg" className={STAGE_CONTROL} />}
         >
           <LogOut /> {meeting.url ? `Take ${bot?.name ?? "the bot"} out` : "Stop listening"}
-        </Button>
+        </LeaveButton>
       </footer>
     </div>
+  );
+}
+
+/** Taking the bot out: either it simply goes, or the owner goes in as themselves in its place. */
+function LeaveButton({
+  url,
+  pending,
+  onLeave,
+  button,
+  children,
+}: {
+  url: string;
+  pending: boolean;
+  onLeave: () => void;
+  button: ReactElement<ComponentProps<typeof Button>>;
+  children: ReactNode;
+}) {
+  if (!url) return cloneElement(button, { disabled: pending, onClick: onLeave, children });
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger render={button} disabled={pending}>
+        {children}
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" side="top" className="w-60">
+        <DropdownMenuItem onClick={onLeave}>
+          <LogOut />
+          Just leave
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          onClick={() => {
+            // In the click itself, or the browser would not open it. The bot is out either way.
+            window.open(url, "_blank", "noopener,noreferrer");
+            onLeave();
+          }}
+        >
+          <UserRound />
+          Leave, and I take over
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 
@@ -181,14 +235,14 @@ export function LiveMeetingBar({
       <Button size="sm" variant="secondary" onClick={onOpen}>
         Open
       </Button>
-      <Button
-        size="sm"
-        variant="destructive"
-        disabled={leave.isPending}
-        onClick={() => leave.mutate(undefined)}
+      <LeaveButton
+        url={meeting.url}
+        pending={leave.isPending}
+        onLeave={() => leave.mutate(undefined)}
+        button={<Button size="sm" variant="destructive" />}
       >
         Leave
-      </Button>
+      </LeaveButton>
     </LiveBar>
   );
 }

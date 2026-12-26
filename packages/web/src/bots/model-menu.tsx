@@ -1,3 +1,4 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { CheckIcon, ChevronDown, TriangleAlert } from "lucide-react";
 import { type KeyboardEvent, useState } from "react";
 import { api, type Bot, useConnectedModels, useEngines, useModels, useSave } from "../lib/api.ts";
@@ -27,8 +28,9 @@ const MOST_SHOWN = 60;
  * The model of a bot, at the top of its chat. The models of its own provider come first, then how
  * hard it thinks, and everything else is one step to the side.
  */
-export function ModelMenu({ bot }: { bot: Bot }) {
+export function ModelMenu({ bot, inPanel = false }: { bot: Bot; inPanel?: boolean }) {
   const [open, setOpen] = useState(false);
+  const queryClient = useQueryClient();
   const engines = useEngines();
   const connected = useConnectedModels();
   const own = useModels(bot.engine);
@@ -63,12 +65,22 @@ export function ModelMenu({ bot }: { bot: Bot }) {
   };
 
   return (
-    <DropdownMenu open={open} onOpenChange={setOpen}>
+    <DropdownMenu
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        // Asked again each time the list is opened. The old one stays until the answer is there.
+        if (next) {
+          void queryClient.invalidateQueries({ queryKey: ["engines"] });
+          void queryClient.invalidateQueries({ queryKey: ["models"] });
+        }
+      }}
+    >
       <DropdownMenuTrigger
         render={
           <Button
             variant="ghost"
-            className="max-w-60 min-w-0 gap-1.5 font-normal max-md:hidden"
+            className={`max-w-60 min-w-0 gap-1.5 font-normal ${inPanel ? "-ms-2 h-7 px-2 text-label" : "max-md:hidden"}`}
             aria-label={`Model: ${label}${isLost ? ", not connected" : ""}`}
           >
             {isLost ? (

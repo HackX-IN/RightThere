@@ -153,7 +153,7 @@ describe("three bots in one meeting", () => {
   });
 
   it("lets one leave, and writes one set of notes when the last one is out", async () => {
-    const { talk, api, row, rows, room, lines, settled, engine } = await three(false);
+    const { talk, api, row, rows, room, lines, settled, engine, ids } = await three(false);
     await talk("Ana sends the plan.");
     await api.meetings.leave({ id: (await row("Mira"))?.id ?? "" });
     await expect.poll(async () => (await row("Mira"))?.status, { timeout: 3000 }).toBe("ended");
@@ -169,6 +169,9 @@ describe("three bots in one meeting", () => {
     await expect.poll(async () => (await row("Mira"))?.threadId, { timeout: 4000 }).toBeTruthy();
     const all = await rows();
     expect(new Set(all.map(({ threadId }) => threadId)).size).toBe(1);
+    // Mira was taken out, so Nova writes them, into the chat that Nova was sent from.
+    const own = (await api.threads.list()).find(({ botIds }) => botIds.join() === ids[1]);
+    expect(all[0]?.threadId).toBe(own?.id);
     const messages = await settled(all[0]?.threadId ?? "");
     expect(messages[0]?.text).toContain("Ben books the room.");
     expect(messages[0]?.text).toContain("are AI assistants");
@@ -195,4 +198,104 @@ it("picks one bot from the names that were said", () => {
   expect(whoIsCalled("Otto, ask Mira", ["Mira", "Otto"])).toBe(1);
   expect(whoIsCalled("Mira, what do you think?", ["Myra", "Mira"])).toBe(1);
   expect(whoIsCalled("Let us move on", ["Mira", "Otto"])).toBe(-1);
+});
+
+describe("a bot that attends for the owner", () => {
+  async function one(brief: string, captions = false) {
+    let hear: (audio: Float32Array) => void = () => {};
+    let say: (speaker: string, text: string) => void = () => {};
+    const words: string[] = [];
+    let transcribed = 0;
+    const join: JoinMeeting = async ({ onHeard, onSaid }) => {
+      hear = onHeard;
+      say = onSaid ?? say;
+      return {
+        noticeSent: true,
+        isOpen: async () => true,
+        speak: async () => {},
+        leave: async () => {},
+      };
+    };
+    const world = start(
+      async function* () {
+        yield "Sam has finished the report.";
+      },
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      {
+        join,
+        quietMs: 0,
+        hearing: {
+          ready: () => true,
+          transcribe: async () => {
+            transcribed++;
+            return words.shift() ?? "";
+          },
+        },
+        voices: {
+          canSpeak: () => true,
+          speak: async () => ({ pcm: Buffer.alloc(2), rate: 24_000 }),
+        },
+      },
+    );
+    cleanup.push(() => void world.meetings.close());
+    const botId = await world.addBot("Mira");
+    await world.api.owner.save({ name: "Sam Rao", about: "I lead the launch." });
+    await world.api.memories.add({ botId, text: "The report is for Ana." });
+    await world.api.meetings.add({
+      botId,
+      title: "Sync",
+      url: URL_,
+      startsAt: Date.now(),
+      speaks: true,
+      brief,
+    });
+    await expect.poll(async () => (await world.api.meetings.list())[0]?.status).toBe("live");
+    if (captions) say("Ana", "Sam, what is your update?");
+    else {
+      words.push("Sam, what is your update?");
+      hear(tone(0.6));
+      hear(tone(1, 0.0005));
+      await expect.poll(() => transcribed).toBe(1);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    return Object.assign(
+      world.engine.requests.map(({ system }) => system),
+      {
+        ask: async (speaker: string, text: string) => {
+          const before = world.engine.requests.length;
+          say(speaker, text);
+          await new Promise((resolve) => setTimeout(resolve, 80));
+          return world.engine.requests.length - before;
+        },
+      },
+    );
+  }
+
+  it("answers to the owner's name from the brief and its memory, as their AI assistant", async () => {
+    const [system = ""] = await one("The report is done.");
+    expect(system).toContain("The report is done.");
+    expect(system).toContain("The report is for Ana.");
+    expect(system).toContain("I lead the launch.");
+    expect(system).toContain("Never claim to be Sam Rao or a human");
+  });
+
+  it("answers what the meeting's captions say, under the speaker's name", async () => {
+    const [system = ""] = await one("The report is done.", true);
+    expect(system).toContain("The report is done.");
+  });
+
+  it("answers a further question from the same person without the name, and nothing else", async () => {
+    const { ask } = await one("The report is done.", true);
+    expect(await ask("Ben", "What did it cost?")).toBe(0);
+    expect(await ask("Ana", "Thanks, that is clear.")).toBe(0);
+    expect(await ask("Ana", "Can you tell me more about it?")).toBe(1);
+  });
+
+  it("without a brief does not answer for the owner", async () => {
+    expect([...(await one(""))]).toEqual([]);
+  });
 });

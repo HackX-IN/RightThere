@@ -1,0 +1,1 @@
+ALTER TABLE `meetings` ADD `asked_in` text REFERENCES threads(id);

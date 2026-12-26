@@ -1,5 +1,7 @@
 // Adapted from Rakazo (https://github.com/elie222/rakazo), commit a167bc0, and OpenMausBot (https://github.com/milind-soni/openmausbot), commit 5998f3b, both Apache-2.0. Changed for RightThere; see NOTICE.
-import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { ChevronRight } from "lucide-react";
+import { useContext, useState } from "react";
 import { ArtifactCard } from "../chat/artifact.tsx";
 import { api, type Bot, errorText, type Thread, useArtifacts, useSave } from "../lib/api.ts";
 import { PanelHeader } from "../shell/panel-header.tsx";
@@ -9,8 +11,10 @@ import { Checkbox } from "../ui/checkbox.tsx";
 import { Form, FormField, FormPart, PlainForms } from "../ui/form.tsx";
 import { Input } from "../ui/input.tsx";
 import { BotAvatar, GroupAvatar, readLook } from "./avatar.tsx";
+import { aboutBot, PERMISSION_NAMES, ShowBot } from "./bot-card.tsx";
 import { PanelSection, Summary } from "./bot-panel.tsx";
 import { InlineName } from "./inline-name.tsx";
+import { ModelMenu } from "./model-menu.tsx";
 
 const MIN = 2;
 const MAX = 8;
@@ -125,6 +129,11 @@ export function GroupPanel({
   const [deleting, setDeleting] = useState(false);
   const artifacts = useArtifacts(thread.id);
   const rename = useSave((title: string) => api.threads.rename({ id: thread.id, title }));
+  const messages = useMessages(thread.id);
+  const replies = new Map<string, number>();
+  for (const { botId } of messages) {
+    if (botId) replies.set(botId, (replies.get(botId) ?? 0) + 1);
+  }
   return (
     <>
       <PanelHeader onClose={onClose} />
@@ -138,17 +147,17 @@ export function GroupPanel({
         ) : null}
       </div>
       <div className="space-y-6">
+        <Numbers thread={thread} artifacts={artifacts.data?.length ?? 0} />
         <PanelSection label={`Members (${members.length})`}>
           <ul className="settings-card divide-y-[0.5px] divide-edge rounded-xl bg-menu">
             {members.map((bot) => (
-              <li key={bot.id} className="flex items-center gap-3 px-4 py-2">
-                <BotAvatar look={readLook(bot.avatar, bot.id)} size={32} />
-                <span className="min-w-0 truncate text-body" dir="auto">
-                  {bot.name}
-                </span>
-              </li>
+              <Member key={bot.id} bot={bot} replies={replies.get(bot.id) ?? 0} />
             ))}
           </ul>
+          <p className="mt-2 px-1 text-label text-ink-tertiary">
+            Write <span className="font-medium text-ink-secondary">@{members[0]?.name}</span> to
+            choose who answers. Without a name, the one that fits best does.
+          </p>
         </PanelSection>
         {artifacts.data?.length ? (
           <PanelSection label="Artifacts">
@@ -166,5 +175,68 @@ export function GroupPanel({
       </div>
       {deleting ? <DeleteChatDialog thread={thread} onClose={() => setDeleting(false)} /> : null}
     </>
+  );
+}
+
+function useMessages(threadId: string) {
+  const { data } = useQuery({
+    queryKey: ["messages", threadId],
+    queryFn: () => api.messages.list({ threadId }),
+  });
+  return data?.messages ?? [];
+}
+
+/** How busy the group has been, at a glance. */
+function Numbers({ thread, artifacts }: { thread: Thread; artifacts: number }) {
+  const messages = useMessages(thread.id);
+  const files = messages.reduce((sum, message) => sum + message.files.length, 0);
+  return (
+    <dl className="grid grid-cols-3 gap-2 text-center">
+      {[
+        ["Messages", messages.length],
+        ["Files", files],
+        ["Artifacts", artifacts],
+      ].map(([label, count]) => (
+        <div key={label} className="settings-card flex flex-col rounded-xl bg-menu py-2.5">
+          <dt className="order-2 text-label text-ink-tertiary">{label}</dt>
+          <dd className="text-body-lg font-semibold tabular-nums">{count}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+/** One bot of the group: who it is, the way to its own chat, and the model it thinks with. */
+function Member({ bot, replies }: { bot: Bot; replies: number }) {
+  const show = useContext(ShowBot);
+  return (
+    <li className="space-y-1.5 px-3 py-2.5">
+      <button
+        type="button"
+        aria-label={`Open ${bot.name}`}
+        onClick={() => show(bot.id, true)}
+        className="group/member flex w-full items-center gap-3 rounded-lg text-start outline-none focus-visible:outline-2 focus-visible:outline-focus"
+      >
+        <BotAvatar look={readLook(bot.avatar, bot.id)} size={34} />
+        <span className="min-w-0 flex-1">
+          <span dir="auto" className="block truncate text-body font-medium">
+            {bot.name}
+          </span>
+          <span dir="auto" className="block truncate text-label text-ink-tertiary">
+            {aboutBot(bot) || "No instructions yet"}
+          </span>
+        </span>
+        <ChevronRight
+          aria-hidden="true"
+          className="size-4 shrink-0 text-ink-tertiary group-hover/member:text-ink"
+        />
+      </button>
+      <div className="flex items-center justify-between gap-2 ps-[46px]">
+        <ModelMenu bot={bot} inPanel />
+        <span className="shrink-0 text-label text-ink-tertiary">
+          {replies} {replies === 1 ? "reply" : "replies"} · {PERMISSION_NAMES[bot.permission]}
+        </span>
+      </div>
+    </li>
   );
 }

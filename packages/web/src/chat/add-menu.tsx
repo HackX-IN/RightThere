@@ -3,6 +3,7 @@ import {
   Blocks,
   Camera,
   FileUp,
+  Headphones,
   Image,
   ListChecks,
   Plus,
@@ -11,7 +12,7 @@ import {
   Zap,
 } from "lucide-react";
 import type { ReactNode } from "react";
-import { api, type Bot, useSave, useTools } from "../lib/api.ts";
+import { api, type Bot, useSave, useTools, useVoice } from "../lib/api.ts";
 import { SourceLogo, sourceLabel } from "../settings/source-look.tsx";
 import { Button } from "../ui/button.tsx";
 import {
@@ -71,6 +72,11 @@ export function AddMenu({
   onConnectApps: () => void;
 }) {
   const only = members.length === 1 ? members[0] : undefined;
+  const hears = useVoice().data?.hearing.ready === true;
+  const listen = useSave(async (botId: string) => {
+    const { startListening } = await import("../voice/listen-client.ts");
+    return startListening({ botId, title: "Meeting" });
+  });
   const blind = sees.image ? undefined : `${only?.name ?? "These bots"} cannot see photos`;
   const modes = new Set(members.map(({ permission }) => permission));
   const mode = modes.size === 1 ? members[0]?.permission : undefined;
@@ -115,6 +121,25 @@ export function AddMenu({
           <Sparkles />
           Skills
         </DropdownMenuItem>
+        {only ? (
+          <DropdownMenuItem
+            className={ROW}
+            disabled={!hears}
+            onClick={() => listen.mutate(only.id)}
+          >
+            <Headphones />
+            <Two
+              title="Listen to a meeting"
+              about={
+                listen.isError
+                  ? "It did not start. Try again."
+                  : hears
+                    ? "You join, it takes notes"
+                    : "Set up hearing under Voice first"
+              }
+            />
+          </DropdownMenuItem>
+        ) : null}
         {only ? (
           <Apps bot={only} onConnectApps={onConnectApps} />
         ) : (

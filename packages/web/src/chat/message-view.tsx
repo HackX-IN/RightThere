@@ -2,6 +2,7 @@
 import { Check, Copy, Pencil, RefreshCw, RotateCcw } from "lucide-react";
 import { memo, type ReactNode, useEffect, useMemo, useState } from "react";
 import { BotAvatar, readLook } from "../bots/avatar.tsx";
+import { BotCard } from "../bots/bot-card.tsx";
 import { type Artifact, api, type Bot, errorText, type Message, useSave } from "../lib/api.ts";
 import { dropDraft, useDraft } from "../lib/live.ts";
 import { clock } from "../lib/time.ts";
@@ -12,6 +13,7 @@ import { Textarea } from "../ui/textarea.tsx";
 import { Actions } from "./actions.tsx";
 import { ArtifactCard } from "./artifact.tsx";
 import { Markdown } from "./markdown.tsx";
+import { MeetingAsk } from "./meeting-ask.tsx";
 import { OwnText } from "./own-text.tsx";
 import { Remembered } from "./remembered.tsx";
 import { isWide, settle } from "./rich.ts";
@@ -96,8 +98,10 @@ export const MessageView = memo(function MessageView({
     >
       {named ? (
         <div dir="auto" className="mb-1.5 flex items-center gap-2 text-body-sm font-medium">
-          <BotAvatar look={look} size={22} mood={working && !text ? "thinking" : "idle"} />
-          {message.authorName}
+          <BotCard botId={message.botId}>
+            <BotAvatar look={look} size={22} mood={working && !text ? "thinking" : "idle"} />
+            {message.authorName}
+          </BotCard>
         </div>
       ) : null}
       {message.files.length > 0 ? <SentFiles files={message.files} spaced={text !== ""} /> : null}
@@ -127,12 +131,7 @@ export const MessageView = memo(function MessageView({
             )}
           >
             {message.via === "meeting" && own ? (
-              <details>
-                <summary className="cursor-pointer rounded-md font-medium outline-none focus-visible:ring-2 focus-visible:ring-current">
-                  What was said in the meeting
-                </summary>
-                <div className="mt-2 text-body-sm">{text}</div>
-              </details>
+              <MeetingAsk text={text} />
             ) : own ? (
               <OwnText text={text} />
             ) : (
@@ -285,15 +284,17 @@ function RowButton({
 }) {
   return (
     <IconTooltip label={label}>
-      <button
-        type="button"
-        aria-label={label}
-        disabled={disabled}
-        onClick={onClick}
-        className="press -my-1 grid size-7 place-items-center rounded-full text-ink-tertiary outline-none hover:bg-ink/[0.06] hover:text-ink focus-visible:outline-2 focus-visible:outline-focus disabled:opacity-50"
-      >
-        {children}
-      </button>
+      <IconTooltip label={label}>
+        <button
+          type="button"
+          aria-label={label}
+          disabled={disabled}
+          onClick={onClick}
+          className="press -my-1 grid size-7 place-items-center rounded-full text-ink-tertiary outline-none hover:bg-ink/[0.06] hover:text-ink focus-visible:outline-2 focus-visible:outline-focus disabled:opacity-50"
+        >
+          {children}
+        </button>
+      </IconTooltip>
     </IconTooltip>
   );
 }
@@ -318,7 +319,8 @@ function EditMessage({ message, onDone }: { message: Message; onDone: () => void
             send();
           }
         }}
-        className="max-h-60 min-h-16 resize-none border-0 bg-transparent text-body-lg shadow-none"
+        // The caret shows where the focus is, so the box needs no ring of its own.
+        className="max-h-60 min-h-16 resize-none border-0 bg-transparent text-body-lg shadow-none focus-visible:ring-0"
       />
       <div className="mt-1 flex items-center justify-end gap-1.5">
         {save.isError ? (

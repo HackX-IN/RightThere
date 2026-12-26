@@ -64,14 +64,16 @@ export function ArtifactCard({ artifact, wide }: { artifact: Artifact; wide?: bo
             <CardFace icon={icon} name={artifact.title} detail={label} />
           </button>
           <IconTooltip label="Download">
-            <button
-              type="button"
-              aria-label={`Download ${artifact.title}`}
-              onClick={() => download(artifact)}
-              className="grid w-12 shrink-0 place-items-center text-ink-secondary outline-none hover:bg-ink/[0.04] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
-            >
-              <Download size={17} strokeWidth={1.8} />
-            </button>
+            <IconTooltip label={`Download ${artifact.title}`}>
+              <button
+                type="button"
+                aria-label={`Download ${artifact.title}`}
+                onClick={() => download(artifact)}
+                className="grid w-12 shrink-0 place-items-center text-ink-secondary outline-none hover:bg-ink/[0.04] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+              >
+                <Download size={17} strokeWidth={1.8} />
+              </button>
+            </IconTooltip>
           </IconTooltip>
         </div>
         {wide ? null : <Glimpse artifact={artifact} onOpen={() => setOpen(true)} />}

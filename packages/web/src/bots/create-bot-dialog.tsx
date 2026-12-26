@@ -73,7 +73,7 @@ export function CreateBotDialog({
       <DialogContent
         showCloseButton={false}
         initialFocus={input}
-        className="max-h-[calc(100dvh-2rem)] overflow-y-auto bg-app sm:max-w-[440px]"
+        className="max-h-[calc(100dvh-2rem)] overflow-y-auto bg-app sm:max-w-[800px]"
       >
         <DialogHeader className="gap-0.5">
           <DialogTitle>{ready ? ready.job : "New bot"}</DialogTitle>
@@ -93,38 +93,53 @@ export function CreateBotDialog({
             onCancel={onCancel}
           >
             <FormPart>
-              <div className="settings-card rounded-xl bg-menu p-4">
-                <div className="flex justify-center pb-4">
-                  {/* The key makes a newly picked character pop up. */}
-                  <BotAvatar key={look.kind} look={look} size={96} />
+              <div className="grid items-start gap-4 md:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)]">
+                <div className="settings-card overflow-hidden rounded-2xl bg-menu">
+                  {/* A soft light in the bot's own colour, so the picture stands on something. */}
+                  <div
+                    className="flex justify-center pt-6 pb-4"
+                    style={{
+                      backgroundImage: `radial-gradient(60% 90% at 50% 40%, color-mix(in srgb, ${look.color} 28%, transparent), transparent)`,
+                    }}
+                  >
+                    {/* The key makes a newly picked character pop up. */}
+                    <BotAvatar key={look.kind} look={look} size={104} />
+                  </div>
+                  <div className="p-3 pt-0">
+                    <LookPicker value={look} onChange={setLook} />
+                  </div>
                 </div>
-                <LookPicker value={look} onChange={setLook} />
+                <div className="min-w-0 space-y-4">
+                  <FormField
+                    label="Name"
+                    help="You can change all of this later."
+                    missing={!name.trim() && "Give your bot a name."}
+                    problem={
+                      !NAME.test(name.trim()) && "Use letters, numbers, spaces and . _ ' - only."
+                    }
+                  >
+                    {(control) => (
+                      <Input
+                        {...control}
+                        ref={input}
+                        autoComplete="off"
+                        placeholder="Name your bot"
+                        maxLength={40}
+                        value={name}
+                        onChange={(event) => setName(event.target.value)}
+                      />
+                    )}
+                  </FormField>
+                  {choices > 1 || !PROVIDERS[engine]?.cli ? (
+                    <FormField
+                      label="Thinks with"
+                      missing={!model && !loading && "Choose a model."}
+                    >
+                      <ModelPicker value={{ engine, model }} onChange={setPicked} />
+                    </FormField>
+                  ) : null}
+                </div>
               </div>
-              <FormField
-                label="Name"
-                help="You can change all of this later."
-                missing={!name.trim() && "Give your bot a name."}
-                problem={
-                  !NAME.test(name.trim()) && "Use letters, numbers, spaces and . _ ' - only."
-                }
-              >
-                {(control) => (
-                  <Input
-                    {...control}
-                    ref={input}
-                    autoComplete="off"
-                    placeholder="Name your bot"
-                    maxLength={40}
-                    value={name}
-                    onChange={(event) => setName(event.target.value)}
-                  />
-                )}
-              </FormField>
-              {choices > 1 || !PROVIDERS[engine]?.cli ? (
-                <FormField label="Thinks with" missing={!model && !loading && "Choose a model."}>
-                  <ModelPicker value={{ engine, model }} onChange={setPicked} />
-                </FormField>
-              ) : null}
             </FormPart>
           </Form>
         </PlainForms>

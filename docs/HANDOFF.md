@@ -17,6 +17,45 @@ program (decision 38) instead of keeping a list, and may open one by its Start m
 
 ## Proven, and how
 
+- **Leaving and endings (26 December):** Leave had closed the bot's browser before pressing the meeting's
+  button, which left a ghost. Now it presses it, then leaves the page. It also leaves 90 s after it is alone,
+  notices being removed, unmutes before speaking and turns captions back on. The Leave button offers "Leave,
+  and I take over". Follow-up questions need no name for 45 s. Tests only; none of this seen in a real call.
+  Untried: breakout rooms, a lost network, a sleeping PC.
+
+- **Real Google Meet, 26 December:** with a spare Google account the bot got in, and what it said was heard.
+  Meet's sound stays silent in the automated browser, so the bot reads Meet's captions, with speaker names;
+  one run read the host's words. A spoken answer to a question in a real meeting is not yet confirmed.
+  Captions are set to English, so Hindi and Tamil are untried. Meeting notes now go to the chat the bot was
+  sent from. Measure sound and captions with `node packages/server/test/meet-probe.ts <link>`.
+
+- **Installed 26 December (decision 46):** a meeting link pasted in a chat sends the bot,
+  with a brief the owner approves; it then answers to the owner's name from the brief, its instructions and
+  memory. Google Meet needs the bot's own Google account, signed in under Settings, Meetings. **That sign-in
+  and a real join are untried.** Settings no longer adds meetings; "Listen to a meeting" is in the + menu
+  until a bot has really attended one. New bot dialog, tooltips and meeting message redrawn. Unit tests and
+  48 journeys pass. Phase 6 not started.
+
+- **Installed 26 December:** group panel with numbers, members and a model for each, a card
+  on bot pictures in group chats, initials in the sidebar, and one "Add a meeting" form: Teams links join as
+  a guest, everything else opens for the owner and the bot listens. Meet is no longer offered as a guest join.
+  Screens and tests only; listening along with a real meeting through the new form is untried.
+- **Asked, not built:** a meeting brief (speaks for the owner from what they write) and speaking into Meet
+  through a virtual microphone.
+
+- **Installed 26 December:** large browser view buttons and `Ctrl+3`, `Ctrl+Shift+D` and a
+  tooltip worked with real clicks. New Provider, Model and Effort card (effort is a slider), model list asked
+  again when opened and every five minutes, all Codex pages read, sidebar footer no longer overlaps, tooltips
+  on icon buttons, more shortcuts, plainer Meet refusal. The light-mode pointer needs the owner's eyes.
+  `Ctrl+Shift+L` is held by another program on the owner's PC.
+
+- **The owner's own tests, 26 December:** Telegram with an approval, real microphone notes and a voice
+  message, ClickUp with an approval, Google Calendar reconnected, Notion sign-in, one Codex chat, paste and
+  drag-and-drop. Failed: a real Google Meet, buttons in the large browser view, the pointer in light mode.
+- **Real Google Meet, 26 December:** an ordinary signed-out Chrome is offered "Continue as guest"; the bot's
+  browser gets "You can't join this video call" at once. Google checks for programs, and we do not disguise
+  ours. Stand-in Meet and Teams pages pass with real Chrome and the speech model. A real Teams is untried.
+
 - **Installed app, 26 December, Haiku:** on Auto, opening an address asked and typing into a search box ran
   alone. The new card, "Past activity", "Close Calculator" and, in Character Map, open, list, read, type and
   close all worked. A minimized window showed bots nothing, and notices said "wants to windows"; both are
@@ -80,7 +119,7 @@ program (decision 38) instead of keeping a list, and may open one by its Start m
 
 ## Next
 
-- **Now:** Mac testing on 27 December.
+- **Now:** try leaving and a follow-up question in a real Meet. Mac testing is 27 December.
 
 0. Still open from the product review: real-service tests (the owner does them), Mac, signing (needs a paid
    certificate), and publishing the repository, without which the update check finds nothing.
@@ -106,7 +145,8 @@ program (decision 38) instead of keeping a list, and may open one by its Start m
 - **A sign-in** to a site in the panel.
 - **Meeting:** add a Google Meet and a Teams link in Settings, Meetings, and let the bot in.
 - **Mac:** `pnpm check`, `pnpm desktop`, then `pnpm package`.
-- **Codex:** `codex login`, then a chat with a Codex model.
+- **Codex:** `codex login`, then a chat with a Codex model. WinGet leaves it off the PATH on this PC, as
+  `codex-x86_64-pc-windows-msvc.exe` in its package folder under `%LOCALAPPDATA%\Microsoft\WinGet\Packages`.
 - `~/.rightthere-before-update`, `-2` to `-18` are copies of the data from before updates; the owner may
   delete them.
 

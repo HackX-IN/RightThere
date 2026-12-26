@@ -1,0 +1,1 @@
+ALTER TABLE `meetings` ADD `brief` text DEFAULT '' NOT NULL;

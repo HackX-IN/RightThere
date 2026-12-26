@@ -1,5 +1,6 @@
 // Adapted from Rakazo (https://github.com/elie222/rakazo), commit a167bc0, and OpenMausBot (https://github.com/milind-soni/openmausbot), commit 5998f3b, both Apache-2.0. Changed for RightThere; see NOTICE.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ShowBot } from "../bots/bot-card.tsx";
 import type { ReadyBot } from "../bots/ready-bots.ts";
 import { SeeActivity } from "../chat/actions.tsx";
 import { ChatColumn } from "../chat/chat-column.tsx";
@@ -125,6 +126,16 @@ export function Shell({ bots, onSignOut }: { bots: Bot[]; onSignOut: () => void 
     ({ id }) => open(id),
   );
 
+  const showBot = (botId: string, details: boolean) => {
+    const show = (threadId: string) => {
+      open(threadId);
+      setPanel(details ? "details" : null);
+    };
+    const own = threads.data?.find(({ kind, botIds }) => kind === "direct" && botIds[0] === botId);
+    if (own) show(own.id);
+    else void api.threads.create({ title: "New chat", botIds: [botId] }).then(({ id }) => show(id));
+  };
+
   const startChat = () => {
     if (!firstBot || newChat.isPending) return;
     // One that nobody has written in is as good as a new one.
@@ -135,17 +146,40 @@ export function Shell({ bots, onSignOut }: { bots: Bot[]; onSignOut: () => void 
     if (unused) open(unused.id);
     else newChat.mutate(firstBot.id);
   };
+  const openListed = (pick: (current: number) => number) => {
+    const rows = [...document.querySelectorAll<HTMLElement>("nav [data-chat]")];
+    const at = rows.findIndex((row) => row.dataset.chat === openId);
+    const next = rows[pick(at)]?.dataset.chat;
+    if (next) open(next);
+  };
   const shortcuts = useRef<Record<string, () => void>>({});
   shortcuts.current = {
     ",": () => setSettings("general"),
     "/": () => setSettings("shortcuts"),
     "shift+o": startChat,
+    "shift+d": () => setPanel((now) => (now === "details" ? null : "details")),
+    "shift+l": () => setPanel((now) => (now === "work" ? null : "work")),
+    "shift+s": () => setSkillsOpen(true),
+    "shift+a": () => seeActivity(""),
+    j: () => document.querySelector<HTMLElement>('textarea[name="chat-message"]')?.focus(),
+    // The chats as the list shows them, from the top.
+    ...Object.fromEntries(
+      [1, 2, 3, 4, 5, 6, 7, 8, 9].map((place) => [
+        String(place),
+        () => openListed(() => place - 1),
+      ]),
+    ),
+    "alt+arrowup": () => openListed((at) => at - 1),
+    "alt+arrowdown": () => openListed((at) => at + 1),
   };
   useEffect(() => {
     const press = (event: KeyboardEvent) => {
-      if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
       const key = shortcutKey(event);
-      const run = shortcuts.current[event.shiftKey && key !== "/" ? `shift+${key}` : key];
+      // Alt with an arrow steps through the chats. Everything else goes with Ctrl or Command.
+      const stepping = event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey;
+      if (!stepping && (!(event.ctrlKey || event.metaKey) || event.altKey)) return;
+      const name = stepping ? `alt+${key}` : event.shiftKey && key !== "/" ? `shift+${key}` : key;
+      const run = shortcuts.current[name];
       if (!run) return;
       event.preventDefault();
       run();
@@ -156,170 +190,172 @@ export function Shell({ bots, onSignOut }: { bots: Bot[]; onSignOut: () => void 
 
   return (
     <SeeActivity.Provider value={seeActivity}>
-      <div className="relative flex h-full min-w-0 overflow-hidden">
-        <Sidebar
-          bots={bots}
-          threads={list}
-          failed={threads.isError}
-          onRetry={() => void threads.refetch()}
-          connected={connected}
-          openId={openId}
-          seen={seen}
-          drawer={drawer}
-          onCloseDrawer={() => setDrawer(false)}
-          onOpen={open}
-          onCreateBot={(ready) => setCreatingBot(ready ?? true)}
-          onCreateGroup={() => {
-            setDrawer(false);
-            setPanel("create-group");
-          }}
-          onSettings={setSettings}
-          onNewChat={startChat}
-          onSkills={() => setSkillsOpen(true)}
-          onSignOut={onSignOut}
-        />
-        {/* On a phone the chat list, which says it too, is out of sight. */}
-        <div className="pointer-events-none absolute inset-x-0 top-16 z-20 flex justify-center md:hidden">
-          <Offline connected={connected} mini={false} />
-        </div>
-        <ChatColumn
-          key={thread?.id ?? "none"}
-          thread={thread}
-          members={members}
-          bots={bots}
-          loading={list === undefined && !threads.isError}
-          connected={connected}
-          panelOpen={panel === "details"}
-          drawerOpen={drawer}
-          covered={panel === "create-group" || (panel !== null && thread !== undefined)}
-          onOpenDrawer={() => setDrawer(true)}
-          onTogglePanel={() => toggle("details")}
-          workOpen={panel === "work"}
-          working={isWorking}
-          onToggleWork={() => toggle("work")}
-          onOpenModels={() => setSettings("models")}
-          onOpenMemory={() => setSettings("memory")}
-          onOpenSkills={() => setSkillsOpen(true)}
-          onOpenTools={() => setSettings("tools")}
-          onNewChat={startChat}
-          live={liveMeetings.map((meeting) => (
+      <ShowBot.Provider value={showBot}>
+        <div className="relative flex h-full min-w-0 overflow-hidden">
+          <Sidebar
+            bots={bots}
+            threads={list}
+            failed={threads.isError}
+            onRetry={() => void threads.refetch()}
+            connected={connected}
+            openId={openId}
+            seen={seen}
+            drawer={drawer}
+            onCloseDrawer={() => setDrawer(false)}
+            onOpen={open}
+            onCreateBot={(ready) => setCreatingBot(ready ?? true)}
+            onCreateGroup={() => {
+              setDrawer(false);
+              setPanel("create-group");
+            }}
+            onSettings={setSettings}
+            onNewChat={startChat}
+            onSkills={() => setSkillsOpen(true)}
+            onSignOut={onSignOut}
+          />
+          {/* On a phone the chat list, which says it too, is out of sight. */}
+          <div className="pointer-events-none absolute inset-x-0 top-16 z-20 flex justify-center md:hidden">
+            <Offline connected={connected} mini={false} />
+          </div>
+          <ChatColumn
+            key={thread?.id ?? "none"}
+            thread={thread}
+            members={members}
+            bots={bots}
+            loading={list === undefined && !threads.isError}
+            connected={connected}
+            panelOpen={panel === "details"}
+            drawerOpen={drawer}
+            covered={panel === "create-group" || (panel !== null && thread !== undefined)}
+            onOpenDrawer={() => setDrawer(true)}
+            onTogglePanel={() => toggle("details")}
+            workOpen={panel === "work"}
+            working={isWorking}
+            onToggleWork={() => toggle("work")}
+            onOpenModels={() => setSettings("models")}
+            onOpenMemory={() => setSettings("memory")}
+            onOpenSkills={() => setSkillsOpen(true)}
+            onOpenTools={() => setSettings("tools")}
+            onNewChat={startChat}
+            live={liveMeetings.map((meeting) => (
+              <Lazy
+                part={LiveMeetingBar}
+                key={meeting.id}
+                meeting={meeting}
+                bot={bots.find(({ id }) => id === meeting.botId)}
+                onOpen={() => setStage(meeting.id)}
+              />
+            ))}
+          />
+          <SidePanel
+            open={panel === "create-group" || (panel !== null && thread !== undefined)}
+            wide={panel === "work"}
+            quiet={byItself}
+            onClose={() => setPanel(null)}
+          >
+            {panel === "create-group" ? (
+              <Lazy
+                part={CreateGroupPanel}
+                bots={bots}
+                onClose={() => setPanel(null)}
+                onCreated={open}
+              />
+            ) : panel === "work" && thread ? (
+              <Lazy
+                part={WorkPanel}
+                key={thread.id}
+                threadId={thread.id}
+                members={members}
+                askedBrowser={asked?.threadId === thread.id ? asked.botId : null}
+                onClose={() => {
+                  setAsked(null);
+                  setPanel(null);
+                }}
+              />
+            ) : thread?.kind === "group" ? (
+              <Lazy
+                part={GroupPanel}
+                key={thread.id}
+                thread={thread}
+                members={members}
+                onClose={() => setPanel(null)}
+              />
+            ) : thread && firstBot ? (
+              <Lazy
+                part={BotPanel}
+                key={firstBot.id}
+                bot={firstBot}
+                thread={thread}
+                onClose={() => setPanel(null)}
+                onOpen={open}
+                onOpenTools={() => setSettings("tools")}
+                onOpenSchedules={() => setSettings("schedules")}
+                onNewChat={startChat}
+                onOpenWork={() => toggle("work")}
+              />
+            ) : null}
+          </SidePanel>
+          {creatingBot ? (
             <Lazy
-              part={LiveMeetingBar}
-              key={meeting.id}
-              meeting={meeting}
-              bot={bots.find(({ id }) => id === meeting.botId)}
-              onOpen={() => setStage(meeting.id)}
-            />
-          ))}
-        />
-        <SidePanel
-          open={panel === "create-group" || (panel !== null && thread !== undefined)}
-          wide={panel === "work"}
-          quiet={byItself}
-          onClose={() => setPanel(null)}
-        >
-          {panel === "create-group" ? (
-            <Lazy
-              part={CreateGroupPanel}
-              bots={bots}
-              onClose={() => setPanel(null)}
-              onCreated={open}
-            />
-          ) : panel === "work" && thread ? (
-            <Lazy
-              part={WorkPanel}
-              key={thread.id}
-              threadId={thread.id}
-              members={members}
-              askedBrowser={asked?.threadId === thread.id ? asked.botId : null}
-              onClose={() => {
-                setAsked(null);
-                setPanel(null);
+              part={CreateBotDialog}
+              ready={typeof creatingBot === "object" ? creatingBot : undefined}
+              onCancel={() => setCreatingBot(false)}
+              onCreated={(id) => {
+                setCreatingBot(false);
+                open(id);
               }}
             />
-          ) : thread?.kind === "group" ? (
+          ) : null}
+          {settings ? (
             <Lazy
-              part={GroupPanel}
-              key={thread.id}
-              thread={thread}
-              members={members}
-              onClose={() => setPanel(null)}
-            />
-          ) : thread && firstBot ? (
-            <Lazy
-              part={BotPanel}
-              key={firstBot.id}
-              bot={firstBot}
-              thread={thread}
-              onClose={() => setPanel(null)}
-              onOpen={open}
-              onOpenTools={() => setSettings("tools")}
-              onOpenSchedules={() => setSettings("schedules")}
-              onNewChat={startChat}
-              onOpenWork={() => toggle("work")}
+              part={SettingsDialog}
+              section={settings}
+              onSection={setSettings}
+              activityOf={activityOf}
+              onClose={() => {
+                setSettings(null);
+                setActivityOf("");
+              }}
+              onOpen={(threadId) => {
+                setSettings(null);
+                open(threadId);
+              }}
+              onMeeting={(id) => {
+                setSettings(null);
+                setStage(id);
+              }}
             />
           ) : null}
-        </SidePanel>
-        {creatingBot ? (
+          {shownMeeting ? (
+            <Lazy
+              part={MeetingStage}
+              meeting={shownMeeting}
+              bot={bots.find(({ id }) => id === shownMeeting.botId)}
+              bots={bots}
+              onMinimize={() => setStage(null)}
+            />
+          ) : null}
+          {skillsOpen ? <Lazy part={SkillsDialog} onClose={() => setSkillsOpen(false)} /> : null}
           <Lazy
-            part={CreateBotDialog}
-            ready={typeof creatingBot === "object" ? creatingBot : undefined}
-            onCancel={() => setCreatingBot(false)}
-            onCreated={(id) => {
-              setCreatingBot(false);
-              open(id);
-            }}
-          />
-        ) : null}
-        {settings ? (
-          <Lazy
-            part={SettingsDialog}
-            section={settings}
-            onSection={setSettings}
-            activityOf={activityOf}
-            onClose={() => {
-              setSettings(null);
-              setActivityOf("");
-            }}
-            onOpen={(threadId) => {
-              setSettings(null);
-              open(threadId);
-            }}
-            onMeeting={(id) => {
-              setSettings(null);
-              setStage(id);
-            }}
-          />
-        ) : null}
-        {shownMeeting ? (
-          <Lazy
-            part={MeetingStage}
-            meeting={shownMeeting}
-            bot={bots.find(({ id }) => id === shownMeeting.botId)}
+            part={Notices}
+            threads={list}
+            meetings={meetings.data}
             bots={bots}
-            onMinimize={() => setStage(null)}
+            looking={{
+              thread: settings || stage || skillsOpen || creatingBot ? undefined : thread?.id,
+              meeting: stage ?? undefined,
+              settings: settings ?? undefined,
+            }}
+            onOpen={(target) => {
+              setSkillsOpen(false);
+              setCreatingBot(false);
+              setSettings("settings" in target ? target.settings : null);
+              setStage("meeting" in target ? target.meeting : null);
+              if ("thread" in target) open(target.thread);
+            }}
           />
-        ) : null}
-        {skillsOpen ? <Lazy part={SkillsDialog} onClose={() => setSkillsOpen(false)} /> : null}
-        <Lazy
-          part={Notices}
-          threads={list}
-          meetings={meetings.data}
-          bots={bots}
-          looking={{
-            thread: settings || stage || skillsOpen || creatingBot ? undefined : thread?.id,
-            meeting: stage ?? undefined,
-            settings: settings ?? undefined,
-          }}
-          onOpen={(target) => {
-            setSkillsOpen(false);
-            setCreatingBot(false);
-            setSettings("settings" in target ? target.settings : null);
-            setStage("meeting" in target ? target.meeting : null);
-            if ("thread" in target) open(target.thread);
-          }}
-        />
-      </div>
+        </div>
+      </ShowBot.Provider>
     </SeeActivity.Provider>
   );
 }

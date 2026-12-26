@@ -1,4 +1,5 @@
 import { FileText, X } from "lucide-react";
+import { IconTooltip } from "../ui/icon-tooltip.tsx";
 import type { Attached } from "./attachments.ts";
 
 export function AttachmentTray({
@@ -34,14 +35,16 @@ export function AttachmentTray({
               </span>
             </span>
           )}
-          <button
-            type="button"
-            aria-label={`Remove ${file.name}`}
-            onClick={() => onRemove(id)}
-            className="absolute -end-1.5 -top-1.5 grid size-6 place-items-center rounded-full border-[0.5px] border-ink/10 bg-menu text-ink shadow-popover outline-none hover:bg-menu-hover focus-visible:outline-2 focus-visible:outline-focus"
-          >
-            <X aria-hidden="true" size={13} strokeWidth={2.2} />
-          </button>
+          <IconTooltip label={`Remove ${file.name}`}>
+            <button
+              type="button"
+              aria-label={`Remove ${file.name}`}
+              onClick={() => onRemove(id)}
+              className="absolute -end-1.5 -top-1.5 grid size-6 place-items-center rounded-full border-[0.5px] border-ink/10 bg-menu text-ink shadow-popover outline-none hover:bg-menu-hover focus-visible:outline-2 focus-visible:outline-focus"
+            >
+              <X aria-hidden="true" size={13} strokeWidth={2.2} />
+            </button>
+          </IconTooltip>
         </li>
       ))}
     </ul>

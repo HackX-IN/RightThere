@@ -212,10 +212,13 @@ it("a bot can be told from the chat to ask before every tool", async () => {
 });
 
 it("writes a reply again and lets the last message be changed", async () => {
-  const { page } = await openApp({ bots: ["Kit"] });
+  const { page, engine, settled, ids } = await openApp({ bots: ["Kit"] });
   await say(page, "first words");
   await log(page).getByText("Hello from the bot.").waitFor();
   await page.getByRole("button", { name: "Regenerate" }).click();
+  // The old text is still there at first, so wait for the second reply to be asked for and end.
+  await expect.poll(() => engine.requests.length).toBe(2);
+  await settled(ids.Kit?.threadId ?? "");
   await log(page).getByText("Hello from the bot.").waitFor();
   await log(page).getByRole("button", { name: "Edit" }).click();
   await page.getByRole("textbox", { name: "Your message" }).fill("better words");

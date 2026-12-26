@@ -2,6 +2,7 @@ import { Camera, CameraOff } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "../ui/button.tsx";
 import { Dialog, DialogContent, DialogTitle } from "../ui/dialog.tsx";
+import { IconTooltip } from "../ui/icon-tooltip.tsx";
 import { Spinner } from "../ui/spinner.tsx";
 
 /** The camera is on only while this is open and no picture has been taken. */
@@ -98,15 +99,17 @@ export function CameraDialog({
           {problem || shot ? (
             <span />
           ) : (
-            <button
-              type="button"
-              aria-label="Take the photo"
-              disabled={!ready}
-              onClick={take}
-              className="press grid size-13 place-items-center rounded-full border-2 border-ink/25 bg-ink text-app outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:opacity-40"
-            >
-              <Camera aria-hidden="true" size={21} />
-            </button>
+            <IconTooltip label="Take the photo">
+              <button
+                type="button"
+                aria-label="Take the photo"
+                disabled={!ready}
+                onClick={take}
+                className="press grid size-13 place-items-center rounded-full border-2 border-ink/25 bg-ink text-app outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:opacity-40"
+              >
+                <Camera aria-hidden="true" size={21} />
+              </button>
+            </IconTooltip>
           )}
           {shot ? (
             <span className="flex gap-2 justify-self-end">

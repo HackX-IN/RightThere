@@ -82,7 +82,9 @@ export const modelsOf = (engine: string) =>
   queryOptions({
     queryKey: ["models", engine],
     queryFn: () => api.engines.models({ engine }),
-    staleTime: 600_000,
+    // A plan or a CLI update can bring new models at any time. Asking uses up nothing.
+    staleTime: 30_000,
+    refetchInterval: 300_000,
     retry: false,
   });
 export const useModels = (engine: string) => useQuery(modelsOf(engine));

@@ -65,7 +65,7 @@ it("a meeting comes from the calendar with one switch", async () => {
       id: "1",
       summary: "Weekly planning",
       start: { dateTime: new Date(startsAt).toISOString() },
-      conferenceUrl: "https://meet.google.com/abc-defg-hij",
+      conferenceUrl: "https://teams.live.com/meet/9876543210",
     },
   ];
   const world = await openApp({
