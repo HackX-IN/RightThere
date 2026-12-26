@@ -26,7 +26,8 @@ released. Mac testing is 27 December.
 - Composio lapsed because no renewable sign-in was asked for (`offline_access`); fixed. The owner presses
   **Sign in again** on the Connectors page, then: list accounts, and read-only checks of Gmail, Calendar,
   Notion and ClickUp (workspace "Right There").
-- Gemini's model list includes models that cannot chat (live, research, translate): filter them.
+- Gemini's live, research and computer-driving models are now left out; read aloud speaks in pieces and
+  reads the whole message. Neither has been seen in the installed app.
 
 ## Built, not tried for real
 

@@ -199,3 +199,22 @@ export function speakable(text: string): string {
       .trim()
   );
 }
+
+/** About this much is spoken at a time, so that the first words come soon. */
+const PIECE = 220;
+
+/** Text cut at the ends of sentences into pieces that are spoken one after another. */
+export function pieces(text: string): string[] {
+  const parts: string[] = [];
+  // A point inside a number or an address does not end a sentence: a space has to follow it.
+  for (const sentence of text.split(/(?<=[.?!।])\s+/)) {
+    const last = parts.at(-1);
+    // The first piece stays short. Later ones are made while the one before is heard.
+    if (last !== undefined && parts.length > 1 && last.length + sentence.length < PIECE) {
+      parts[parts.length - 1] = `${last} ${sentence}`;
+      continue;
+    }
+    for (let at = 0; at < sentence.length; at += PIECE) parts.push(sentence.slice(at, at + PIECE));
+  }
+  return parts.map((part) => part.trim()).filter(Boolean);
+}

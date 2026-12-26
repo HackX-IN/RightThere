@@ -21,6 +21,9 @@ export const KEYS: Record<string, string> = {
 export const LOCAL_ADDRESS = "local.address";
 
 /** A bot uses only the provider its owner picked. Nothing here falls back to another one. */
+export const GEMINI_NOT_CHAT =
+  /(-live(-|$)|translate|deep-research|computer-use|antigravity|robotics|lyria)/i;
+
 export function createEngines(vault: Vault): Record<string, Engine> {
   const key = (provider: string) => () => vault.get(KEYS[provider] ?? "");
   const openAiLike = (id: string, address: string, more: Partial<OpenAiApiOptions>) =>
@@ -37,6 +40,8 @@ export function createEngines(vault: Vault): Record<string, Engine> {
     anthropic: new AnthropicApiEngine({ key: key("anthropic") }),
     openai: openAiLike("openai", "https://api.openai.com/v1", { accepts: openAiAccepts }),
     gemini: openAiLike("gemini", "https://generativelanguage.googleapis.com/v1beta/openai", {
+      // Its list also holds voice, research and computer-driving models, which cannot chat here.
+      notChat: GEMINI_NOT_CHAT,
       // Google documents photos for this address, and nothing about PDFs.
       accepts: (model) => (model.startsWith("gemini-") ? ["image"] : undefined),
     }),

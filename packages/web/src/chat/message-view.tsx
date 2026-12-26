@@ -358,14 +358,32 @@ function EditMessage({ message, onDone }: { message: Message; onDone: () => void
   );
 }
 
+/** Plays one sound to its end, or until `stopped`. */
+async function play(sound: Blob, stopped: AbortSignal): Promise<void> {
+  const address = URL.createObjectURL(sound);
+  const audio = new Audio(address);
+  try {
+    const over = new Promise<void>((resolve) => {
+      audio.addEventListener("ended", () => resolve(), { once: true });
+      stopped.addEventListener("abort", () => resolve(), { once: true });
+    });
+    await audio.play();
+    await over;
+  } finally {
+    audio.pause();
+    URL.revokeObjectURL(address);
+  }
+}
+
 /** Reads a bot's message aloud. A second press stops it. */
 function SpeakButton({ message, inline = false }: { message: Message; inline?: boolean }) {
   const [state, setState] = useState<"idle" | "loading" | "playing">("idle");
   const [problem, setProblem] = useState<string | null>(null);
-  const playing = useRef<HTMLAudioElement | null>(null);
+  /** Ends the reading that is going on. A new one gets its own. */
+  const reading = useRef<AbortController | null>(null);
   const stop = useCallback(() => {
-    playing.current?.pause();
-    playing.current = null;
+    reading.current?.abort();
+    reading.current = null;
     setState("idle");
   }, []);
   useEffect(() => stop, [stop]);
@@ -374,18 +392,27 @@ function SpeakButton({ message, inline = false }: { message: Message; inline?: b
     if (state !== "idle") return stop();
     setProblem(null);
     setState("loading");
+    const mine = new AbortController();
+    reading.current = mine;
+    const ask = (piece: number) =>
+      api.voice.read({ messageId: message.id, piece }, { signal: mine.signal });
     try {
-      const sound = await api.voice.read({ messageId: message.id });
-      const address = URL.createObjectURL(sound);
-      const audio = new Audio(address);
-      audio.addEventListener("ended", () => {
-        URL.revokeObjectURL(address);
-        setState("idle");
-      });
-      playing.current = audio;
-      await audio.play();
-      setState("playing");
+      let next = ask(0);
+      for (let piece = 0; ; piece++) {
+        const { sound, pieces } = await next;
+        // The piece after this one is made while this one is heard.
+        if (piece + 1 < pieces) {
+          next = ask(piece + 1);
+          next.catch(() => undefined);
+        }
+        if (mine.signal.aborted) return;
+        setState("playing");
+        await play(sound, mine.signal);
+        if (mine.signal.aborted || piece + 1 >= pieces) break;
+      }
+      setState("idle");
     } catch (error) {
+      if (mine.signal.aborted) return;
       // Without the voice on this computer the button fetches it, so nobody has to look for it.
       if (speaking && !speaking.ready && !speaking.loading) {
         await api.voice.download({ model: "speaking" }).catch(() => undefined);

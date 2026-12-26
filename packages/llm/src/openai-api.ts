@@ -27,6 +27,8 @@ export interface OpenAiApiOptions {
   needsKey: boolean;
   /** A free address that fails when the key is wrong. Not every provider checks it for `/models`. */
   checkPath?: string;
+  /** More of this provider's models that cannot hold a chat, on top of those every one has. */
+  notChat?: RegExp;
   /** What a model takes besides text, from its entry in `/models`. Undefined when nobody knows. */
   accepts?: (id: string, entry: Record<string, unknown>) => Accepts[] | undefined;
   /** Added to a request that holds a PDF. */
@@ -79,7 +81,7 @@ export class OpenAiApiEngine implements Engine {
         const label = typeof name === "string" ? name : short;
         return [{ id: short, label, ...(accepts && { accepts }) }];
       })
-      .filter(({ id }) => !NOT_CHAT.test(id))
+      .filter(({ id }) => !NOT_CHAT.test(id) && !this.#options.notChat?.test(id))
       .sort((a, b) => a.label.localeCompare(b.label));
   }
 

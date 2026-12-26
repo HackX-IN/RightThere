@@ -4,7 +4,7 @@ import { z } from "zod";
 import { listenFields, meetingFields } from "./meetings.ts";
 import { base, id, requireRow } from "./rpc.ts";
 import { bots, messages } from "./schema.ts";
-import { ELEVENLABS_KEY, speakable, writeWav } from "./voices.ts";
+import { ELEVENLABS_KEY, pieces, speakable, writeWav } from "./voices.ts";
 
 const voice = z.object({
   kind: z.enum(["system", "elevenlabs", "gemini"]),
@@ -45,19 +45,23 @@ export const voiceRoutes = {
     const sound = await voices.speak(input, "Hi! I'm right there. How do I sound?", signal);
     return new File([new Uint8Array(writeWav(sound))], "voice.wav", { type: "audio/wav" });
   }),
-  /** Reads one message aloud, in the voice of the bot that wrote it. */
+  /** Reads one piece of a message aloud, in the voice of the bot that wrote it. */
   read: base
-    .input(z.object({ messageId: z.number().int().positive() }))
+    .input(z.object({ messageId: z.number().int().positive(), piece: z.int().min(0).max(500) }))
     .handler(async ({ context: { db, voices }, input, signal }) => {
       const where = eq(messages.id, input.messageId);
       const message = requireRow(db.select().from(messages).where(where).get());
       const bot = message.botId
         ? db.select().from(bots).where(eq(bots.id, message.botId)).get()
         : undefined;
-      const words = speakable(message.text).trim();
+      const all = pieces(speakable(message.text));
+      const words = all[input.piece];
       if (!words) throw new ORPCError("CONFLICT", { message: "There is nothing to read." });
       const sound = await voices.speak(bot?.voice ?? { kind: "system", name: "" }, words, signal);
-      return new File([new Uint8Array(writeWav(sound))], "message.wav", { type: "audio/wav" });
+      const file = new File([new Uint8Array(writeWav(sound))], "message.wav", {
+        type: "audio/wav",
+      });
+      return { sound: file, pieces: all.length };
     }),
   choose: base
     .input(
