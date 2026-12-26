@@ -19,15 +19,13 @@ released. Mac testing is 27 December.
 - **ClickUp SyncUp, from the app:** joined with its face, answered and answered a follow-up, left once alone.
 - Telegram with an approval, microphone notes, a voice message, one Codex chat, paste and drag-and-drop (the owner's tests).
 
-## Now being tested
+## Just proven, installed app, 26 December
 
-- Installed app, 26 December: read aloud works; Codex and Gemini replied; OpenRouter is connected but its
-  free models were out of allowance. Composio is signed in and the Connectors page lists accounts (Gmail 3,
-  Calendar 2, Notion, GitHub, Figma, ClickUp).
-- First read-only test through Pip failed: Composio's search names `COMPOSIO_MULTI_EXECUTE_TOOL` without our
-  prefix. Fixed in `toolbox.ts` (a tool's own name is taken when only one has it); not yet retried live.
-- Also in: model lists limited in height; account cards fold past two ("Show more").
-- Next: retry Gmail, Calendar, Notion and ClickUp "Right There" read-only through Pip.
+- Through Pip, read-only: Gmail unread count, today's Calendar events, Notion page search, ClickUp
+  workspace "Right There" (it has no spaces). All ran through Composio.
+- A browser sign-in now renews by itself: it used to die when the first token expired, because the
+  renewing provider had no return address (`sign-in.ts`, `sign-in.test.ts`).
+- Also: read aloud; Codex and Gemini replied; OpenRouter's free models were out of allowance.
 
 ## Built, not tried for real
 

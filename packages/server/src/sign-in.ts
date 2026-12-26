@@ -112,7 +112,11 @@ export class SignIns {
 
   /** For use while a bot works: it renews a sign-in, but never starts a new one. */
   provider(sourceId: string): OAuthClientProvider {
-    return new SignIn(this.#vault, sourceId, "");
+    // Without a return address the library takes this for a program with no owner, and then it
+    // never uses the renewal token. Nothing is sent to the address: a page to open is only noted.
+    const saved = this.#vault.get(`tool.${sourceId}.client`);
+    const registered = saved ? (JSON.parse(saved) as { redirectUrl?: string }).redirectUrl : "";
+    return new SignIn(this.#vault, sourceId, registered ?? "");
   }
 
   isSignedIn(sourceId: string): boolean {
