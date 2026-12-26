@@ -160,6 +160,12 @@ public static class Apps {
       throw new Refused("The owner has not allowed the program of this window.");
     if (window.Current.Name != title)
       throw new Refused("The title of this window has changed. List the windows again.");
+    // A minimized window shows next to nothing of what is in it.
+    var shown = Get<WindowPattern>(window, WindowPattern.Pattern);
+    if (shown != null && shown.Current.WindowVisualState == WindowVisualState.Minimized) {
+      shown.SetWindowVisualState(WindowVisualState.Normal);
+      Thread.Sleep(300);
+    }
     return window;
   }
 

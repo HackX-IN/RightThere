@@ -125,6 +125,11 @@ const OWN: Record<string, string> = {
   "schedules.remove": "remove a scheduled task",
   "meetings.join": "join a meeting",
   "code.run": "run some code",
+  "apps.windows": "see which programs are open",
+  "apps.read": "read a program's window",
+  "apps.open": "open a program",
+  "apps.click": "press something in a program",
+  "apps.fill": "type into a program",
 };
 const VERBS =
   /^(add|archive|book|buy|cancel|create|delete|edit|make|move|open|order|post|publish|remove|send|share|start|update|write)$/;

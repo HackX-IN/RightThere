@@ -17,6 +17,11 @@ program (decision 38) instead of keeping a list, and may open one by its Start m
 
 ## Proven, and how
 
+- **Installed app, 26 December, Haiku:** on Auto, opening an address asked and typing into a search box ran
+  alone. The new card, "Past activity", "Close Calculator" and, in Character Map, open, list, read, type and
+  close all worked. A minimized window showed bots nothing, and notices said "wants to windows"; both are
+  fixed and installed. Calendar "isn't connected" was still repeated in an old chat.
+
 - **Auto permission (decision 45):** unit tests with a stand-in model cover running,
   refusing and errors. Never tried with a real app that changes something. Not in the installed app.
 
@@ -75,9 +80,7 @@ program (decision 38) instead of keeping a list, and may open one by its Start m
 
 ## Next
 
-- **Now:** Mac testing on 27 December. The installed app on the owner's PC does not have the four newest
-  changes (step number and "Past activity" on a card, warning before quit, "Close program").
-  `pnpm package` and install to get them.
+- **Now:** Mac testing on 27 December.
 
 0. Still open from the product review: real-service tests (the owner does them), Mac, signing (needs a paid
    certificate), and publishing the repository, without which the update check finds nothing.
