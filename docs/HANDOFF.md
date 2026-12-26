@@ -4,6 +4,10 @@ Snapshot of the work. Rewrite it with the `handoff` skill; do not append to it.
 
 ## Now
 
+- 27 December, on `main` and installed: the prompt now asks for designed html pages, not documents;
+  ready skills "Landing page design" and "Product launch"; a bot's skills are listed by name and
+  opened when a task fits once they pass 1,500 characters (was 8,000). Lint, types, 570 tests and
+  47 browser journeys pass. Tried with the Launch bot on Haiku: a far better page.
 - 27 December, on `main` and installed: a bot keeps what its own tools gave back (table
   `step_results`, migration 0013, never sent to the page), shown to it again as outside text. A
   changed message no longer leaves the old ones on screen (this was the flaky "writes a reply again"

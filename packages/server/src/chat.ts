@@ -57,8 +57,11 @@ const SUMMARY_MS = 5 * 60_000;
 /** Ends a reply that is still busy but gets nowhere, so that it does not block the thread. */
 const MAX_REPLY_MS = 30 * 60_000;
 const MAX_TOOL_CALLS = 60;
-/** Up to here all skills go into the prompt. Beyond it the bot opens the one it needs. */
-const INLINE_SKILL_CHARS = 8_000;
+/**
+ * Up to here all skills go into the prompt, which costs less than opening one. Beyond it the bot
+ * sees their descriptions and opens the one that fits the task, so the others cost no tokens.
+ */
+const INLINE_SKILL_CHARS = 1_500;
 const RESTART_MS = 5_000;
 /** Photos and PDFs that go to the model with one reply. */
 const MAX_FILES = 6;

@@ -10,6 +10,38 @@ export interface ReadySkill {
 /** Skills to start with. None is on by itself: the owner adds one and can change it like their own. */
 export const READY_SKILLS: ReadySkill[] = [
   {
+    name: "Landing page design",
+    hint: "A page that looks made for the product",
+    description:
+      "When the owner asks for a landing page, a website or a web page that has to look good, or to improve the look of one.",
+    body: `Make one html artifact that could only belong to this product.
+
+1. Plan before you write: who reads it, the one thing they should do, four to six named colours taken from the product's world, two weights of type that are clearly apart, and one memorable element. If the plan would suit any other product, change it.
+2. The first screen shows the product at work: draw its screen in HTML and CSS with believable content, such as a real request and the answer. Never an empty box that says an image goes here.
+3. Vary the layout: a split first screen, then a worked example, then what it does, then questions people really ask, then the one action again. Do not fill the page with three equal cards.
+4. Draw icons and art with inline SVG. System fonts only, nothing from the web. Large headings, tight line height, generous space.
+5. One accent colour for the action. Avoid cream with terracotta, black with neon, gradient washes, all capitals labels and the same shadow on everything.
+6. It must fit a phone: one column below 720px, no sideways scrolling.
+7. Claim only what the owner said or you checked. Leave out testimonials and numbers you do not have.
+
+Say in two sentences what the look is built on, and what the owner still has to supply, such as the download link.`,
+  },
+  {
+    name: "Product launch",
+    hint: "Posts for each place, and replies that help first",
+    description:
+      "When the owner is launching or announcing a product and wants posts, a Product Hunt page or replies to people with the problem.",
+    body: `Get a launch ready, and publish nothing.
+
+1. Settle the facts first: what it is, for whom, the one problem it solves, what it costs, and the link. Ask once for what is missing.
+2. Write for each place. X: four short posts, each with the picture it needs. Reddit: say you made it, what it does, what is weak, and ask one question. Product Hunt: a tagline of at most 60 characters, a description of at most 200, and the maker's first comment. Count the characters.
+3. Look for people who have the problem with the site's own search, newest first, not a general web search. Keep only posts you opened, with link and date.
+4. Each reply helps with their problem first, names the product only when it fits, and says you made it. No link unless it helps them.
+5. When a site asks to prove you are human or to sign in, stop and ask the owner to take over its browser. Never get around it.
+
+Put each post and reply in its own draft block, and end with [APPROVE / EDIT / SKIP].`,
+  },
+  {
     name: "Meeting notes to actions",
     hint: "Decisions, tasks and open questions from any notes",
     description:
