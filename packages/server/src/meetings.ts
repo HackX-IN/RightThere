@@ -346,7 +346,8 @@ export class Meetings {
     try {
       room = await join({
         url: meeting.url,
-        name: `${bot.name} - AI notes`,
+        name: meeting.brief ? `${bot.name} - AI assistant` : `${bot.name} - AI notes`,
+        face: { name: bot.name, color: bot.avatar.split(":")[1] ?? "" },
         notice: meeting.brief
           ? `Hi, I am ${bot.name}, an AI assistant attending for ${readOwner(this.#parts.db).name || "the person who invited me"}. I write down what is said and answer when somebody calls me. Say so if you do not want that, and I will leave.`
           : `Hi, I am ${bot.name}, an AI assistant. I am writing down what is said, for the person who invited me. Tell them if you do not want that, and I will leave.`,
@@ -738,7 +739,7 @@ export function meetingTools(all: () => Meetings): ToolSource {
       {
         name: "join",
         description:
-          "Sends you into a Google Meet. Use it as soon as the owner gives you a meet.google.com link and wants you there. Give a title, the link, the start as an ISO date with time zone (leave it out for now), and, when you should speak for the owner, a brief: what to say and ask for them, taken only from what they told you. The owner sees the brief before they allow it. It works once the owner signed in your Google account under Settings, Meetings. You cannot join Zoom, ClickUp, Teams or other apps yet.",
+          "Sends you into a Google Meet or a ClickUp SyncUp. Use it as soon as the owner gives you a meet.google.com link, or a SyncUp link (app.clickup.com, ending in /syncup), and wants you there. Give a title, the link, the start as an ISO date with time zone (leave it out for now), and, when you should speak for the owner, a brief: what to say and ask for them, taken only from what they told you. The owner sees the brief before they allow it. It works once the owner signed in your own account under Settings, Meetings. You cannot join Zoom, Teams or other apps.",
         inputSchema: z.toJSONSchema(planInput) as Record<string, unknown>,
         changes: true,
       },
@@ -755,7 +756,7 @@ export function meetingTools(all: () => Meetings): ToolSource {
       if (tool !== "join") return undefined;
       const link = readMeetingLink(String(input.url ?? ""));
       if ("site" in link && all().account?.state().signedIn) return undefined;
-      return "A bot can join Google Meet only, once the owner signed in its Google account under Settings, Meetings. Zoom, ClickUp and Teams are not supported yet. Tell the owner to open Settings, Meetings, paste the link and press Start: they join, and you listen on their computer.";
+      return "A bot can join Google Meet and ClickUp SyncUps only, once the owner signed in its own account under Settings, Meetings. Zoom and Teams are not supported. Tell the owner to open Settings, Meetings, paste the link and press Start: they join, and you listen on their computer.";
     },
     call: async (tool, input, _signal, botId) => {
       if (tool === "join") {

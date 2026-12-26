@@ -156,7 +156,7 @@ export function MeetingStage({
         ) : (
           <p className="text-body text-ink-secondary">
             {meeting.url
-              ? `Somebody in the meeting has to let “${bot?.name} - AI notes” in.`
+              ? `Somebody in the meeting has to let ${bot?.name ?? "the bot"} in.`
               : "Connecting to the sound of this computer…"}
           </p>
         )}

@@ -17,6 +17,18 @@ program (decision 38) instead of keeping a list, and may open one by its Start m
 
 ## Proven, and how
 
+- **The bot's video in Meet** shows its colour, two eyes, its name and "AI assistant". Built, unit tests pass,
+  installed. Not seen in a real call.
+- **ClickUp, 26 December:** a SyncUp link asks for a ClickUp sign-in, signed out and with the bot's Google
+  account alike. It needs a ClickUp account for the bot, invited to the workspace. Not offered.
+  Later the bot's account was invited as a guest to a private channel, **Bot test**. It joined a SyncUp
+  there (button "Join SyncUp" in the lobby), sent video and sound, and ClickUp's captions named the speaker
+  and wrote out its test sentence. Hearing another person is untested.
+- **ClickUp in the app (decision 48):** a real SyncUp from the installed app, 26 December: Pip joined with
+  its face, the owner spoke, Pip answered and answered a follow-up, and it left by itself once alone. The chat
+  notice did not post in that call; it now targets the thread's "Reply..." box, which posted from a test
+  script but has not been seen from the app. The bot's ClickUp profile still has its account
+  name; the owner should rename it to say it is an AI assistant.
 - **Zoom, 26 December:** one guest join from the web client got in. The next, minutes later and the same
   way, was refused with "Automated bots aren't allowed to join this meeting". Zoom is not offered: its
   refusal is explicit, and signing in or disguising the browser to get past it is not done.

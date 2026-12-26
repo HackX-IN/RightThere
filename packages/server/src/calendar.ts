@@ -31,7 +31,7 @@ export interface CalendarMeeting {
   title: string;
   startsAt: number;
   endsAt: number | null;
-  /** Checked: a Google Meet link that a bot can use. */
+  /** Checked: a meeting link that a bot can use. */
   url: string;
 }
 

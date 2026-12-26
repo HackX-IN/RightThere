@@ -155,6 +155,9 @@ export function MeetingSettings({
 const CALENDAR = APPS.find(({ id }) => id === "calendar") as CatalogApp;
 
 /** The owner's next meetings. One switch sends a bot, so that no link has to be copied. */
+const siteName = (url: string) =>
+  url.startsWith("https://app.clickup.com/") ? "ClickUp SyncUp" : "Google Meet";
+
 function FromCalendar({ bots, planned, deaf }: { bots: Bot[]; planned: Meeting[]; deaf: boolean }) {
   const signedIn = useAccount()?.signedIn;
   const { source, state, tooLittle, url, problem, start, cancel } = useConnect(CALENDAR);
@@ -254,7 +257,7 @@ function FromCalendar({ bots, planned, deaf }: { bots: Bot[]; planned: Meeting[]
             <SettingsRow
               key={event.id}
               label={event.title}
-              description={`${at} · Google Meet. Sign in your bot's account above to send it.`}
+              description={`${at} · ${siteName(event.url)}. Sign in your bot's account above to send it.`}
               control={<FormLink href={event.url}>Open</FormLink>}
             />
           );
@@ -266,7 +269,7 @@ function FromCalendar({ bots, planned, deaf }: { bots: Bot[]; planned: Meeting[]
           <SettingsSwitchRow
             key={event.id}
             label={event.title}
-            description={`${at} · Google Meet`}
+            description={`${at} · ${siteName(event.url)}`}
             checked={plans.length > 0}
             disabled={deaf || !bot || send.isPending || call.isPending}
             onCheckedChange={(on) =>
@@ -318,10 +321,10 @@ function BotAccount() {
   return (
     <SettingsGroup>
       <SettingsRow
-        label="Google Meet account for your bot"
+        label="Your bot's account"
         description={
           account?.signedIn
-            ? "Signed in. Your bot can ask to join Meet meetings."
+            ? "Signed in. For ClickUp SyncUps, also sign in to ClickUp in that window."
             : account?.signingIn
               ? "Sign in to the bot's account in the Chrome window, then close that window."
               : "Meet turns away a bot without an account. Use a spare Google account, not yours, named like “Sam's AI assistant”."
