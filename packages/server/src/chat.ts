@@ -1124,7 +1124,7 @@ const sameFact = (text: string) =>
 
 /** Small models otherwise excuse what they wrote, or announce the next step and stop. */
 const GO_ON =
-  "The owner has answered. What you wrote before the answer was right then and needs no correcting. Give the result now. If the task has another step, call its tool in this reply instead of saying that you will.";
+  "The owner has answered. What you wrote before the answer was right then and needs no correcting. Give the result now. If the task has another step, call its tool in this reply instead of saying that you will. A schedule that was added does its work later, at its time: do not do that work now.";
 
 const DECLINED = "Not done: you declined it. Tell me what to do instead.";
 const EXPIRED =

@@ -38,7 +38,11 @@ released. Mac testing is 27 December.
   files (Word, Excel, CSV, PDF, photo, broken, too large), library, approvals, a timed schedule, browsing,
   Settings, and window sizes from 380 to 1280. Fixed: the bot took the owner's edit of a document for
   its own words (migration 0012); dialogs and the live work title lay under the Mac window buttons.
-- Still open: two steps of View > Zoom Out (below 90%) puts the app name under the window buttons.
+- View > Zoom Out stops at 90%, because the Mac window buttons do not shrink with the page.
+- Folded sidebar and header without the app name, icons on settings rows, app cards say what each app
+  is for, sign-ins show by themselves or on coming back to the window, more items under the Mac menu
+  bar icon, and macOS is asked for camera and microphone before the page gets them. Nobody has seen
+  the menu bar menu or the macOS permission questions yet.
 - Windows was not run for these changes. Its branches were only simulated in a browser.
 
 ## Built, not tried for real

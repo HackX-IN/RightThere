@@ -25,6 +25,20 @@ export function openLater() {
   };
 }
 
+/** Asks again every few seconds while a sign-in is open somewhere else. */
+export function useWatch(active: boolean, key: string) {
+  const queries = useQueryClient();
+  useEffect(() => {
+    if (!active) return;
+    const again = setInterval(() => void queries.invalidateQueries({ queryKey: [key] }), 2000);
+    const end = setTimeout(() => clearInterval(again), GIVE_UP_MS);
+    return () => {
+      clearInterval(again);
+      clearTimeout(end);
+    };
+  }, [active, key, queries]);
+}
+
 /** Composio's connection, once its tools are known. */
 export function useComposio() {
   return useTools().data?.find((source) => isComposio(source) && source.tools.length > 0);
@@ -61,6 +75,8 @@ export function useConnect() {
     }
     tab.close();
   };
+
+  useWatch(state === "waiting" && !source, "tools");
 
   useEffect(() => {
     if (state !== "waiting") return;

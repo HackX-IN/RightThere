@@ -1,4 +1,21 @@
 import { useQuery } from "@tanstack/react-query";
+import {
+  AppWindow,
+  BellRing,
+  CalendarClock,
+  CornerDownLeft,
+  EyeOff,
+  MessageCircle,
+  Power,
+  ShieldCheck,
+  SunMoon,
+  TriangleAlert,
+  UsersRound,
+  Video,
+  Volume2,
+  Wind,
+  ZoomIn,
+} from "lucide-react";
 import { useEffect, useId, useState } from "react";
 import { api, errorText, useSave } from "../lib/api.ts";
 import { desktop } from "../lib/desktop.ts";
@@ -44,6 +61,7 @@ export function General() {
       <Profile />
       <SettingsGroup title="Look">
         <SettingsRow
+          icon={<SunMoon />}
           label="Appearance"
           labelFor={ids.theme}
           control={
@@ -58,6 +76,7 @@ export function General() {
         />
         {own ? (
           <SettingsRow
+            icon={<ZoomIn />}
             label="Size of everything"
             labelFor={ids.size}
             control={
@@ -72,6 +91,7 @@ export function General() {
           />
         ) : null}
         <SettingsSwitchRow
+          icon={<Wind />}
           label="Reduce motion"
           description="Your bots sit still, and pages change without moving."
           checked={motion === "off"}
@@ -81,6 +101,7 @@ export function General() {
       <Notifications />
       <SettingsGroup title="Chats">
         <SettingsRow
+          icon={<CornerDownLeft />}
           label="Send a message with"
           labelFor={ids.send}
           control={
@@ -94,6 +115,7 @@ export function General() {
           }
         />
         <SettingsSwitchRow
+          icon={<UsersRound />}
           label="Suggest teammates"
           description="Ready-made bots below your chats while you have only a few."
           checked={suggestions === "on"}
@@ -105,6 +127,7 @@ export function General() {
         {own ? (
           <>
             <SettingsSwitchRow
+              icon={<AppWindow />}
               label="Keep running when the window is closed"
               description="Schedules, Telegram and meetings go on. Quit from the icon next to the clock."
               checked={own.background}
@@ -112,6 +135,7 @@ export function General() {
               onCheckedChange={(background) => choose.mutate({ background })}
             />
             <SettingsSwitchRow
+              icon={<Power />}
               label="Start with the computer"
               description={
                 own.canLogin ? "Opens when you sign in." : "Works once RightThere is installed."
@@ -187,11 +211,36 @@ function Profile() {
 }
 
 const TELL = [
-  { name: "tell-approval", label: "Needs your OK", text: "Before a bot sends, changes or buys." },
-  { name: "tell-reply", label: "Replies", text: "From chats you are not looking at." },
-  { name: "tell-task", label: "Scheduled tasks", text: "When one is done or did not work." },
-  { name: "tell-meeting", label: "Meetings", text: "Waiting to be let in, trouble, and notes." },
-  { name: "tell-problem", label: "Problems", text: "A bot could not reply or lost its sign-in." },
+  {
+    name: "tell-approval",
+    icon: <ShieldCheck />,
+    label: "Needs your OK",
+    text: "Before a bot sends, changes or buys.",
+  },
+  {
+    name: "tell-reply",
+    icon: <MessageCircle />,
+    label: "Replies",
+    text: "From chats you are not looking at.",
+  },
+  {
+    name: "tell-task",
+    icon: <CalendarClock />,
+    label: "Scheduled tasks",
+    text: "When one is done or did not work.",
+  },
+  {
+    name: "tell-meeting",
+    icon: <Video />,
+    label: "Meetings",
+    text: "Waiting to be let in, trouble, and notes.",
+  },
+  {
+    name: "tell-problem",
+    icon: <TriangleAlert />,
+    label: "Problems",
+    text: "A bot could not reply or lost its sign-in.",
+  },
 ] as const;
 
 function Notifications() {
@@ -215,6 +264,7 @@ function Notifications() {
       </SettingsGroup>
       <SettingsGroup title="How you are told">
         <SettingsSwitchRow
+          icon={<BellRing />}
           label="Also outside the window"
           description={
             refused
@@ -226,6 +276,7 @@ function Notifications() {
         />
         {notify === "on" ? (
           <SettingsSwitchRow
+            icon={<EyeOff />}
             label="Hide what they say"
             description="Shows who needs you, but no content. Good for a shared or locked screen."
             checked={discreet === "on"}
@@ -233,6 +284,7 @@ function Notifications() {
           />
         ) : null}
         <SettingsSwitchRow
+          icon={<Volume2 />}
           label="Play a sound"
           checked={sound === "on"}
           onCheckedChange={(on) => {
@@ -245,10 +297,11 @@ function Notifications() {
   );
 }
 
-function TellRow({ name, label, text }: (typeof TELL)[number]) {
+function TellRow({ name, label, text, icon }: (typeof TELL)[number]) {
   const value = usePreference(name);
   return (
     <SettingsSwitchRow
+      icon={icon}
       label={label}
       description={text}
       checked={value === "on"}

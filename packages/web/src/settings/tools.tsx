@@ -26,7 +26,7 @@ import { OptionSelect } from "../ui/option-select.tsx";
 import { Textarea } from "../ui/textarea.tsx";
 import { showBrowser } from "../work/work.ts";
 import { ComposioApps, ComposioWelcome } from "./composio.tsx";
-import { useConnect, WAITING_TEXT } from "./connect.ts";
+import { useConnect, useWatch, WAITING_TEXT } from "./connect.ts";
 import { SettingsGroup, SettingsRow, SettingsSwitchRow } from "./rows.tsx";
 import { BUILTIN, KIND_ICON, SourceLogo, sourceLabel } from "./source-look.tsx";
 import { Subpage } from "./subpage.tsx";
@@ -458,6 +458,7 @@ function SourcePage({ source, onBack }: { source: ToolSource; onBack: () => void
       if (!url) refresh.mutate(undefined);
     },
   );
+  useWatch(page !== null && source.access !== "signed_in", "tools");
   const saveKey = useSave(
     () => api.tools.setKey({ id: source.id, key: key ?? "" }),
     () => setKey(null),

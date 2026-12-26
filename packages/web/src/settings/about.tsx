@@ -1,9 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
+import { Heart, RefreshCw, Scale, ShieldCheck } from "lucide-react";
 import { useState } from "react";
 import { BotAvatar, COLORS, KINDS } from "../bots/avatar.tsx";
 import { desktop } from "../lib/desktop.ts";
 import { Button } from "../ui/button.tsx";
 import {
+  IconTile,
   SettingsCard,
   SettingsGroup,
   SettingsListRow,
@@ -47,6 +49,7 @@ function Updates() {
         />
       ) : null}
       <SettingsSwitchRow
+        icon={<RefreshCw />}
         label="Check for new versions"
         description="Once a day, the app asks GitHub (api.github.com) for the number of the newest release. Nothing about you or your bots is sent, though GitHub sees your internet address. Nothing is downloaded or installed."
         checked={own.updates}
@@ -76,12 +79,25 @@ export function About() {
       </SettingsCard>
       <Updates />
       <SettingsGroup>
-        <SettingsRow label="Free and open source" description="Apache License 2.0" />
         <SettingsRow
+          icon={<Scale />}
+          label="Free and open source"
+          description="Apache License 2.0"
+        />
+        <SettingsRow
+          icon={<ShieldCheck />}
           label="Private by design"
           description="Your chats, memory and keys stay where your bots live. There is no tracking."
         />
-        <SettingsListRow label="Work of others in RightThere" onClick={() => setReading(true)} />
+        <SettingsListRow
+          leading={
+            <IconTile>
+              <Heart />
+            </IconTile>
+          }
+          label="Work of others in RightThere"
+          onClick={() => setReading(true)}
+        />
       </SettingsGroup>
       {reading ? (
         <Subpage title="Work of others" onBack={() => setReading(false)}>

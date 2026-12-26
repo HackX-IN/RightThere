@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { NotebookPen, Video } from "lucide-react";
+import { Ear, NotebookPen, Video } from "lucide-react";
 import { useState } from "react";
 import { BotAvatar, readLook } from "../bots/avatar.tsx";
 import {
@@ -12,6 +12,7 @@ import {
   useSave,
   useVoice,
 } from "../lib/api.ts";
+import { AppLogo } from "../ui/app-logo.tsx";
 import { Button } from "../ui/button.tsx";
 import { ConfirmInline } from "../ui/confirm-inline.tsx";
 import { EmptyState } from "../ui/scene.tsx";
@@ -61,6 +62,7 @@ export function MeetingSettings({
       {deaf ? (
         <SettingsGroup>
           <SettingsRow
+            icon={<Ear />}
             label="Your bots cannot hear yet"
             description="Download the speech model once. It runs on this computer."
             control={
@@ -155,6 +157,7 @@ function useAccounts() {
   return useQuery({
     queryKey: ["meeting-accounts"],
     queryFn: () => api.meetings.accounts(),
+    refetchOnWindowFocus: "always",
     // The owner is in another window while they sign in.
     refetchInterval: (query) =>
       Object.values(query.state.data ?? {}).some((account) => account.signingIn) ? 2000 : false,
@@ -178,6 +181,7 @@ function BotAccount({ site }: { site: Site }) {
   const { label, needed, how } = ACCOUNTS[site];
   return (
     <SettingsRow
+      leading={<AppLogo id={site === "meet" ? "meet" : "clickup"} />}
       label={label}
       description={account?.signedIn ? "Signed in." : account?.signingIn ? how : needed}
       control={

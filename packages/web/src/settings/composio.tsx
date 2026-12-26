@@ -1,12 +1,12 @@
 import { COMPOSIO, COMPOSIO_APPS } from "@rightthere/server/app-catalog";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ExternalLink, LoaderCircle, Plus, X } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, errorText, type ToolSource } from "../lib/api.ts";
 import { AppLogo } from "../ui/app-logo.tsx";
 import { Button } from "../ui/button.tsx";
 import { ConfirmInline } from "../ui/confirm-inline.tsx";
-import { openLater } from "./connect.ts";
+import { openLater, useWatch } from "./connect.ts";
 
 const DASHBOARD = "https://dashboard.composio.dev";
 const FIRST = ["gmail", "calendar", "drive", "slack", "notion", "github", "linear", "clickup"];
@@ -62,7 +62,10 @@ export function ComposioApps({
   onManage: () => void;
 }) {
   const accounts = useAccounts(source.id);
-  const shown = COMPOSIO_APPS.filter(({ name }) => name.toLowerCase().includes(words));
+  // The connected ones first: they are what the bots can use now.
+  const shown = COMPOSIO_APPS.filter(({ name }) => name.toLowerCase().includes(words)).toSorted(
+    (a, b) => Number(!accounts.data?.[a.slug]?.length) - Number(!accounts.data?.[b.slug]?.length),
+  );
   return (
     <section>
       <div className="mb-2.5 flex items-center justify-between gap-3 px-4">
@@ -147,6 +150,13 @@ function AppCard({
   const [page, setPage] = useState<string | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  // How many accounts there were when the sign-in page opened.
+  const before = useRef(0);
+  const waiting = page !== null && accounts.length <= before.current;
+  useWatch(waiting, "composio-accounts");
+  useEffect(() => {
+    if (page && !waiting) setPage(null);
+  }, [page, waiting]);
 
   const run = async (work: () => Promise<void>) => {
     setProblem(null);
@@ -160,6 +170,7 @@ function AppCard({
   };
   const add = () => {
     const tab = openLater();
+    before.current = accounts.length;
     void run(async () => {
       try {
         const { url } = await api.tools.composioAdd({ id: sourceId, app: app.slug });
@@ -216,36 +227,40 @@ function AppCard({
             </li>
           ) : null}
         </ul>
-      ) : null}
-      <ConfirmInline
-        asking={removing !== null}
-        question="Disconnect this account?"
-        description="Your bots lose access to it in Composio."
-        confirmLabel="Disconnect"
-        busy={busy}
-        onConfirm={() => void (removing && remove(removing))}
-        onCancel={() => setRemoving(null)}
-      >
-        <Button
-          variant="secondary"
-          size="sm"
-          className="mt-auto"
-          aria-label={accounts.length ? `Add another ${app.name} account` : `Connect ${app.name}`}
-          tip={false}
-          disabled={busy}
-          onClick={add}
+      ) : (
+        <p className="text-caption text-pretty text-ink-secondary">{app.about}</p>
+      )}
+      <div className="mt-auto">
+        <ConfirmInline
+          asking={removing !== null}
+          question="Disconnect this account?"
+          description="Your bots lose access to it in Composio."
+          confirmLabel="Disconnect"
+          busy={busy}
+          onConfirm={() => void (removing && remove(removing))}
+          onCancel={() => setRemoving(null)}
         >
-          {busy ? (
-            <LoaderCircle aria-hidden="true" className="animate-spin" />
-          ) : accounts.length ? (
-            <>
-              <Plus aria-hidden="true" /> Add account
-            </>
-          ) : (
-            "Connect"
-          )}
-        </Button>
-      </ConfirmInline>
+          <Button
+            variant="secondary"
+            size="sm"
+            className="mt-auto"
+            aria-label={accounts.length ? `Add another ${app.name} account` : `Connect ${app.name}`}
+            tip={false}
+            disabled={busy}
+            onClick={add}
+          >
+            {busy ? (
+              <LoaderCircle aria-hidden="true" className="animate-spin" />
+            ) : accounts.length ? (
+              <>
+                <Plus aria-hidden="true" /> Add account
+              </>
+            ) : (
+              "Connect"
+            )}
+          </Button>
+        </ConfirmInline>
+      </div>
       {page ? (
         <a
           className="text-body-sm underline underline-offset-2"

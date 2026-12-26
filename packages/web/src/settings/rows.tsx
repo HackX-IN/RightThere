@@ -148,11 +148,13 @@ export function SettingsSwitchRow({
   checked,
   disabled,
   onCheckedChange,
+  icon,
   children,
   "data-testid": testId,
 }: {
   label: ReactNode;
   description?: ReactNode;
+  icon?: ReactNode;
   checked: boolean;
   disabled?: boolean;
   onCheckedChange: (checked: boolean) => void;
@@ -162,6 +164,7 @@ export function SettingsSwitchRow({
   const id = useId();
   return (
     <SettingsRow
+      icon={icon}
       label={label}
       labelFor={id}
       description={description}

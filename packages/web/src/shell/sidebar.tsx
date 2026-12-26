@@ -81,7 +81,8 @@ interface Props {
   onSignOut: () => void;
 }
 
-const MINI = 84;
+// On a Mac the folded list is as wide as the window buttons need to sit in its middle.
+const MINI = desktop?.platform === "darwin" ? 92 : 84;
 const PINS = "pinned-chats";
 /** An icon in here lines up with the characters in the same list. */
 const SLOT = "flex size-[22px] shrink-0 items-center justify-center";
@@ -153,18 +154,12 @@ export function Sidebar(props: Props) {
         className={`z-40 flex min-h-0 w-(--sidebar) shrink-0 flex-col border-e-[0.5px] border-edge bg-panel text-ink duration-[240ms] ease-[cubic-bezier(.32,.72,0,1)] has-[[role=separator]:active]:transition-none motion-reduce:transition-none max-md:absolute max-md:inset-y-0 max-md:start-0 max-md:w-[min(calc(100%-48px),316px)] max-md:transition-[translate,visibility] md:relative md:transition-[width] ${drawer ? "max-md:shadow-2xl" : "max-md:invisible max-md:-translate-x-full"}`}
       >
         <div
-          className={`drag flex shrink-0 overflow-x-clip ${mini ? "flex-col items-center gap-2 pt-[18px] pb-2" : "h-[60px] items-center gap-2 px-4"}`}
+          className={`drag flex shrink-0 overflow-x-clip ${mini ? "flex-col items-center gap-2 pt-[18px] pb-4" : "h-[60px] items-center gap-2 px-4"}`}
         >
           <WindowButtons className={mini ? "mb-2" : "me-auto"} />
+          {/* Room for the window buttons that the Mac draws over this corner. */}
           {desktop?.platform === "darwin" ? (
-            mini ? (
-              <span className="h-4 shrink-0" />
-            ) : (
-              // Clear of the system's window buttons, which lie over the start of this row.
-              <span className="me-auto min-w-0 truncate ps-18 text-body font-semibold">
-                RightThere
-              </span>
-            )
+            <span className={mini ? "h-7 shrink-0" : "me-auto"} />
           ) : null}
           {desktop || mini ? (
             <IconTooltip label="Search" side="bottom">
@@ -247,7 +242,7 @@ export function Sidebar(props: Props) {
           type="button"
           aria-label={mini ? "Expand sidebar" : "Collapse sidebar"}
           onClick={toggle}
-          className="absolute top-3 -end-4 z-50 hidden h-9 w-4 cursor-pointer after:absolute after:-inset-y-1.5 after:-start-1 after:-end-3 place-items-center rounded-e-lg border-[0.5px] border-s-0 border-edge bg-panel text-ink-secondary transition-colors duration-150 outline-none hover:text-ink focus-visible:text-ink focus-visible:outline-2 focus-visible:outline-focus md:grid"
+          className={`${mini && desktop?.platform === "darwin" ? "top-[54px]" : "top-3"} absolute -end-4 z-50 hidden h-9 w-4 cursor-pointer after:absolute after:-inset-y-1.5 after:-start-1 after:-end-3 place-items-center rounded-e-lg border-[0.5px] border-s-0 border-edge bg-panel text-ink-secondary transition-colors duration-150 outline-none hover:text-ink focus-visible:text-ink focus-visible:outline-2 focus-visible:outline-focus md:grid`}
         >
           <ChevronLeft
             className={`size-3.5 transition-transform duration-[240ms] motion-reduce:transition-none ${mini ? "rotate-180" : ""}`}

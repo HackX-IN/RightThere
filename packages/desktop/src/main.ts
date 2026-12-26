@@ -7,12 +7,14 @@ import {
   type IpcMainInvokeEvent,
   ipcMain,
   Menu,
+  type MenuItemConstructorOptions,
   nativeTheme,
   net,
   powerSaveBlocker,
   safeStorage,
   session,
   shell,
+  systemPreferences,
   Tray,
 } from "electron";
 import { z } from "zod";
@@ -119,9 +121,9 @@ async function start(): Promise<void> {
         {
           label: "View",
           submenu: [
-            { role: "resetZoom" },
-            { role: "zoomIn" },
-            { role: "zoomOut" },
+            { label: "Actual Size", accelerator: "Cmd+0", click: () => zoomTo(() => 1) },
+            { label: "Zoom In", accelerator: "Cmd+Plus", click: () => zoomTo((now) => now + 0.1) },
+            { label: "Zoom Out", accelerator: "Cmd+-", click: () => zoomTo((now) => now - 0.1) },
             { type: "separator" },
             { role: "togglefullscreen" },
           ],
@@ -137,7 +139,9 @@ async function start(): Promise<void> {
     // The handler below decides what "display-capture" gives: sound, never the screen.
     const allowed = PERMISSIONS.includes(permission) || permission === "display-capture";
     const main = contents === window?.webContents && details.isMainFrame;
-    answer(Boolean(allowed && main && own(details.requestingUrl)));
+    if (!(allowed && main && own(details.requestingUrl))) return answer(false);
+    const types = "mediaTypes" in details ? (details.mediaTypes ?? []) : [];
+    void allowedByMac(permission, types).then(answer, () => answer(false));
   });
   session.defaultSession.setPermissionCheckHandler((_contents, permission, origin) => {
     return Boolean(PERMISSIONS.includes(permission) && own(origin));
@@ -235,6 +239,15 @@ async function start(): Promise<void> {
   const remote = await loadRemote();
   if (remote) await open(remote);
   else await openLocal();
+}
+
+/**
+ * The Mac's window buttons keep their size when the page is zoomed, so below the smallest size in
+ * Settings the page would run under them.
+ */
+function zoomTo(next: (now: number) => number): void {
+  const page = window?.webContents;
+  page?.setZoomFactor(Math.min(2, Math.max(0.9, next(page.getZoomFactor()))));
 }
 
 function handle(
@@ -394,11 +407,62 @@ function showTray(): void {
   tray.setContextMenu(
     Menu.buildFromTemplate([
       { label: "Open RightThere", click: show },
+      ...(process.platform === "darwin" ? macTrayItems(show) : []),
       { type: "separator" },
       { label: "Quit", click: () => app.quit() },
     ]),
   );
   if (process.platform !== "darwin") tray.on("click", show);
+}
+
+/** What the icon in the menu bar of a Mac offers besides opening and quitting. */
+function macTrayItems(show: () => void): MenuItemConstructorOptions[] {
+  // The page's own shortcuts, so that this needs no second way into it.
+  const press = (keyCode: string, ...extra: "shift"[]) => {
+    show();
+    for (const type of ["keyDown", "keyUp"] as const) {
+      window?.webContents.sendInputEvent({ type, keyCode, modifiers: ["meta", ...extra] });
+    }
+  };
+  const privacy = (label: string, pane: string) => ({
+    label,
+    click: () =>
+      void shell.openExternal(`x-apple.systempreferences:com.apple.preference.security?${pane}`),
+  });
+  return [
+    { label: "New Chat", click: () => press("O", "shift") },
+    { label: "Search…", click: () => press("K") },
+    { label: "Activity", click: () => press("A", "shift") },
+    { label: "Settings…", click: () => press(",") },
+    { type: "separator" },
+    {
+      label: "Permissions",
+      submenu: [
+        privacy("Microphone…", "Privacy_Microphone"),
+        privacy("Camera…", "Privacy_Camera"),
+        privacy("Screen and System Audio…", "Privacy_ScreenCapture"),
+        privacy("Accessibility…", "Privacy_Accessibility"),
+        privacy("Automation…", "Privacy_Automation"),
+        {
+          label: "Notifications…",
+          click: () =>
+            void shell.openExternal(
+              "x-apple.systempreferences:com.apple.Notifications-Settings.extension",
+            ),
+        },
+      ],
+    },
+  ];
+}
+
+/** Asks macOS for the microphone or camera, which shows its question the first time. */
+async function allowedByMac(permission: string, types: string[]): Promise<boolean> {
+  if (process.platform !== "darwin" || permission !== "media") return true;
+  for (const type of types) {
+    const kind = type === "video" ? "camera" : "microphone";
+    if (!(await systemPreferences.askForMediaAccess(kind))) return false;
+  }
+  return true;
 }
 
 const restarts = new Restarts();

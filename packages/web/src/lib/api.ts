@@ -3,6 +3,7 @@ import { RPCLink } from "@orpc/client/fetch";
 import type { RouterClient } from "@orpc/server";
 import type { router } from "@rightthere/server";
 import {
+  focusManager,
   QueryClient,
   queryOptions,
   useMutation,
@@ -46,6 +47,23 @@ export const api: Api = createORPCClient(
   }),
 );
 
+// The library only watches whether the page is hidden. The desktop app stays in sight while the
+// owner signs in somewhere else, so coming back to its window counts too.
+focusManager.setEventListener((setFocused) => {
+  const seen = () => setFocused(document.visibilityState !== "hidden");
+  const back = () => {
+    // Told twice, so that it counts as a change even when the page was never hidden.
+    setFocused(false);
+    seen();
+  };
+  addEventListener("visibilitychange", seen);
+  addEventListener("focus", back);
+  return () => {
+    removeEventListener("visibilitychange", seen);
+    removeEventListener("focus", back);
+  };
+});
+
 export const queryClient = new QueryClient({
   defaultOptions: {
     // The server is mostly this same computer, so a lost internet connection stops nothing.
@@ -76,6 +94,8 @@ export const enginesNow = queryOptions({
   queryKey: ["engines"],
   queryFn: () => api.engines.status(),
   staleTime: 60_000,
+  // A plan is signed in to outside the app.
+  refetchOnWindowFocus: "always",
 });
 export const useEngines = () => useQuery(enginesNow);
 export const modelsOf = (engine: string) =>
