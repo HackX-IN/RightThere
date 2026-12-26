@@ -4,7 +4,14 @@ Snapshot of the work. Rewrite it with the `handoff` skill; do not append to it.
 
 ## Now
 
-- The voice on this computer now offers all ten Supertonic voices with names (`mouth.ts`); ids of the first four are unchanged. Lint, types and 568 tests pass. `first-run.e2e.ts` "keyboard alone" times out at line 75 (search, Backup), with and without this change.
+- 27 December, on `main` and installed: on Auto the actions inside Composio run or ask by their own
+  names (reads run, sends and deletes ask) and opening a page goes to the second model. Account
+  picker card (`#account-gmail`: just once or always). Drafts are copyable cards. A bell and an
+  optional spoken reminder. No pop-up card for ordinary replies. Spent one-time schedules show as
+  Finished. All ten voices have names. Lint, types, 570 tests and 47 browser journeys pass.
+- Tried in the installed app (Mac, muted): browser with live view, a real Gmail send, calendar and
+  inbox reads on Auto, the picker's "Just once", reminders. Not heard: the bell and the voice.
+  "Always" and Windows are untried. A group does not see one-to-one chats, on purpose.
 
 **Phases 1 to 5 are built**, and on 26 December 2026 the owner added ClickUp meetings, separate bot
 sign-ins and Composio as the only source of apps (decisions 48 to 53). The newest build is installed on the

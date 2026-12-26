@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import {
+  AlarmClock,
   AppWindow,
   BellRing,
   CalendarClock,
@@ -8,6 +9,7 @@ import {
   MessageCircle,
   Power,
   ShieldCheck,
+  Speech,
   SunMoon,
   TriangleAlert,
   UsersRound,
@@ -22,6 +24,7 @@ import { desktop } from "../lib/desktop.ts";
 import { mac } from "../lib/keys.ts";
 import { chime } from "../lib/notices.ts";
 import { setPreference, usePreference } from "../lib/preferences.ts";
+import { bell } from "../lib/sound.ts";
 import { Form, FormField, FormPart } from "../ui/form.tsx";
 import { Input } from "../ui/input.tsx";
 import { OptionSelect } from "../ui/option-select.tsx";
@@ -221,7 +224,7 @@ const TELL = [
     name: "tell-reply",
     icon: <MessageCircle />,
     label: "Replies",
-    text: "From chats you are not looking at.",
+    text: "While you work in another app. In here the chat list shows them.",
   },
   {
     name: "tell-task",
@@ -247,6 +250,8 @@ function Notifications() {
   const notify = usePreference("notify");
   const discreet = usePreference("discreet");
   const sound = usePreference("sound");
+  const bellOn = usePreference("reminder-sound");
+  const spoken = usePreference("reminder-voice");
   const [refused, setRefused] = useState(false);
   const turn = async (on: boolean) => {
     if (on && !desktop && (await Notification.requestPermission()) !== "granted") {
@@ -291,6 +296,23 @@ function Notifications() {
             setPreference("sound", on ? "on" : "off");
             if (on) chime();
           }}
+        />
+        <SettingsSwitchRow
+          icon={<AlarmClock />}
+          label="Ring for reminders"
+          description="A bell when a schedule has written something."
+          checked={bellOn === "on"}
+          onCheckedChange={(on) => {
+            setPreference("reminder-sound", on ? "on" : "off");
+            if (on) void bell();
+          }}
+        />
+        <SettingsSwitchRow
+          icon={<Speech />}
+          label="Say reminders aloud"
+          description="The bot reads the start of it in its own voice."
+          checked={spoken === "on"}
+          onCheckedChange={(on) => setPreference("reminder-voice", on ? "on" : "off")}
         />
       </SettingsGroup>
     </>

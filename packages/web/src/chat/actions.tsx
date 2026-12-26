@@ -1,4 +1,5 @@
 // Adapted from OpenMausBot (https://github.com/milind-soni/openmausbot), commit 5998f3b, Apache-2.0. Changed for RightThere; see NOTICE.
+import { composioActions } from "@rightthere/server/app-catalog";
 import { useQuery } from "@tanstack/react-query";
 import {
   Check,
@@ -23,6 +24,7 @@ import {
 import { api, errorText, type Message, useSave, useTools } from "../lib/api.ts";
 import { ruleText } from "../lib/rule.ts";
 import { clock } from "../lib/time.ts";
+import { composioWords } from "../notices/words.ts";
 import { SourceLogo, sourceLabel } from "../settings/source-look.tsx";
 import { Button } from "../ui/button.tsx";
 
@@ -83,7 +85,8 @@ const DEEDS: Record<string, string> = {
   "calendar update_event": "change an event in your calendar",
   "calendar delete_event": "delete an event from your calendar",
 };
-export const deed = (source: string, tool: string) => DEEDS[`${source} ${tool}`] ?? readable(tool);
+export const deed = (source: string, tool: string, input: Record<string, unknown> = {}) =>
+  composioWords(tool, input) ?? DEEDS[`${source} ${tool}`] ?? readable(tool);
 
 const isMoment = (value: unknown): value is string =>
   typeof value === "string" && /^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(value);
@@ -231,7 +234,7 @@ export function Actions({ message }: { message: Message }) {
       <summary className="flex h-8 w-fit max-w-full cursor-pointer list-none items-center gap-2 rounded-full bg-ink/[0.035] px-3 text-ink-secondary shadow-[inset_0_0_0_0.5px_var(--hairline)] outline-none hover:bg-ink/[0.06] hover:text-ink focus-visible:outline-2 focus-visible:outline-focus">
         <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${state.dot}`} />
         <span className="truncate">
-          {deed(source, tool).replace(/^./, (letter) => letter.toUpperCase())}
+          {deed(source, tool, input).replace(/^./, (letter) => letter.toUpperCase())}
         </span>
         <span className="shrink-0 text-ink-tertiary">{state.text}</span>
         <ChevronDown
@@ -264,7 +267,9 @@ export function Actions({ message }: { message: Message }) {
           >
             <Zap aria-hidden="true" className="size-3.5 shrink-0" />
             <span className="truncate">
-              {deed(step.source, step.tool).replace(/^./, (letter) => letter.toUpperCase())}
+              {deed(step.source, step.tool, step.input).replace(/^./, (letter) =>
+                letter.toUpperCase(),
+              )}
             </span>
             <span className="shrink-0 text-ink-tertiary">
               {step.status === "done" ? "Done on Auto" : "Auto tried. It did not work"}
@@ -385,7 +390,12 @@ export function ApprovalBar({ waiting }: { waiting: ReturnType<typeof useWaiting
   if (!action) return null;
   // A tool that changes things always asks, so this is not offered for it.
   const harmless = source?.tools.find(({ name }) => name === action.tool)?.changes === false;
-  const risk = riskOf(action.source, action.tool, harmless);
+  const inside = composioActions(action.tool, action.input);
+  const risk = inside
+    ? inside.every(({ reads }) => reads)
+      ? "look"
+      : riskOf(action.source, inside.map(({ name }) => name).join(" "), false)
+    : riskOf(action.source, action.tool, harmless);
   const program = action.source === "apps";
   const RiskIcon =
     program || risk === "lasting" ? TriangleAlert : risk === "look" ? Eye : PencilLine;
@@ -424,7 +434,7 @@ export function ApprovalBar({ waiting }: { waiting: ReturnType<typeof useWaiting
         </span>
         <span className="min-w-0 flex-1">
           <span className="block text-body-lg leading-snug font-semibold wrap-anywhere">
-            {action.bot} wants to {deed(action.source, action.tool)}
+            {action.bot} wants to {deed(action.source, action.tool, action.input)}
           </span>
           <span className="mt-0.5 flex flex-wrap items-center gap-x-3 text-label text-ink-tertiary">
             <span>{source ? sourceLabel(source) : readable(action.source)}</span>
@@ -500,7 +510,7 @@ export function ApprovalBar({ waiting }: { waiting: ReturnType<typeof useWaiting
               Always allow
             </Button>
           ) : null}
-          {risk === "look" ? (
+          {risk === "look" && !inside ? (
             <Button
               data-answer
               variant="outline"

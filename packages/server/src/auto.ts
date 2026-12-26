@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { composioActions, isComposio } from "./app-catalog.ts";
 import { outside } from "./outside.ts";
 
 /**
@@ -36,7 +37,7 @@ const reachesOthers = (value: unknown): boolean =>
   Object.entries(value).some(([key, inner]) => OTHERS.test(key) || reachesOthers(inner));
 
 export function autoKind(
-  source: { kind: string; name: string },
+  source: { kind: string; name: string; target?: string },
   tool: { name: string; changes: boolean },
   input: Record<string, unknown>,
   looks: boolean,
@@ -44,10 +45,29 @@ export function autoKind(
   const builtin = source.kind === "builtin";
   // Programs on the computer are asked about every time (decision 38).
   if (builtin && source.name === "apps") return "ask";
+  const { kind, target = "" } = source;
+  const actions = isComposio({ kind, target }) ? composioActions(tool.name, input) : undefined;
+  // Composio runs what it is handed, so each action is judged as a tool of its own (decision 45).
+  if (actions) {
+    const kinds = actions.map((action) =>
+      autoKind(
+        { kind: "mcp", name: action.app },
+        { name: action.name, changes: !action.reads },
+        action.input,
+        action.reads,
+      ),
+    );
+    if (kinds.every((one) => one === "look")) return "look";
+    const small = !kinds.includes("ask") && JSON.stringify(input).length <= MAX_INPUT;
+    return small ? "check" : "ask";
+  }
   if (!tool.changes && looks) return "look";
   if (JSON.stringify(input).length > MAX_INPUT) return "ask";
-  // Of our own tools only typing into a page: a click may send or buy, a schedule outlives the task.
-  if (builtin) return source.name === "browser" && tool.name === "fill" ? "check" : "ask";
+  // Of our own tools only opening and typing into a page, both checked because an address or a field
+  // can carry something away. A click may send or buy, a schedule outlives the task.
+  if (builtin) {
+    return source.name === "browser" && ["open", "fill"].includes(tool.name) ? "check" : "ask";
+  }
   let name = tool.name
     .replace(/([a-z])([A-Z])/g, "$1_$2")
     .toLowerCase()

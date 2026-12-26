@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { ToolResult, Tools } from "@rightthere/llm";
-import { and, asc, desc, eq, gt, inArray, lt } from "drizzle-orm";
-import { COMPOSIO, isComposio } from "./app-catalog.ts";
+import { and, asc, desc, eq, gt, inArray, like, lt } from "drizzle-orm";
+import { COMPOSIO, composioActions, isComposio, withAccounts } from "./app-catalog.ts";
 import {
   autoKind,
   MAX_AUTO_CHANGES,
@@ -21,6 +21,7 @@ import {
   bots,
   botToolSources,
   messages,
+  settings,
   toolSources,
   tools,
 } from "./schema.ts";
@@ -86,6 +87,7 @@ export function onlyLooks({ source, tool }: { source: string; tool: string }): b
     name,
   );
 }
+const USUAL = "composio-account:";
 /** For the second model of Auto. After this the owner is asked. */
 const REVIEW_MS = 45_000;
 
@@ -211,6 +213,28 @@ export class Toolbox {
       .map(({ name }) => name);
   }
 
+  /** The account the owner chose to always use, by app. */
+  usualAccounts(): Record<string, string> {
+    const rows = this.#db
+      .select()
+      .from(settings)
+      .where(like(settings.name, `${USUAL}%`))
+      .all();
+    return Object.fromEntries(rows.map(({ name, value }) => [name.slice(USUAL.length), value]));
+  }
+
+  setUsualAccount(app: string, account: string | null): void {
+    const name = `${USUAL}${app}`;
+    if (account === null) this.#db.delete(settings).where(eq(settings.name, name)).run();
+    else {
+      this.#db
+        .insert(settings)
+        .values({ name, value: account })
+        .onConflictDoUpdate({ target: settings.name, set: { value: account } })
+        .run();
+    }
+  }
+
   /** What one bot may ask for during one reply. */
   forReply(caller: Caller, signal: AbortSignal): Tools {
     const permission = this.#permission(caller.bot.id);
@@ -218,12 +242,20 @@ export class Toolbox {
     const all = this.#toolsOf(caller.bot.id);
     const offered = new Map(all.map((entry) => [nameFor(entry), entry]));
     const shelved = shelve(all);
+    const usual = Object.entries(this.usualAccounts())
+      .map(([app, account]) => `${app} uses ${account}`)
+      .join(", ");
     const specOf = ([name, { tool, source }]: [string, Entry]) => ({
       name,
-      description:
+      description: `${
+        composioActions(tool.name, { tools: [{ tool_slug: "A_B" }] })
+          ? `To choose a connected account, put \`account\` beside \`tool_slug\`, never inside \`arguments\`.${usual ? ` Added for you, so do not ask about these apps: ${usual}.` : ""}\n\n`
+          : ""
+      }${
         tool.rule === "allow" && !asksAlways && !everyTime(source, tool.name)
           ? tool.description
-          : `${tool.description}\n\n${permission === "smart" && !everyTime(source, tool.name) ? "May wait for the owner's approval. Call it, and the answer says which." : "Needs the owner's approval each time."}`,
+          : `${tool.description}\n\n${permission === "smart" && (!everyTime(source, tool.name) || /multi_execute/i.test(tool.name)) ? "May wait for the owner's approval. Call it, and the answer says which." : "Needs the owner's approval each time."}`
+      }`,
       inputSchema: tool.inputSchema,
     });
     return {
@@ -277,7 +309,9 @@ export class Toolbox {
     }
     const wrong = findInputError(tool.inputSchema, input);
     if (wrong) return refuse(`Nothing was done. Correct the arguments: ${wrong}`);
-    const checked = input as Record<string, unknown>;
+    const checked = isComposio(source)
+      ? withAccounts(name, input as Record<string, unknown>, this.usualAccounts())
+      : (input as Record<string, unknown>);
 
     const lookedBefore =
       !tool.changes &&
@@ -435,6 +469,12 @@ export class Toolbox {
       tool: name,
       about: stepAbout(source.kind === "builtin" && source.name === "browser", checked, result),
       status,
+      // Which actions Composio ran, without their details, so the chat can name them.
+      ...(composioActions(name, checked) && {
+        input: {
+          tools: (checked.tools as { tool_slug: string }[]).map(({ tool_slug }) => ({ tool_slug })),
+        },
+      }),
       ...(how.decision === "auto" && { auto: true }),
     });
     return { text: outside(source.name, result), isError: status !== "done" };

@@ -237,6 +237,7 @@ function find(language: string): [string, Grammar] | undefined {
 /** What the owner reads above the code. */
 export function languageName(language: string): string {
   if (!language) return "Code";
+  if (language === "draft") return "Draft";
   if (/^(c\+\+|cpp|cc|hpp)$/i.test(language)) return "C++";
   return find(language)?.[1].name ?? language.slice(0, 24);
 }

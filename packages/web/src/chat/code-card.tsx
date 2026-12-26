@@ -25,10 +25,14 @@ export const CodeCard = memo(function CodeCard({
   const folds = !whole && lines.length > FOLDS_FROM;
   const shown = folds && !open ? lines.slice(0, SHOWN).join("\n") : source;
   return (
-    <div className="rich-card code-card">
+    <div className="rich-card code-card" data-draft={language === "draft" || undefined}>
       <div className="rich-bar">
         <span className="truncate">{languageName(language)}</span>
-        <CopyIcon copied={copied} label="Copy code" onCopy={() => copy(source)} />
+        <CopyIcon
+          copied={copied}
+          label={language === "draft" ? "Copy text" : "Copy code"}
+          onCopy={() => copy(source)}
+        />
       </div>
       <Sideways label="Code">
         <pre>

@@ -95,7 +95,16 @@ export const messages = sqliteTable(
       .default([]),
     /** The tools that ran without asking. Without them a bot doubts what it looked up itself. */
     steps: text({ mode: "json" })
-      .$type<{ source: string; tool: string; about: string; status: string; auto?: boolean }[]>()
+      .$type<
+        {
+          source: string;
+          tool: string;
+          about: string;
+          status: string;
+          auto?: boolean;
+          input?: Record<string, unknown>;
+        }[]
+      >()
       .notNull()
       .default([]),
     inputTokens: integer().notNull().default(0),

@@ -27,6 +27,71 @@ export const COMPOSIO = {
 export const isComposio = ({ kind, target }: { kind: string; target: string }): boolean =>
   kind === "mcp" && target === COMPOSIO.address;
 
+/** Composio's one tool that runs actions it is named, so what it does is in its arguments. */
+const RUNS_ACTIONS = /multi_execute/i;
+const READS = new Set(["get", "list", "fetch", "search", "find", "read"]);
+/** A read verb beside one of these, as in "get or create", is not only a read. */
+const WRITES = new Set(
+  "add archive assign batch book buy cancel clear close copy create delete disable download duplicate enable execute export forward import insert invite join leave mark merge modify move mute patch pay post publish purchase push put remove rename reply revoke run send set share star start stop submit subscribe transfer trash unarchive untrash update upload upsert watch".split(
+    " ",
+  ),
+);
+
+export interface ComposioAction {
+  app: string;
+  /** The action without its app, for example `events_list`. */
+  name: string;
+  input: Record<string, unknown>;
+  /** Its name says that it only reads. */
+  reads: boolean;
+}
+
+/** The actions that one such call runs, or nothing when any of them cannot be told apart. */
+export function composioActions(
+  tool: string,
+  input: Record<string, unknown>,
+): ComposioAction[] | undefined {
+  const list = input.tools;
+  if (!RUNS_ACTIONS.test(tool) || !Array.isArray(list) || list.length === 0) return undefined;
+  const actions: ComposioAction[] = [];
+  for (const one of list) {
+    const { tool_slug: slug, arguments: given = {} } = (one ?? {}) as Record<string, unknown>;
+    if (typeof slug !== "string" || !/^[A-Z0-9]+(_[A-Z0-9]+)+$/.test(slug)) return undefined;
+    if (typeof given !== "object" || given === null) return undefined;
+    const [app = "", ...words] = slug.toLowerCase().split("_");
+    actions.push({
+      app,
+      name: words.join("_"),
+      input: given as Record<string, unknown>,
+      reads: words.some((word) => READS.has(word)) && !words.some((word) => WRITES.has(word)),
+    });
+  }
+  return actions;
+}
+
+export const ACCOUNT_ID = /^[\w.@-]{1,120}$/;
+
+/**
+ * Puts the account of each action where Composio reads it: beside the action, where a model often
+ * misses, and with the owner's usual account when none is named.
+ */
+export function withAccounts(
+  tool: string,
+  input: Record<string, unknown>,
+  usual: Record<string, string>,
+): Record<string, unknown> {
+  if (!composioActions(tool, input)) return input;
+  const tools = (input.tools as Record<string, unknown>[]).map((one) => {
+    const given = { ...((one.arguments ?? {}) as Record<string, unknown>) };
+    const inside = typeof given.account === "string" ? given.account : undefined;
+    delete given.account;
+    const app = String(one.tool_slug).split("_")[0]?.toLowerCase() ?? "";
+    const account = one.account ?? inside ?? usual[app];
+    return { ...one, arguments: given, ...(account !== undefined && { account }) };
+  });
+  return { ...input, tools };
+}
+
 /**
  * Popular apps that Composio connects, by its own short names. It offers no list to ask for, so
  * these are shown and the rest are on its own page.

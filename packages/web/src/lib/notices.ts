@@ -15,6 +15,7 @@ import type { Meeting } from "../settings/meetings.tsx";
 import { api, type Bot, type Thread } from "./api.ts";
 import { desktop } from "./desktop.ts";
 import { preference } from "./preferences.ts";
+import { remind } from "./sound.ts";
 
 /** The cards inside the app. `notices/cards.tsx` draws them. */
 export const cards = Toast.createToastManager<Notice>();
@@ -94,7 +95,12 @@ class Teller {
   async tell(news: News[]): Promise<void> {
     const made = await Promise.all(news.map((item) => this.#compose(item).catch(() => undefined)));
     let told = false;
-    for (const notice of made) {
+    for (const [index, notice] of made.entries()) {
+      const item = news[index];
+      // Heard even in the chat that is open: that is what a reminder is for. A browser may refuse.
+      if (item?.type === "reply" && notice?.kind === "task" && !notice.bad) {
+        void remind(item.messageId).catch(() => undefined);
+      }
       if (!notice || preference(`tell-${notice.kind}`) === "off") continue;
       if (isHere() && isSeen(notice, this.#facts.current.looking)) {
         if (notice.threadId) this.#since.delete(notice.threadId);
@@ -155,9 +161,9 @@ class Teller {
     const away = !isHere();
     const system = away && preference("notify") === "on" && Notification.permission === "granted";
     if (system) void this.#showSystem(notice);
-    // An action keeps waiting, so its card is there when the owner comes back. For the rest, the
-    // mark in the chat list is enough.
-    if (system && notice.kind !== "approval") {
+    // A reply only marks its chat in the list: a card for each one gets in the way. An action keeps
+    // waiting, so its card is there when the owner comes back.
+    if (notice.kind === "reply" || (system && notice.kind !== "approval")) {
       cards.close(key);
       return;
     }
@@ -167,7 +173,7 @@ class Teller {
       description: notice.body,
       type: notice.kind,
       priority: notice.kind === "approval" || notice.bad ? "high" : "low",
-      timeout: notice.kind === "approval" ? 0 : notice.bad ? 14_000 : 8000,
+      timeout: notice.kind === "approval" ? (away ? 0 : 8000) : notice.bad ? 14_000 : 6000,
       data: notice,
     });
   }

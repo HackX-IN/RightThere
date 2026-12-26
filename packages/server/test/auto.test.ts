@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { COMPOSIO, withAccounts } from "../src/app-catalog.ts";
 import { autoKind, REVIEW_SYSTEM, saysYes } from "../src/auto.ts";
 import type { ToolInfo, ToolSource } from "../src/tool-source.ts";
 import { type Script, start } from "./helpers.ts";
@@ -38,10 +39,47 @@ describe("what Auto may consider", () => {
     const own = (name: string) => ({ kind: "builtin", name });
     expect(kind("fill", {}, own("browser"))).toBe("check");
     expect(kind("click", {}, own("browser"))).toBe("ask");
-    expect(kind("open", {}, own("browser"))).toBe("ask");
+    expect(kind("open", {}, own("browser"))).toBe("check");
     expect(kind("add", {}, own("schedules"))).toBe("ask");
     expect(kind("windows", {}, own("apps"), false)).toBe("ask");
     expect(kind("search_messages", {}, mcp, false)).toBe("look");
+  });
+
+  it("judges what Composio runs by each action in it, not by the tool that runs them", () => {
+    const composio = { kind: "mcp", name: "Composio", target: COMPOSIO.address };
+    const run = (...tools: [string, Record<string, unknown>?][]) =>
+      autoKind(
+        composio,
+        { name: "COMPOSIO_MULTI_EXECUTE_TOOL", changes: true },
+        { tools: tools.map(([tool_slug, given]) => ({ tool_slug, arguments: given ?? {} })) },
+        false,
+      );
+    expect(run(["GOOGLECALENDAR_EVENTS_LIST_ALL_CALENDARS"], ["GMAIL_FETCH_EMAILS"])).toBe("look");
+    expect(run(["GITHUB_LIST_REPOSITORY_ISSUES"])).toBe("look");
+    expect(run(["GOOGLECALENDAR_CREATE_EVENT", { summary: "Gym" }])).toBe("check");
+    expect(run(["GMAIL_SEND_EMAIL", { to: "ana@example.com" }])).toBe("ask");
+    expect(run(["GMAIL_FETCH_EMAILS"], ["GMAIL_DELETE_MESSAGE"])).toBe("ask");
+    expect(run(["GOOGLEDRIVE_GET_OR_CREATE_FOLDER"])).toBe("ask");
+    expect(run(["GOOGLECALENDAR_CREATE_EVENT", { attendees: ["ana"] }])).toBe("ask");
+    expect(run(["not a slug"])).toBe("ask");
+    expect(run()).toBe("ask");
+    const bash = { name: "COMPOSIO_REMOTE_BASH_TOOL", changes: true };
+    expect(autoKind(composio, bash, { command: "ls" }, false)).toBe("ask");
+  });
+
+  it("puts the account beside the action, the usual one when none is named", () => {
+    const given = {
+      tools: [
+        { tool_slug: "GMAIL_SEND_EMAIL", arguments: { account: "gmail_a", subject: "Hi" } },
+        { tool_slug: "GMAIL_FETCH_EMAILS", arguments: {} },
+        { tool_slug: "GITHUB_LIST_ISSUES", arguments: {} },
+      ],
+    };
+    expect(withAccounts("COMPOSIO_MULTI_EXECUTE_TOOL", given, { gmail: "gmail_b" }).tools).toEqual([
+      { tool_slug: "GMAIL_SEND_EMAIL", arguments: { subject: "Hi" }, account: "gmail_a" },
+      { tool_slug: "GMAIL_FETCH_EMAILS", arguments: {}, account: "gmail_b" },
+      { tool_slug: "GITHUB_LIST_ISSUES", arguments: {} },
+    ]);
   });
 
   it("takes only a plain yes", () => {

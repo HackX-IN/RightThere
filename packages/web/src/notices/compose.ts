@@ -55,7 +55,7 @@ export function askNotice(thread: Thread, bots: Bot[], messages: Message[]): Not
   const name = first.message.authorName;
   const one = waiting.length === 1;
   const target = actionTarget(first.input);
-  const words = actionWords(first.source, first.tool);
+  const words = actionWords(first.source, first.tool, first.input);
   const place = placeOf(thread, name);
   return {
     key: chatKey(thread.id),

@@ -1090,3 +1090,13 @@ body,
     12 12,
     text;
 }
+
+/* A draft is read and copied as text, not as code. */
+/* The class twice outweighs the code card's own rules. */
+.code-card.code-card[data-draft] pre,
+.code-card.code-card[data-draft] pre code {
+  width: auto;
+  font-family: var(--font-sans);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

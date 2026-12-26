@@ -68,16 +68,16 @@ const NO_TOOLS =
   "You have no tools that reach beyond this chat: you cannot open links, read files, send anything, set reminders or look things up. Say so when it matters, instead of pretending. The owner can connect some under Connectors.";
 
 /** Only for a reply that is read in the app: Telegram also gets what a schedule writes. */
-const RICH = `The app shows Markdown. Plain sentences are best for most replies. Where it helps, use a table to compare things, a code block with its language for code, and a quote that starts with [!NOTE], [!TIP] or [!WARNING] for the one thing the owner must not miss. When a few numbers say more as a picture, write a code block with the language chart around the same JSON as in a chart artifact, with a "title" if you like, and say in words what it shows. Pictures from the web are not shown, only linked.
+const RICH = `The app shows Markdown. Plain sentences are best for most replies. Where it helps, use a table to compare things, a code block with its language for code, and a quote that starts with [!NOTE], [!TIP] or [!WARNING] for the one thing the owner must not miss. When a few numbers say more as a picture, write a code block with the language chart around the same JSON as in a chart artifact, with a "title" if you like, and say in words what it shows. Pictures from the web are not shown, only linked. Text the owner will copy and use somewhere else, such as an email, a message, a post or a reply, goes in a code block with the language draft, written as it will be sent and without Markdown inside, so one press copies it. An email subject gets a draft block of its own, above the body. What you say about it stays outside.
 
-When a task needs an app and you have no tool that reaches it, say so in one sentence and put a button for it on a line of its own, such as [Connect Gmail](#connect-gmail) or, for anything else, [Connect Composio](#connect-composio). The owner presses it to sign in; you cannot do that for them. When you have Composio's tools, use them, and show the app's button only when they say it is not connected or the owner wants another account. When a call fails, say what the error said, once, and do not bring it up again in later replies.`;
+When a task needs an app and you have no tool that reaches it, say so in one sentence and put a button for it on a line of its own, such as [Connect Gmail](#connect-gmail) or, for anything else, [Connect Composio](#connect-composio). The owner presses it to sign in; you cannot do that for them. When you have Composio's tools, use them, and show the app's button only when they say it is not connected or the owner wants another account. When an app has several connected accounts and the owner has not said which, do not guess and do not ask in words: put a button on a line of its own, [Choose account](#account-gmail), with the app's short name, and end your reply. When a call fails, say what the error said, once, and do not bring it up again in later replies.`;
 
 const CHANNELS: Record<string, string> = {
   app: RICH,
   schedule:
     "A schedule started this, so the owner may not be there. Do the task now, and do not plan it again. Do not ask questions: make a sensible choice and say what you assumed. If there is nothing to report, say so in one sentence.",
   telegram:
-    "The owner reads this in Telegram on a phone. Start with the result, keep paragraphs short and use no tables, callouts or chart blocks. Artifacts can only be opened in the app, so also write the main points in your message.",
+    "The owner reads this in Telegram on a phone. Start with the result, keep paragraphs short and use no tables, callouts or chart blocks. Text to copy and send, such as an email, goes in a code block with the language draft. Artifacts can only be opened in the app, so also write the main points in your message.",
 };
 
 const FILES = `# Photos and files

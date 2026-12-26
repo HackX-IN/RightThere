@@ -1,3 +1,5 @@
+import { COMPOSIO_APPS, composioActions } from "@rightthere/server/app-catalog";
+
 /** Turns what bots write into the few plain words that fit in a notification. */
 
 /** Characters that could hide or reorder words, so that an action always reads as it is. */
@@ -136,7 +138,27 @@ const VERBS =
 const NO_ARTICLE = /s$|^(access|code|data|feedback|mail|money|text)$/;
 
 /** "send_email" becomes "send an email". */
-export function actionWords(source: string, tool: string): string {
+/** What Composio is asked to run, in words, instead of the name of the tool that runs it. */
+export function composioWords(tool: string, input: Record<string, unknown>): string | undefined {
+  const actions = composioActions(tool, input);
+  if (!actions) return /multi_execute/i.test(tool) ? "use a connected app" : undefined;
+  const names = actions.map(
+    ({ app }) => COMPOSIO_APPS.find(({ slug }) => slug === app)?.name ?? app,
+  );
+  const where = [...new Set(names)].join(" and ");
+  if (actions.every(({ reads }) => reads)) return `look at ${where}`;
+  const [only, ...more] = actions;
+  if (only && more.length === 0) return `${only.name.replaceAll("_", " ")} in ${where}`;
+  return `do ${actions.length} things in ${where}`;
+}
+
+export function actionWords(
+  source: string,
+  tool: string,
+  input: Record<string, unknown> = {},
+): string {
+  const composio = composioWords(tool, input);
+  if (composio) return short(composio, 60);
   const own = OWN[`${source}.${tool}`];
   if (own) return own;
   const words = tool

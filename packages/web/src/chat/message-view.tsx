@@ -22,6 +22,7 @@ import {
   useVoice,
 } from "../lib/api.ts";
 import { dropDraft, useDraft } from "../lib/live.ts";
+import { play } from "../lib/sound.ts";
 import { clock } from "../lib/time.ts";
 import { cn } from "../lib/utils.ts";
 import { Button } from "../ui/button.tsx";
@@ -356,23 +357,6 @@ function EditMessage({ message, onDone }: { message: Message; onDone: () => void
       </div>
     </div>
   );
-}
-
-/** Plays one sound to its end, or until `stopped`. */
-async function play(sound: Blob, stopped: AbortSignal): Promise<void> {
-  const address = URL.createObjectURL(sound);
-  const audio = new Audio(address);
-  try {
-    const over = new Promise<void>((resolve) => {
-      audio.addEventListener("ended", () => resolve(), { once: true });
-      stopped.addEventListener("abort", () => resolve(), { once: true });
-    });
-    await audio.play();
-    await over;
-  } finally {
-    audio.pause();
-    URL.revokeObjectURL(address);
-  }
 }
 
 /** Reads a bot's message aloud. A second press stops it. */

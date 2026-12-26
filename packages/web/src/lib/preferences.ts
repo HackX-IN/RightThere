@@ -16,6 +16,9 @@ interface Preferences {
   "tell-meeting": "on" | "off";
   "tell-problem": "on" | "off";
   sound: "on" | "off";
+  /** A bell when a schedule has written something, and the bot saying it. */
+  "reminder-sound": "on" | "off";
+  "reminder-voice": "on" | "off";
   suggestions: "on" | "off";
 }
 
@@ -32,6 +35,8 @@ const DEFAULTS: Preferences = {
   "tell-meeting": "on",
   "tell-problem": "on",
   sound: "off",
+  "reminder-sound": "on",
+  "reminder-voice": "off",
   suggestions: "on",
 };
 

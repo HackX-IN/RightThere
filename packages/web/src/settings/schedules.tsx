@@ -88,6 +88,22 @@ export function ScheduleSettings({ onOpen }: { onOpen: (threadId: string) => voi
       <Plus aria-hidden="true" /> New schedule
     </Button>
   );
+  // A single task whose time has passed is not planned any more.
+  const over = ({
+    rule,
+    nextAt,
+  }: {
+    rule: { repeat: string; date?: string; time?: string };
+    nextAt: number | null;
+  }) =>
+    nextAt === null &&
+    rule.repeat === "once" &&
+    Date.parse(`${rule.date}T${rule.time}`) <= Date.now();
+  const all = schedules.data ?? [];
+  const groups = [
+    { title: "Planned", rows: all.filter((one) => !over(one)) },
+    { title: "Finished", rows: all.filter(over) },
+  ].filter(({ rows }) => rows.length > 0);
   return (
     <>
       <WhileOpen />
@@ -103,33 +119,35 @@ export function ScheduleSettings({ onOpen }: { onOpen: (threadId: string) => voi
           </EmptyState>
         </SettingsCard>
       ) : (
-        <SettingsGroup title="Planned" action={add}>
-          {schedules.data?.map((schedule) => {
-            const bot = bots.data?.find(({ id }) => id === schedule.botId);
-            return (
-              <div key={schedule.id} className="flex min-h-[58px] items-center gap-3 px-4 py-2">
-                {bot ? <BotAvatar look={readLook(bot.avatar, bot.id)} size={32} /> : null}
-                <button
-                  type="button"
-                  onClick={() => setEditing(schedule)}
-                  className="min-w-0 flex-1 rounded-lg text-start outline-none focus-visible:outline-2 focus-visible:outline-focus"
-                >
-                  <span className="block truncate text-body">{schedule.title}</span>
-                  <span className="block text-body-sm text-ink-secondary">
-                    {describeRule(schedule.rule)}
-                    {schedule.nextAt ? ` · ${nextText(schedule.nextAt)}` : ""}
-                  </span>
-                </button>
-                <Switch
-                  aria-label={`${schedule.title} is on`}
-                  checked={schedule.nextAt !== null}
-                  disabled={setOn.isPending}
-                  onCheckedChange={(on) => setOn.mutate({ id: schedule.id, on })}
-                />
-              </div>
-            );
-          })}
-        </SettingsGroup>
+        groups.map(({ title, rows }, index) => (
+          <SettingsGroup key={title} title={title} action={index === 0 ? add : undefined}>
+            {rows.map((schedule) => {
+              const bot = bots.data?.find(({ id }) => id === schedule.botId);
+              return (
+                <div key={schedule.id} className="flex min-h-[58px] items-center gap-3 px-4 py-2">
+                  {bot ? <BotAvatar look={readLook(bot.avatar, bot.id)} size={32} /> : null}
+                  <button
+                    type="button"
+                    onClick={() => setEditing(schedule)}
+                    className="min-w-0 flex-1 rounded-lg text-start outline-none focus-visible:outline-2 focus-visible:outline-focus"
+                  >
+                    <span className="block truncate text-body">{schedule.title}</span>
+                    <span className="block text-body-sm text-ink-secondary">
+                      {describeRule(schedule.rule)}
+                      {schedule.nextAt ? ` · ${nextText(schedule.nextAt)}` : ""}
+                    </span>
+                  </button>
+                  <Switch
+                    aria-label={`${schedule.title} is on`}
+                    checked={schedule.nextAt !== null}
+                    disabled={setOn.isPending}
+                    onCheckedChange={(on) => setOn.mutate({ id: schedule.id, on })}
+                  />
+                </div>
+              );
+            })}
+          </SettingsGroup>
+        ))
       )}
       {setOn.isError ? (
         <p role="alert" className="text-body-sm text-danger">

@@ -1,8 +1,8 @@
-import { COMPOSIO, COMPOSIO_APPS } from "@rightthere/server/app-catalog";
+import { COMPOSIO, COMPOSIO_APPS, isComposio } from "@rightthere/server/app-catalog";
 import { useQuery } from "@tanstack/react-query";
 import { Check, LoaderCircle } from "lucide-react";
 import { useState } from "react";
-import { api, errorText, useBots, useSave, useThreads } from "../lib/api.ts";
+import { api, errorText, useBots, useSave, useThreads, useTools } from "../lib/api.ts";
 import { useAccounts } from "../settings/composio.tsx";
 import { openLater, useConnect, WAITING_TEXT } from "../settings/connect.ts";
 import { useOpenThreadId } from "../shell/route.ts";
@@ -11,6 +11,7 @@ import { Button } from "../ui/button.tsx";
 
 type Offer =
   | { kind: "composio"; app?: (typeof COMPOSIO_APPS)[number] }
+  | { kind: "account"; app: (typeof COMPOSIO_APPS)[number] }
   | { kind: "meeting"; site: "meet" | "clickup" };
 
 /**
@@ -21,6 +22,8 @@ export function offerOf(href: string): Offer | undefined {
   if (href === "#setup-meet") return { kind: "meeting", site: "meet" };
   if (href === "#setup-clickup") return { kind: "meeting", site: "clickup" };
   if (href === `#connect-${COMPOSIO.id}`) return { kind: "composio" };
+  const chosen = COMPOSIO_APPS.find(({ slug }) => href === `#account-${slug}`);
+  if (chosen) return { kind: "account", app: chosen };
   const app = COMPOSIO_APPS.find(
     ({ slug, logo }) => href === `#connect-${slug}` || href === `#connect-${logo}`,
   );
@@ -28,6 +31,7 @@ export function offerOf(href: string): Offer | undefined {
 }
 
 export function OfferCard({ offer }: { offer: Offer }) {
+  if (offer.kind === "account") return <AccountCard app={offer.app} />;
   return offer.kind === "meeting" ? (
     <MeetingSignInCard site={offer.site} />
   ) : (
@@ -214,6 +218,83 @@ function AddAppCard({ app, sourceId }: { app: (typeof COMPOSIO_APPS)[number]; so
       {problem ? (
         <span role="alert" className="mt-2.5 block text-body-sm text-danger">
           {problem}
+        </span>
+      ) : null}
+    </span>
+  );
+}
+
+/** Which of the owner's accounts to use: for this task, or from now on. */
+function AccountCard({ app }: { app: (typeof COMPOSIO_APPS)[number] }) {
+  const source = useTools().data?.find(isComposio);
+  const accounts = useAccounts(source?.id).data?.[app.slug];
+  const usual = useQuery({
+    queryKey: ["composio-usual"],
+    queryFn: () => api.tools.composioUsual(),
+  });
+  const threadId = useOpenThreadId();
+  const [picked, setPicked] = useState<string>();
+  const choose = useSave(
+    async ({ id, label, always }: { id: string; label: string; always: boolean }) => {
+      if (!threadId) return;
+      // The address is what the owner knows it by; the model needs the identifier.
+      const account = label ? `${label} (${id})` : id;
+      if (always) await api.tools.composioUse({ app: app.slug, account: id });
+      await api.messages.send({
+        threadId,
+        text: always
+          ? `Always use ${account} for ${app.name}. Go on.`
+          : `Use ${account} for ${app.name} this time. Go on.`,
+      });
+      setPicked(id);
+    },
+  );
+  return (
+    <span className="connect-card">
+      <span className="flex items-center gap-3">
+        <AppLogo id={app.logo} />
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-body font-medium text-ink">
+            Which {app.name} account?
+          </span>
+          <span className="block text-body-sm text-ink-secondary">
+            {accounts ? "Pick one, once or every time." : "Looking up your accounts…"}
+          </span>
+        </span>
+      </span>
+      {accounts?.map(({ id, name }) => (
+        <span key={id} className="mt-2.5 flex flex-wrap items-center gap-2">
+          <span className="w-full truncate text-body-sm text-ink">{name || id}</span>
+          {picked === id || usual.data?.[app.slug] === id ? (
+            <span className="flex items-center gap-1 text-label text-ink-tertiary">
+              <Check aria-hidden="true" className="size-3.5 text-success" />
+              {usual.data?.[app.slug] === id ? "Always used" : "Chosen"}
+            </span>
+          ) : null}
+          <Button
+            size="sm"
+            variant="secondary"
+            aria-label={`Use ${name || id} just once`}
+            tip={false}
+            disabled={choose.isPending}
+            onClick={() => choose.mutate({ id, label: name, always: false })}
+          >
+            Just once
+          </Button>
+          <Button
+            size="sm"
+            aria-label={`Always use ${name || id}`}
+            tip={false}
+            disabled={choose.isPending}
+            onClick={() => choose.mutate({ id, label: name, always: true })}
+          >
+            Always
+          </Button>
+        </span>
+      ))}
+      {choose.isError ? (
+        <span role="alert" className="mt-2.5 block text-body-sm text-danger">
+          {errorText(choose.error, "Could not choose it.")}
         </span>
       ) : null}
     </span>

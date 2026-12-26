@@ -70,9 +70,10 @@ it("the main paths work with the keyboard alone", async () => {
   await keyboard.press("Enter");
   await page.getByRole("combobox", { name: "Message Mira" }).waitFor();
   await keyboard.press("ControlOrMeta+k");
-  await page.getByRole("dialog", { name: "Search" }).waitFor();
+  // Typed only once the box has the focus: keys that arrive sooner are lost.
+  await page.getByRole("dialog", { name: "Search" }).locator("input:focus").waitFor();
   await keyboard.type("Backup");
-  await page.getByRole("option", { name: "Backup" }).waitFor();
+  await page.getByRole("option", { name: "Backup", selected: true }).waitFor();
   await keyboard.press("Enter");
   await page.getByRole("dialog", { name: "Backup" }).waitFor();
   await keyboard.press("Escape");

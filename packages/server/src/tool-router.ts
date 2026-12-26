@@ -1,7 +1,7 @@
 import { ORPCError } from "@orpc/server";
 import { desc, lt } from "drizzle-orm";
 import { z } from "zod";
-import { COMPOSIO_APPS } from "./app-catalog.ts";
+import { ACCOUNT_ID, COMPOSIO_APPS } from "./app-catalog.ts";
 import { readComposioAnswer } from "./composio.ts";
 import { base, id } from "./rpc.ts";
 import { auditLog } from "./schema.ts";
@@ -93,6 +93,13 @@ export const toolRoutes = {
       const list = COMPOSIO_APPS.map(({ slug }) => ({ name: slug, action: "list" as const }));
       return readComposioAnswer(done(await toolbox.composio(input.id, list, signal))).accounts;
     }),
+  /** The account to always use for each app, when the owner chose one. */
+  composioUsual: base.handler(({ context: { toolbox } }) => toolbox.usualAccounts()),
+  composioUse: base
+    .input(z.object({ app, account: z.string().regex(ACCOUNT_ID).nullable() }))
+    .handler(({ context: { toolbox }, input }) =>
+      toolbox.setUsualAccount(input.app, input.account),
+    ),
   /** Asks for a new connection, and answers with the page where the owner allows it. */
   composioAdd: base
     .input(z.object({ id, app }))
