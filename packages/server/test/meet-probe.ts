@@ -7,12 +7,13 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import type { BrowserContext } from "playwright-core";
 import { meetJoiner } from "../src/meet.ts";
-import { MeetAccount } from "../src/meet-account.ts";
+import { meetingAccounts } from "../src/meeting-account.ts";
 import { Mouth } from "../src/mouth.ts";
 
 const url = process.argv[2] ?? "";
 const data = join(homedir(), ".rightthere");
-const account = new MeetAccount(data);
+const accounts = meetingAccounts(data);
+const account = accounts.meet;
 const mouth = new Mouth(join(data, "models", "supertonic-3"));
 if (!account.state().signedIn) throw new Error("No bot account is signed in.");
 
@@ -47,7 +48,7 @@ const joiner = meetJoiner(async (context) => {
       }
     };
   });
-}, account);
+}, accounts);
 
 const stop = new AbortController();
 const room = await joiner({

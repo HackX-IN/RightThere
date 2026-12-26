@@ -6,7 +6,7 @@ import type { Hearing } from "./ears.ts";
 import type { Events } from "./events.ts";
 import type { Listening } from "./listening.ts";
 import type { JoinMeeting, MeetingRoom } from "./meet.ts";
-import type { MeetAccount } from "./meet-account.ts";
+import type { MeetingAccounts } from "./meeting-account.ts";
 import { readMeetingLink } from "./meeting-link.ts";
 import { outside } from "./outside.ts";
 import { readOwner } from "./owner.ts";
@@ -73,8 +73,8 @@ type Bot = typeof bots.$inferSelect;
 export interface MeetingParts {
   /** Told when a bot starts being in a meeting, and when the last one is out. */
   busy?(on: boolean): void;
-  /** The bot's own Google account, for Meet. */
-  account?: MeetAccount;
+  /** The bot's own accounts, one for each kind of meeting. */
+  accounts?: MeetingAccounts;
   db: Db;
   chat: Chat;
   events: Events;
@@ -176,8 +176,8 @@ export class Meetings {
   }
 
   /** The account page of the settings works on this. */
-  get account(): MeetAccount | undefined {
-    return this.#parts.account;
+  get accounts(): MeetingAccounts | undefined {
+    return this.#parts.accounts;
   }
 
   add(input: z.infer<typeof meetingFields>): string {
@@ -739,7 +739,7 @@ export function meetingTools(all: () => Meetings): ToolSource {
       {
         name: "join",
         description:
-          "Sends you into a Google Meet or a ClickUp SyncUp. Use it as soon as the owner gives you a meet.google.com link, or a SyncUp link (app.clickup.com, ending in /syncup), and wants you there. Give a title, the link, the start as an ISO date with time zone (leave it out for now), and, when you should speak for the owner, a brief: what to say and ask for them, taken only from what they told you. The owner sees the brief before they allow it. It works once the owner signed in your own account under Settings, Meetings. You cannot join Zoom, Teams or other apps.",
+          "Sends you into a Google Meet or a ClickUp SyncUp. Use it as soon as the owner gives you a meet.google.com link, or a SyncUp link (app.clickup.com, ending in /syncup), and wants you there. Give a title, the link, the start as an ISO date with time zone (leave it out for now), and, when you should speak for the owner, a brief: what to say and ask for them, taken only from what they told you. The owner sees the brief before they allow it. It works once the owner signed in your Google account (for Meet) or your ClickUp account (for SyncUps) under Settings, Meetings. You cannot join Zoom, Teams or other apps.",
         inputSchema: z.toJSONSchema(planInput) as Record<string, unknown>,
         changes: true,
       },
@@ -755,8 +755,8 @@ export function meetingTools(all: () => Meetings): ToolSource {
     refusal: (tool, input) => {
       if (tool !== "join") return undefined;
       const link = readMeetingLink(String(input.url ?? ""));
-      if ("site" in link && all().account?.state().signedIn) return undefined;
-      return "A bot can join Google Meet and ClickUp SyncUps only, once the owner signed in its own account under Settings, Meetings. Zoom and Teams are not supported. Tell the owner to open Settings, Meetings, paste the link and press Start: they join, and you listen on their computer.";
+      if ("site" in link && all().accounts?.[link.site].state().signedIn) return undefined;
+      return "A bot can join Google Meet and ClickUp SyncUps only, once the owner signed in the matching account (Google for Meet, ClickUp for SyncUps) under Settings, Meetings. Zoom and Teams are not supported. Tell the owner to open Settings, Meetings, paste the link and press Start: they join, and you listen on their computer.";
     },
     call: async (tool, input, _signal, botId) => {
       if (tool === "join") {

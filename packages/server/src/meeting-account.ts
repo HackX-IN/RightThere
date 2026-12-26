@@ -4,10 +4,38 @@ import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { BrowserContext } from "playwright-core";
 import { browserEngine } from "./chrome.ts";
+import type { MeetingSite } from "./meeting-link.ts";
 import { NotStartedError } from "./tool-source.ts";
 
 const CHECK_MS = 45_000;
-const SIGN_IN = "https://accounts.google.com/ServiceLogin?continue=https://myaccount.google.com/";
+const SETTLE_MS = 6_000;
+
+/** Where the owner signs in, and a page that only a signed-in account is left on. */
+const SITES: Record<
+  MeetingSite,
+  { folder: string; signIn: string; home: string; in: (url: URL) => boolean }
+> = {
+  meet: {
+    // The folder keeps the name it had when there was one account, so that it stays signed in.
+    folder: "meet-account",
+    signIn: "https://accounts.google.com/ServiceLogin?continue=https://myaccount.google.com/",
+    home: "https://myaccount.google.com/",
+    in: (url) => url.host === "myaccount.google.com",
+  },
+  clickup: {
+    folder: "clickup-account",
+    signIn: "https://app.clickup.com/login",
+    home: "https://app.clickup.com/",
+    in: (url) => url.host === "app.clickup.com" && !url.pathname.startsWith("/login"),
+  },
+};
+
+export type MeetingAccounts = Record<MeetingSite, MeetingAccount>;
+
+export const meetingAccounts = (dataDir: string): MeetingAccounts => ({
+  meet: new MeetingAccount(dataDir, "meet"),
+  clickup: new MeetingAccount(dataDir, "clickup"),
+});
 
 const chromePaths = () =>
   process.platform === "darwin"
@@ -17,16 +45,18 @@ const chromePaths = () =>
         .map((root) => join(root, "Google", "Chrome", "Application", "chrome.exe"));
 
 /**
- * The Google account that the bot joins Meet with. Meet turns away a guest whose browser a program
- * runs, so the bot gets an account of its own (decision 46). The owner signs it in by hand in an
- * ordinary Chrome window: RightThere never sees the password, and hides nothing when it joins.
+ * The account that the bot joins one kind of meeting with, in a browser profile of its own
+ * (decisions 46 and 49). The owner signs it in by hand in an ordinary Chrome window: RightThere
+ * never sees the password, and hides nothing when it joins.
  */
-export class MeetAccount {
+export class MeetingAccount {
   readonly #folder: string;
+  readonly #site: (typeof SITES)[MeetingSite];
   #signingIn = false;
 
-  constructor(dataDir: string) {
-    this.#folder = join(dataDir, "meet-account");
+  constructor(dataDir: string, site: MeetingSite) {
+    this.#site = SITES[site];
+    this.#folder = join(dataDir, this.#site.folder);
   }
 
   get #mark() {
@@ -52,7 +82,7 @@ export class MeetAccount {
           `--user-data-dir=${this.#folder}`,
           "--no-first-run",
           "--no-default-browser-check",
-          SIGN_IN,
+          this.#site.signIn,
         ],
         { stdio: "ignore" },
       );
@@ -98,8 +128,10 @@ export class MeetAccount {
     try {
       context = await this.open(["--window-position=-32000,-32000"]);
       const page = await context.newPage();
-      await page.goto("https://myaccount.google.com/", { timeout: CHECK_MS });
-      if (new URL(page.url()).host === "myaccount.google.com") await writeFile(this.#mark, "");
+      await page.goto(this.#site.home, { timeout: CHECK_MS });
+      // A page that sends a stranger to its sign-in does so a moment after it has loaded.
+      await page.waitForTimeout(SETTLE_MS);
+      if (this.#site.in(new URL(page.url()))) await writeFile(this.#mark, "");
     } catch {
       // Not signed in, as far as we can tell.
     } finally {

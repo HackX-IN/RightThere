@@ -83,15 +83,33 @@ export function readEvents(text: string, now = Date.now()): CalendarMeeting[] | 
 
 /** The owner's meetings of the next seven days, read when they open the page. Nothing is kept. */
 export async function upcomingMeetings(toolbox: Toolbox, signal?: AbortSignal): Promise<Upcoming> {
-  const source = toolbox
+  const sources = toolbox
     .sources()
-    .find((row) => CALENDAR !== undefined && appOf(row)?.id === CALENDAR.id);
-  if (!source) return { state: "not_connected" };
+    .filter((row) => CALENDAR !== undefined && appOf(row)?.id === CALENDAR.id);
+  if (sources.length === 0) return { state: "not_connected" };
   const input = { pageSize: MAX_EVENTS, orderBy: "startTime" };
-  const { status, result } = await toolbox.readForOwner(source.id, "list_events", input, signal);
-  if (status !== "done") return { state: "problem", problem: result.slice(0, 300) };
-  const meetings = readEvents(result);
-  return meetings
-    ? { state: "ok", meetings }
-    : { state: "problem", problem: "Google Calendar answered in a way RightThere cannot read." };
+  const found = new Map<string, CalendarMeeting>();
+  let problem: Upcoming | undefined;
+  let answered = false;
+  for (const source of sources) {
+    const { status, result } = await toolbox.readForOwner(source.id, "list_events", input, signal);
+    if (status !== "done") {
+      problem ??= { state: "problem", problem: result.slice(0, 300) };
+      continue;
+    }
+    const meetings = readEvents(result);
+    if (!meetings) {
+      problem ??= {
+        state: "problem",
+        problem: "Google Calendar answered in a way RightThere cannot read.",
+      };
+      continue;
+    }
+    answered = true;
+    // One meeting that two accounts were both invited to is listed once.
+    for (const meeting of meetings) found.set(`${meeting.url} ${meeting.startsAt}`, meeting);
+  }
+  // One account that cannot be read does not hide the meetings of the others.
+  if (!answered && problem) return problem;
+  return { state: "ok", meetings: [...found.values()].sort((a, b) => a.startsAt - b.startsAt) };
 }

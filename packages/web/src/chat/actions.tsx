@@ -1,4 +1,5 @@
 // Adapted from OpenMausBot (https://github.com/milind-soni/openmausbot), commit 5998f3b, Apache-2.0. Changed for RightThere; see NOTICE.
+import { appIdOf } from "@rightthere/server/app-catalog";
 import { useQuery } from "@tanstack/react-query";
 import {
   Check,
@@ -84,7 +85,8 @@ const DEEDS: Record<string, string> = {
   "calendar delete_event": "delete an event from your calendar",
   "calendar respond_to_event": "answer an invitation",
 };
-export const deed = (source: string, tool: string) => DEEDS[`${source} ${tool}`] ?? readable(tool);
+export const deed = (source: string, tool: string) =>
+  DEEDS[`${appIdOf(source)} ${tool}`] ?? readable(tool);
 
 const isMoment = (value: unknown): value is string =>
   typeof value === "string" && /^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(value);

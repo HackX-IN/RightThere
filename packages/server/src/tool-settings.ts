@@ -74,6 +74,8 @@ export async function addBuiltins(db: Db, toolbox: Toolbox, names: string[]): Pr
   }
 }
 
+/** The vault's name for the owner's own Google client. */
+const GOOGLE_CLIENT = "google.client";
 const CLAUDE_APPS_PAGE = "https://claude.ai/customize/connectors";
 
 export type Connecting =
@@ -154,13 +156,22 @@ export class ToolSettings {
     if (input.kind === "program" && !Object.hasOwn(await readPrograms(this.#dataDir), target)) {
       throw new ToolboxError("This program is not in the list of allowed programs.");
     }
+    // The owner creates one Google client and every Google app and account uses it.
+    const google = input.kind === "mcp" && new URL(target).hostname.endsWith(".googleapis.com");
+    let client = input.client;
+    if (google && !client) {
+      const saved = this.#vault.get(GOOGLE_CLIENT);
+      if (!saved) throw new ToolboxError("Enter your Google client ID first.");
+      client = JSON.parse(saved) as { id: string; secret: string };
+    }
     const row = this.#db
       .insert(toolSources)
       .values({ name: input.name, kind: input.kind, target, description: input.description ?? "" })
       .returning()
       .get();
     if (input.key) this.#vault.set(`tool.${row.id}.key`, input.key);
-    if (input.client) this.#signIns.saveClient(row.id, input.client.id, input.client.secret);
+    if (client) this.#signIns.saveClient(row.id, client.id, client.secret);
+    if (google && input.client) this.#vault.set(GOOGLE_CLIENT, JSON.stringify(input.client));
     return row.id;
   }
 

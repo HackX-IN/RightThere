@@ -70,7 +70,13 @@ it("a meeting comes from the calendar with one switch", async () => {
   ];
   const world = await openApp({
     // A switch is offered only once the bot has an account to join Meet with.
-    parts: { hearing, account: { state: () => ({ signedIn: true, signingIn: false }) } },
+    parts: {
+      hearing,
+      accounts: {
+        meet: { state: () => ({ signedIn: true, signingIn: false }) },
+        clickup: { state: () => ({ signedIn: false, signingIn: false }) },
+      },
+    },
     source: {
       list: async () => [],
       call: async () => ({ text: JSON.stringify({ events }) }),

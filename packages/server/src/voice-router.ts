@@ -63,13 +63,20 @@ export const meetingRoutes = {
   list: base.handler(({ context: { meetings } }) => meetings.list()),
   /** From the owner's calendar, when it is connected. */
   upcoming: base.handler(({ context: { toolbox }, signal }) => upcomingMeetings(toolbox, signal)),
-  /** The Google account that the bot joins Meet with. */
-  account: base.handler(
-    ({ context: { meetings } }) =>
-      meetings.account?.state() ?? { signedIn: false, signingIn: false },
-  ),
-  signIn: base.handler(({ context: { meetings } }) => meetings.account?.signIn()),
-  signOut: base.handler(({ context: { meetings } }) => meetings.account?.signOut()),
+  /** The accounts that the bot joins meetings with. */
+  accounts: base.handler(({ context: { meetings } }) => {
+    const none = { signedIn: false, signingIn: false };
+    return {
+      meet: meetings.accounts?.meet.state() ?? none,
+      clickup: meetings.accounts?.clickup.state() ?? none,
+    };
+  }),
+  signIn: base
+    .input(z.object({ site: z.enum(["meet", "clickup"]) }))
+    .handler(({ context: { meetings }, input }) => meetings.accounts?.[input.site].signIn()),
+  signOut: base
+    .input(z.object({ site: z.enum(["meet", "clickup"]) }))
+    .handler(({ context: { meetings }, input }) => meetings.accounts?.[input.site].signOut()),
   add: base
     .input(meetingFields)
     .handler(({ context: { meetings }, input }) => ({ id: meetings.add(input) })),

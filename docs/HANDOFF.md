@@ -17,6 +17,11 @@ program (decision 38) instead of keeping a list, and may open one by its Start m
 
 ## Proven, and how
 
+- **Meeting accounts (decision 49):** one sign-in for Google Meet and one for ClickUp, under Settings,
+  Meetings. The ClickUp one is new, so it needs signing in once. Not yet used in a real call.
+- **Several accounts per app (decision 50):** "Add account" on a connected app; a Google client is entered
+  once. Unit tests only. Not tried with a real second account. Uncommitted.
+
 - **The bot's video in Meet** shows its colour, two eyes, its name and "AI assistant". Built, unit tests pass,
   installed. Not seen in a real call.
 - **ClickUp, 26 December:** a SyncUp link asks for a ClickUp sign-in, signed out and with the bot's Google

@@ -19,7 +19,7 @@ export interface CatalogApp {
 }
 
 const GOOGLE_CLIENT =
-  "Google asks every self-run app to have its own client. Create one of the type “Web application” in the Google Cloud console, under APIs & Services, Credentials.";
+  "Google asks every self-run app to have its own client. In the Google Cloud console, create one of the type “Web application” with the return address below, turn on “Use this client for an AI-powered agent”, and enable the app's API and its MCP service.";
 
 export const APPS: CatalogApp[] = [
   {
@@ -311,3 +311,16 @@ export const APPS: CatalogApp[] = [
 /** The app behind a connected source, whichever way it was connected. */
 export const appOf = ({ kind, target }: { kind: string; target: string }) =>
   APPS.find(({ id, address }) => (kind === "claude" ? id === target : address === target));
+
+/**
+ * The app that a source's name starts with. A second account of an app is a source of its own,
+ * named like `calendar_work`, and its tools are read by the same rules as the first one's.
+ */
+export const appIdOf = (name: string): string =>
+  APPS.find(({ id }) => name === id || name.startsWith(`${id}_`))?.id ?? name;
+
+/** What tells one account of an app from another, or nothing for the first one. */
+export const accountOf = (name: string): string => {
+  const app = appIdOf(name);
+  return name === app ? "" : name.slice(app.length + 1).replaceAll("_", " ");
+};

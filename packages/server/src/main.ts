@@ -26,7 +26,7 @@ import { Ears } from "./ears.ts";
 import { Events } from "./events.ts";
 import { LISTEN_PATH, Listening } from "./listening.ts";
 import { meetJoiner } from "./meet.ts";
-import { MeetAccount } from "./meet-account.ts";
+import { meetingAccounts } from "./meeting-account.ts";
 import { Meetings, meetingTools } from "./meetings.ts";
 import { Mouth } from "./mouth.ts";
 import { createEngines } from "./providers.ts";
@@ -103,7 +103,7 @@ const ears = new Ears(join(dataDir, "models", "hearing"), () => events.changed()
 const mouth = new Mouth(join(dataDir, "models", "supertonic-3"), () => events.changed());
 const voices = new Voices(vault, fetch, mouth);
 const listening = new Listening();
-const meetAccount = new MeetAccount(dataDir);
+const accounts = meetingAccounts(dataDir);
 const meetings = new Meetings({
   db,
   chat,
@@ -111,10 +111,10 @@ const meetings = new Meetings({
   ears,
   voices,
   listening,
-  account: meetAccount,
+  accounts,
   // The desktop app keeps the computer awake meanwhile, or the meeting would be lost to sleep.
   busy: (on) => process.parentPort?.postMessage({ type: "busy", on }),
-  join: meetJoiner(undefined, meetAccount),
+  join: meetJoiner(undefined, accounts),
 });
 const addOwnTools = () => addBuiltins(db, toolbox, Object.keys(builtins));
 await addOwnTools();

@@ -1,6 +1,6 @@
 // Adapted from OpenMausBot (https://github.com/milind-soni/openmausbot), commit 5998f3b, Apache-2.0. Changed for RightThere; see NOTICE.
 
-import { appOf } from "@rightthere/server/app-catalog";
+import { accountOf, appOf } from "@rightthere/server/app-catalog";
 import {
   AppWindow,
   Blocks,
@@ -51,10 +51,13 @@ export const BUILTIN: Record<string, { label: string; about: string; icon: Lucid
     icon: Video,
   },
 };
-export const sourceLabel = (source: Pick<ToolSource, "kind" | "name" | "target">) =>
-  (source.kind === "builtin" && BUILTIN[source.target]?.label) ||
-  appOf(source)?.name ||
-  source.name;
+export function sourceLabel(source: Pick<ToolSource, "kind" | "name" | "target">): string {
+  if (source.kind === "builtin") return BUILTIN[source.target]?.label || source.name;
+  const app = appOf(source);
+  if (!app) return source.name;
+  const account = accountOf(source.name);
+  return account ? `${app.name} (${account})` : app.name;
+}
 
 export function SourceLogo({ source, className }: { source: ToolSource; className?: string }) {
   return (

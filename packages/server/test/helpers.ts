@@ -12,7 +12,7 @@ import { Ears, type Hearing } from "../src/ears.ts";
 import { Events } from "../src/events.ts";
 import { Listening } from "../src/listening.ts";
 import type { JoinMeeting } from "../src/meet.ts";
-import type { MeetAccount } from "../src/meet-account.ts";
+import type { MeetingAccounts } from "../src/meeting-account.ts";
 import { type MeetingParts, Meetings } from "../src/meetings.ts";
 import { Mouth } from "../src/mouth.ts";
 import type { router } from "../src/router.ts";
@@ -83,7 +83,7 @@ export function start(
   parts: {
     hearing?: Hearing;
     join?: JoinMeeting;
-    account?: Pick<MeetAccount, "state">;
+    accounts?: Record<"meet" | "clickup", Pick<MeetingAccounts["meet"], "state">>;
     voices?: MeetingParts["voices"];
     addBuiltins?: () => Promise<void>;
     askApps?: AskApps;
@@ -132,7 +132,7 @@ export function start(
       ...shared,
       listening,
       join: parts.join ?? noRoom,
-      ...(parts.account && { account: parts.account as MeetAccount }),
+      ...(parts.accounts && { accounts: parts.accounts as unknown as MeetingAccounts }),
       ...(parts.quietMs === undefined ? {} : { quietMs: parts.quietMs }),
     }),
     dataDir,

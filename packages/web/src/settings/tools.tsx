@@ -1,6 +1,6 @@
 // Adapted from OpenMausBot (https://github.com/milind-soni/openmausbot), commit 5998f3b, Apache-2.0. Changed for RightThere; see NOTICE.
 
-import { APPS, appOf, type CatalogApp } from "@rightthere/server/app-catalog";
+import { APPS, accountOf, appOf, type CatalogApp } from "@rightthere/server/app-catalog";
 import { useQuery } from "@tanstack/react-query";
 import {
   Check,
@@ -40,7 +40,8 @@ import { SettingsGroup, SettingsRow, SettingsSwitchRow } from "./rows.tsx";
 import { BUILTIN, KIND_ICON, SourceLogo, sourceLabel } from "./source-look.tsx";
 import { Subpage } from "./subpage.tsx";
 
-type Adding = CatalogApp | "mcp" | "openapi" | "program" | null;
+/** `another` adds one more account of an app that is connected already. */
+type Adding = CatalogApp | { another: CatalogApp } | "mcp" | "openapi" | "program" | null;
 
 const GROUPS = ["All", ...new Set(APPS.map(({ group }) => group))] as const;
 const OWN = [
@@ -109,6 +110,7 @@ export function ToolSettings() {
               app={app}
               onManage={setOpenId}
               onOwnSteps={() => setAdding(app)}
+              onAnother={() => setAdding({ another: app })}
             />
           ))}
         </Tiles>
@@ -201,11 +203,14 @@ function AppTile({
   app,
   onManage,
   onOwnSteps,
+  onAnother,
 }: {
   app: CatalogApp;
   onManage: (id: string) => void;
   onOwnSteps: () => void;
+  onAnother: () => void;
 }) {
+  const accounts = (useTools().data ?? []).filter((one) => appOf(one)?.id === app.id);
   const { source, state, tooLittle, url, problem, start, cancel } = useConnect(app);
   // Only here does the owner have to fetch something from the service first.
   const steps = app.access === "key" || app.access === "client";
@@ -243,6 +248,32 @@ function AppTile({
         <p role="status" className="mt-2.5 border-t border-edge pt-2.5 text-body-sm">
           {waitingText(app, tooLittle)} <FormLink href={url}>Open the page again</FormLink>
         </p>
+      ) : null}
+      {accounts.length > 0 && !waiting ? (
+        <div className="mt-2.5 flex flex-wrap items-center gap-1.5 border-t border-edge pt-2.5">
+          {accounts.length > 1
+            ? accounts.map((one) => (
+                <button
+                  key={one.id}
+                  type="button"
+                  aria-label={`Manage ${sourceLabel(one)}`}
+                  onClick={() => onManage(one.id)}
+                  className="h-6 rounded-full bg-ink/[0.06] px-2.5 text-body-sm text-ink-secondary outline-none hover:bg-ink/[0.1] hover:text-ink focus-visible:outline-2 focus-visible:outline-focus"
+                >
+                  {accountOf(one.name) || "First account"}
+                </button>
+              ))
+            : null}
+          <button
+            type="button"
+            aria-label={`Add another ${app.name} account`}
+            onClick={onAnother}
+            className="ml-auto inline-flex h-6 items-center gap-1 rounded-md px-1.5 text-body-sm text-ink-secondary outline-none hover:text-ink focus-visible:outline-2 focus-visible:outline-focus"
+          >
+            <Plus aria-hidden="true" className="size-3.5" />
+            Add account
+          </button>
+        </div>
       ) : null}
       {state === "unavailable" ? (
         <p role="status" className="mt-2.5 border-t border-edge pt-2.5 text-body-sm">
@@ -318,8 +349,13 @@ function AddPage({
   onBack: () => void;
   onAdded: (id: string) => void;
 }) {
-  const preset: CatalogApp | undefined = typeof what === "object" ? what : undefined;
+  const another = typeof what === "object" && "another" in what;
+  const preset: CatalogApp | undefined =
+    typeof what !== "object" ? undefined : "another" in what ? what.another : what;
   const kind = typeof what === "object" ? "mcp" : what;
+  const [account, setAccount] = useState("");
+  /** Google's apps are reached with a client that the owner makes, which is asked for once. */
+  const ownClient = preset?.access === "client" || preset?.access === "claude";
   const bots = useBots();
   const programs = useQuery({
     queryKey: ["programs"],
@@ -327,7 +363,7 @@ function AddPage({
     enabled: kind === "program",
     staleTime: 0,
   });
-  const [name, setName] = useState(preset ? toName(preset.name) : "");
+  const [name, setName] = useState(preset?.id ?? "");
   const [target, setTarget] = useState(preset?.address ?? "");
   const [key, setKey] = useState("");
   const [client, setClient] = useState({ id: "", secret: "" });
@@ -343,7 +379,7 @@ function AddPage({
   );
   const add = useSave(async () => {
     const { id } = await api.tools.add({
-      name,
+      name: another && preset ? `${preset.id}_${toName(account)}` : name,
       kind,
       target,
       ...(read && { description: read.description }),
@@ -352,13 +388,16 @@ function AddPage({
     });
     // Its own page tells the owner when it still needs a sign-in.
     await api.tools.refresh({ id }).catch(() => undefined);
-    if (bots.data?.length === 1 && bots.data[0]) {
+    // Which bots may use a further account is the owner's choice, on its page.
+    if (!another && bots.data?.length === 1 && bots.data[0]) {
       await api.tools.setBot({ id, botId: bots.data[0].id, on: true });
     }
     return id;
   }, onAdded);
   const title = preset
-    ? `Connect ${preset.name}`
+    ? another
+      ? `Add a ${preset.name} account`
+      : `Connect ${preset.name}`
     : { mcp: "Add an MCP server", openapi: "Add a web API", program: "Add a program" }[kind];
   const first = kind === "openapi" && !read;
   const problem = add.error ?? load.error;
@@ -412,7 +451,26 @@ function AddPage({
           </FormPart>
         ) : (
           <>
-            {preset?.access === "client" || preset?.access === "claude" ? (
+            {another ? (
+              <FormPart>
+                <FormField
+                  label="Account name"
+                  help="Such as Work or Personal. Your bots and approval cards show it."
+                  missing={!toName(account) && "Give this account a name."}
+                >
+                  {(control) => (
+                    <Input
+                      {...control}
+                      autoComplete="off"
+                      placeholder="Work"
+                      value={account}
+                      onChange={(event) => setAccount(event.target.value)}
+                    />
+                  )}
+                </FormField>
+              </FormPart>
+            ) : null}
+            {ownClient ? (
               <FormPart>
                 <FormField
                   label="Return address to enter there"
@@ -422,7 +480,8 @@ function AddPage({
                 </FormField>
                 <FormField
                   label="Client ID"
-                  missing={!client.id.trim() && "Paste the client ID you got there."}
+                  help={another ? "Leave empty to use the client you entered before." : undefined}
+                  missing={!another && !client.id.trim() && "Paste the client ID you got there."}
                 >
                   {(control) => (
                     <Input
@@ -507,26 +566,28 @@ function AddPage({
                   {(control) => <SecretInput {...control} value={key} onValueChange={setKey} />}
                 </FormField>
               ) : null}
-              <FormField
-                label="Name"
-                help="Short, for your list. Small letters and digits."
-                missing={!name && "Give it a short name."}
-                problem={!/^[a-z]/.test(name) && "Start the name with a letter."}
-              >
-                {(control) => (
-                  <Input
-                    {...control}
-                    autoComplete="off"
-                    spellCheck={false}
-                    maxLength={20}
-                    placeholder="my_tools"
-                    value={name}
-                    onChange={(event) =>
-                      setName(event.target.value.toLowerCase().replace(/[^a-z0-9_]/g, "_"))
-                    }
-                  />
-                )}
-              </FormField>
+              {another ? null : (
+                <FormField
+                  label="Name"
+                  help="Short, for your list. Small letters and digits."
+                  missing={!name && "Give it a short name."}
+                  problem={!/^[a-z]/.test(name) && "Start the name with a letter."}
+                >
+                  {(control) => (
+                    <Input
+                      {...control}
+                      autoComplete="off"
+                      spellCheck={false}
+                      maxLength={20}
+                      placeholder="my_tools"
+                      value={name}
+                      onChange={(event) =>
+                        setName(event.target.value.toLowerCase().replace(/[^a-z0-9_]/g, "_"))
+                      }
+                    />
+                  )}
+                </FormField>
+              )}
             </FormPart>
           </>
         )}
@@ -537,9 +598,12 @@ function AddPage({
 
 /** Where the owner gets what a service asks for. */
 const ACCESS_PAGES: Record<string, string> = {
-  gmail: "https://console.cloud.google.com/apis/credentials",
-  calendar: "https://console.cloud.google.com/apis/credentials",
-  drive: "https://console.cloud.google.com/apis/credentials",
+  gmail:
+    "https://console.cloud.google.com/auth/overview/personal?apis=ws,wsmcp&clientType=web&isAgent=true",
+  calendar:
+    "https://console.cloud.google.com/auth/overview/personal?apis=ws,wsmcp&clientType=web&isAgent=true",
+  drive:
+    "https://console.cloud.google.com/auth/overview/personal?apis=ws,wsmcp&clientType=web&isAgent=true",
   github: "https://github.com/settings/personal-access-tokens",
   slack: "https://api.slack.com/apps",
 };

@@ -78,7 +78,8 @@ class SignIn implements OAuthClientProvider {
     // Google only hands out a lasting sign-in when it is asked for one in its own way.
     if (address.hostname === "accounts.google.com") {
       address.searchParams.set("access_type", "offline");
-      address.searchParams.set("prompt", "consent");
+      // And it asks which account, so that a second one is not silently the first again.
+      address.searchParams.set("prompt", "select_account consent");
     }
     this.address = address;
   }

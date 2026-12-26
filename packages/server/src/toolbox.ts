@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { ToolResult, Tools } from "@rightthere/llm";
 import { and, asc, desc, eq, gt, inArray, lt } from "drizzle-orm";
+import { appIdOf } from "./app-catalog.ts";
 import {
   autoKind,
   MAX_AUTO_CHANGES,
@@ -71,8 +72,10 @@ const everyTime = ({ kind, name }: { kind: string; name: string }) =>
  */
 export function onlyLooks({ source, tool }: { source: string; tool: string }): boolean {
   let name = tool.toLowerCase().replaceAll("-", "_");
-  const app = `${source.toLowerCase().replaceAll("-", "_")}_`;
-  while (name.startsWith(app)) name = name.slice(app.length);
+  for (const prefix of [source, appIdOf(source)]) {
+    const app = `${prefix.toLowerCase().replaceAll("-", "_")}_`;
+    while (name.startsWith(app)) name = name.slice(app.length);
+  }
   return /^(search|read|get|list|find|fetch|query|view|look|lookup|follow|back|forward|reload|more|scroll|wait|hover|tabs|windows|run)(_|$)/.test(
     name,
   );

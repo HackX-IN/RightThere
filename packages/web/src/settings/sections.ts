@@ -79,7 +79,7 @@ export const SECTIONS: Record<
   meetings: {
     label: "Meetings",
     icon: Video,
-    description: "A bot listens in and writes the notes.",
+    description: "A bot attends for you, or listens in and writes the notes.",
   },
   schedules: {
     label: "Schedules",

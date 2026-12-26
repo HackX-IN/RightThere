@@ -83,7 +83,7 @@ export function MeetingSettings({
           />
         </SettingsGroup>
       ) : null}
-      <BotAccount />
+      <BotAccounts />
       <FromCalendar
         bots={bots.data ?? []}
         planned={meetings.data?.filter(({ status }) => status === "planned") ?? []}
@@ -155,11 +155,29 @@ export function MeetingSettings({
 const CALENDAR = APPS.find(({ id }) => id === "calendar") as CatalogApp;
 
 /** The owner's next meetings. One switch sends a bot, so that no link has to be copied. */
-const siteName = (url: string) =>
-  url.startsWith("https://app.clickup.com/") ? "ClickUp SyncUp" : "Google Meet";
+type Site = "meet" | "clickup";
+const siteOf = (url: string): Site =>
+  url.startsWith("https://app.clickup.com/") ? "clickup" : "meet";
+
+const ACCOUNTS: Record<Site, { label: string; meeting: string; needed: string; how: string }> = {
+  meet: {
+    label: "Google account for Meet",
+    meeting: "Google Meet",
+    needed:
+      "Meet turns away a bot without an account. Use a spare Google account, named like “Sam's AI assistant”.",
+    how: "Sign in to Google in the Chrome window, then close that window.",
+  },
+  clickup: {
+    label: "ClickUp account for SyncUps",
+    meeting: "ClickUp SyncUp",
+    needed:
+      "Use an account of the bot's own, invited to the channel, and name its profile as an AI assistant.",
+    how: "Sign in to ClickUp in the Chrome window, then close that window.",
+  },
+};
 
 function FromCalendar({ bots, planned, deaf }: { bots: Bot[]; planned: Meeting[]; deaf: boolean }) {
-  const signedIn = useAccount()?.signedIn;
+  const accounts = useAccounts();
   const { source, state, tooLittle, url, problem, start, cancel } = useConnect(CALENDAR);
   const [chosen, setChosen] = useState("");
   const upcoming = useQuery({
@@ -252,12 +270,12 @@ function FromCalendar({ bots, planned, deaf }: { bots: Bot[]; planned: Meeting[]
           minute: "2-digit",
         });
         // Without its own account a bot cannot come into Meet, so there is nothing to switch on.
-        if (!signedIn) {
+        if (!accounts?.[siteOf(event.url)].signedIn) {
           return (
             <SettingsRow
               key={event.id}
               label={event.title}
-              description={`${at} · ${siteName(event.url)}. Sign in your bot's account above to send it.`}
+              description={`${at} · ${ACCOUNTS[siteOf(event.url)].meeting}. Sign in the account for it above to send it.`}
               control={<FormLink href={event.url}>Open</FormLink>}
             />
           );
@@ -269,7 +287,7 @@ function FromCalendar({ bots, planned, deaf }: { bots: Bot[]; planned: Meeting[]
           <SettingsSwitchRow
             key={event.id}
             label={event.title}
-            description={`${at} · ${siteName(event.url)}`}
+            description={`${at} · ${ACCOUNTS[siteOf(event.url)].meeting}`}
             checked={plans.length > 0}
             disabled={deaf || !bot || send.isPending || call.isPending}
             onCheckedChange={(on) =>
@@ -304,44 +322,49 @@ function FromCalendar({ bots, planned, deaf }: { bots: Bot[]; planned: Meeting[]
   );
 }
 
-function useAccount() {
+function useAccounts() {
   return useQuery({
-    queryKey: ["meet-account"],
-    queryFn: () => api.meetings.account(),
+    queryKey: ["meeting-accounts"],
+    queryFn: () => api.meetings.accounts(),
     // The owner is in another window while they sign in.
-    refetchInterval: (query) => (query.state.data?.signingIn ? 2000 : false),
+    refetchInterval: (query) =>
+      Object.values(query.state.data ?? {}).some((account) => account.signingIn) ? 2000 : false,
   }).data;
 }
 
-/** Signs the bot's own Google account in, so that Meet lets it ask to come in. */
-function BotAccount() {
-  const account = useAccount();
-  const signIn = useSave(() => api.meetings.signIn());
-  const signOut = useSave(() => api.meetings.signOut());
+/** The accounts that the bot comes into meetings with, one for each kind. */
+function BotAccounts() {
   return (
-    <SettingsGroup>
-      <SettingsRow
-        label="Your bot's account"
-        description={
-          account?.signedIn
-            ? "Signed in. For ClickUp SyncUps, also sign in to ClickUp in that window."
-            : account?.signingIn
-              ? "Sign in to the bot's account in the Chrome window, then close that window."
-              : "Meet turns away a bot without an account. Use a spare Google account, not yours, named like “Sam's AI assistant”."
-        }
-        control={
-          <Button
-            type="button"
-            variant="secondary"
-            size="sm"
-            disabled={account?.signingIn || signIn.isPending || signOut.isPending}
-            onClick={() => (account?.signedIn ? signOut : signIn).mutate(undefined)}
-          >
-            {account?.signedIn ? "Sign out" : account?.signingIn ? "Waiting…" : "Sign in"}
-          </Button>
-        }
-      />
+    <SettingsGroup title="Your bot's accounts">
+      <BotAccount site="meet" />
+      <BotAccount site="clickup" />
     </SettingsGroup>
+  );
+}
+
+function BotAccount({ site }: { site: Site }) {
+  const account = useAccounts()?.[site];
+  const signIn = useSave(() => api.meetings.signIn({ site }));
+  const signOut = useSave(() => api.meetings.signOut({ site }));
+  const { label, needed, how } = ACCOUNTS[site];
+  return (
+    <SettingsRow
+      label={label}
+      description={account?.signedIn ? "Signed in." : account?.signingIn ? how : needed}
+      control={
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          aria-label={`${account?.signedIn ? "Sign out of" : "Sign in to"} the ${label}`}
+          tip={false}
+          disabled={account?.signingIn || signIn.isPending || signOut.isPending}
+          onClick={() => (account?.signedIn ? signOut : signIn).mutate(undefined)}
+        >
+          {account?.signedIn ? "Sign out" : account?.signingIn ? "Waiting…" : "Sign in"}
+        </Button>
+      }
+    />
   );
 }
 

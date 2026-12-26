@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { appIdOf } from "./app-catalog.ts";
 import { outside } from "./outside.ts";
 
 /**
@@ -52,8 +53,10 @@ export function autoKind(
     .replace(/([a-z])([A-Z])/g, "$1_$2")
     .toLowerCase()
     .replaceAll("-", "_");
-  const app = `${source.name.toLowerCase().replaceAll("-", "_")}_`;
-  while (name.startsWith(app)) name = name.slice(app.length);
+  for (const prefix of [source.name, appIdOf(source.name)]) {
+    const app = `${prefix.toLowerCase().replaceAll("-", "_")}_`;
+    while (name.startsWith(app)) name = name.slice(app.length);
+  }
   const [verb = ""] = name.split("_");
   if (!EASY.has(verb) || NEVER.test(name)) return "ask";
   // A draft is not sent, so it may name whom it is for.

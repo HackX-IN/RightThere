@@ -1,7 +1,7 @@
 import type { Browser, BrowserContext, Locator, Page } from "playwright-core";
 import { launchBrowser } from "./chrome.ts";
 import { HEARING_RATE } from "./ears.ts";
-import type { MeetAccount } from "./meet-account.ts";
+import type { MeetingAccounts } from "./meeting-account.ts";
 import { type MeetingSite, readMeetingLink } from "./meeting-link.ts";
 import { NotStartedError } from "./tool-source.ts";
 import type { Sound } from "./voices.ts";
@@ -126,14 +126,15 @@ const SITES: Record<MeetingSite, Site> = {
     refused: /you don't have (access|permission) to (this|view)/i,
     noEntry:
       "ClickUp showed no SyncUp to join. Check that the bot's account was invited to that channel.",
-    async enter(page) {
+    async enter(page, _name, asked) {
       const join = page.getByRole("button", { name: /^join syncup$/i });
       const login = page.getByRole("button", { name: /^log in$/i });
       // With the preview switched off in ClickUp there is no button to press.
       await join.or(page.locator(SYNCUP_LEAVE)).or(login).first().waitFor({ timeout: LOAD_MS });
       if ((await login.count()) > 0) {
+        await asked();
         throw new NotStartedError(
-          "The bot's account is not signed in to ClickUp. Under Settings, Meetings, sign out and in again, and open app.clickup.com in that window before you close it.",
+          "The bot's ClickUp sign-in has run out. Sign in again under Settings, Meetings.",
         );
       }
       if ((await join.count()) > 0) await join.first().click({ timeout: LOAD_MS });
@@ -185,41 +186,40 @@ async function switchOn(page: Page, id: string): Promise<void> {
  */
 export function meetJoiner(
   prepare?: (context: BrowserContext) => Promise<void>,
-  account?: MeetAccount,
+  accounts?: MeetingAccounts,
 ): JoinMeeting {
   const guests = sharedBrowser();
-  let taken = false;
+  const taken = new Set<MeetingSite>();
   return async ({ url, name, face, notice, onHeard, onSaid, onWaiting, signal }) => {
     const link = readMeetingLink(url);
     if ("problem" in link) throw new NotStartedError(link.problem);
     const site = SITES[link.site];
     // One account can be in one place once, so a second bot comes as a guest.
-    const own = account?.state().signedIn && !taken;
+    const account = accounts?.[link.site];
+    const own = account?.state().signedIn && !taken.has(link.site) ? account : undefined;
     if (site.needsAccount && !own) {
       throw new NotStartedError(
-        taken
+        taken.has(link.site)
           ? "The bot's account is already in another meeting."
           : "This meeting needs your bot's account. Sign in under Settings, Meetings.",
       );
     }
-    if (own) taken = true;
+    if (own) taken.add(link.site);
     const context = own
-      ? await account.open(BROWSER_ARGS).catch((error) => {
-          taken = false;
+      ? await own.open(BROWSER_ARGS).catch((error) => {
+          taken.delete(link.site);
           throw error;
         })
       : await guests.enter();
     let gone: Promise<void> | undefined;
     const close = () => {
       gone ??= own
-        ? context.close().then(
-            () => {
-              taken = false;
-            },
-            () => {
-              taken = false;
-            },
-          )
+        ? context
+            .close()
+            .catch(() => {})
+            .then(() => {
+              taken.delete(link.site);
+            })
         : guests.leave(context);
       return gone;
     };
@@ -252,9 +252,9 @@ export function meetJoiner(
       // Looked for before anything is typed: a signed-in account is never asked for its name.
       await enter(page, site, url, name, async () => {
         if (!own) return;
-        await account.forget();
+        await own.forget();
         throw new NotStartedError(
-          "The bot's Google sign-in has run out. Sign in again under Settings, Meetings.",
+          `The bot's ${link.site === "meet" ? "Google" : "ClickUp"} sign-in has run out. Sign in again under Settings, Meetings.`,
         );
       });
       onWaiting();

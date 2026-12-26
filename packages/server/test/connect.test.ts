@@ -145,3 +145,17 @@ it("reads the calendar for the owner, notes it down, and never runs a tool that 
     problem: expect.stringContaining("permission"),
   });
 });
+
+it("asks for the owner's Google client once, and uses it for every further account", async () => {
+  const { api } = setup();
+  const gmail = (name: string, client?: { id: string; secret: string }) =>
+    api.tools.add({
+      name,
+      kind: "mcp",
+      target: "https://gmailmcp.googleapis.com/mcp/v1",
+      ...(client && { client }),
+    });
+  await expect(gmail("gmail_work")).rejects.toThrow(/Google client/);
+  await gmail("gmail_work", { id: "own-client", secret: "secret" });
+  await expect(gmail("gmail_home")).resolves.toBeDefined();
+});
