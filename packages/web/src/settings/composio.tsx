@@ -12,6 +12,8 @@ const DASHBOARD = "https://dashboard.composio.dev";
 const FIRST = ["gmail", "calendar", "drive", "slack", "notion", "github", "linear", "clickup"];
 
 type App = (typeof COMPOSIO_APPS)[number];
+/** How many accounts a card shows before the rest are folded away. */
+const SHOWN = 2;
 
 /** The connected accounts, asked for when the page opens and when the owner comes back to it. */
 export function useAccounts(sourceId: string | undefined) {
@@ -140,6 +142,7 @@ function AppCard({
   accounts: { id: string; name: string }[];
 }) {
   const queries = useQueryClient();
+  const [all, setAll] = useState(false);
   const [busy, setBusy] = useState(false);
   const [page, setPage] = useState<string | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
@@ -183,7 +186,7 @@ function AppCard({
       </span>
       {accounts.length > 0 ? (
         <ul className="space-y-1">
-          {accounts.map((account, index) => {
+          {(all ? accounts : accounts.slice(0, SHOWN)).map((account, index) => {
             const name = account.name || `Account ${index + 1}`;
             return (
               <li key={account.id} className="flex items-center gap-1.5 text-body-sm">
@@ -200,6 +203,18 @@ function AppCard({
               </li>
             );
           })}
+          {accounts.length > SHOWN ? (
+            <li>
+              <button
+                type="button"
+                aria-expanded={all}
+                onClick={() => setAll(!all)}
+                className="rounded-md px-1 text-body-sm text-ink-secondary underline underline-offset-2 outline-none hover:text-ink focus-visible:outline-2 focus-visible:outline-focus"
+              >
+                {all ? "Show less" : `Show ${accounts.length - SHOWN} more`}
+              </button>
+            </li>
+          ) : null}
         </ul>
       ) : null}
       <ConfirmInline

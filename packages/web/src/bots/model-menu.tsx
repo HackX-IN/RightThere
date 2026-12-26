@@ -198,7 +198,11 @@ function Side({
       <DropdownMenuSubTrigger>
         <span className="truncate">{label}</span>
       </DropdownMenuSubTrigger>
-      <DropdownMenuSubContent side="left" className="w-64">
+      {/* Hundreds of models would otherwise fill the whole height of the window. */}
+      <DropdownMenuSubContent
+        side="left"
+        className="w-64 max-h-[min(20rem,var(--available-height))]"
+      >
         {models.length > SEARCH_FROM ? (
           <input
             // biome-ignore lint/a11y/noAutofocus: the menu was opened to pick from a long list
@@ -214,7 +218,7 @@ function Side({
               }
               if (event.key === "Enter" && found[0]) onPick(found[0].id);
             }}
-            className="mb-1 h-8 w-full rounded-md bg-ink/[0.05] px-2 text-body outline-none placeholder:text-placeholder"
+            className="sticky -top-1.5 z-10 mb-1 h-8 w-full shrink-0 rounded-md bg-control px-2 text-body outline-none placeholder:text-placeholder"
           />
         ) : null}
         {found.length === 0 ? <Note>{models.length ? "No model found." : empty}</Note> : null}

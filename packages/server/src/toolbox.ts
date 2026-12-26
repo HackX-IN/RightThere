@@ -247,7 +247,7 @@ export class Toolbox {
           name = String(wanted?.name);
           input = wanted?.input ?? {};
         }
-        const entry = offered.get(name);
+        const entry = offered.get(name) ?? byOwnName(offered, name);
         if (!entry) return refuse("There is no such tool.");
         try {
           return await this.#request(caller, entry.source, entry.tool.name, input, signal);
@@ -783,6 +783,18 @@ function refuse(text: string): ToolResult {
 function fingerprintOf({ name, description, inputSchema, changes }: ToolInfo): string {
   const text = JSON.stringify([name, description, inputSchema, changes]);
   return createHash("sha256").update(text).digest("base64url");
+}
+
+/**
+ * A service that speaks of its own tools, as Composio's search does, uses the name it gave them and
+ * not ours. That name is taken when exactly one tool has it. The same rules then apply to it.
+ */
+function byOwnName<T extends { tool: { name: string } }>(
+  offered: Map<string, T>,
+  name: string,
+): T | undefined {
+  const [first, ...others] = [...offered.values()].filter((entry) => entry.tool.name === name);
+  return others.length === 0 ? first : undefined;
 }
 
 /** Engines allow few characters in a name. The short hash keeps two long names apart. */

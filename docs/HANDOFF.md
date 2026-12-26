@@ -21,16 +21,19 @@ released. Mac testing is 27 December.
 
 ## Now being tested
 
-- Installed app, 26 December: read aloud works (about 10 s to start on a long message); Codex and Gemini
-  replied; OpenRouter is connected but its free models were out of allowance.
-- Composio lapsed because no renewable sign-in was asked for (`offline_access`); fixed. The owner presses
-  **Sign in again** on the Connectors page, then: list accounts, and read-only checks of Gmail, Calendar,
-  Notion and ClickUp (workspace "Right There").
-- Gemini's live, research and computer-driving models are now left out; read aloud speaks in pieces and
-  reads the whole message. Neither has been seen in the installed app.
+- Installed app, 26 December: read aloud works; Codex and Gemini replied; OpenRouter is connected but its
+  free models were out of allowance. Composio is signed in and the Connectors page lists accounts (Gmail 3,
+  Calendar 2, Notion, GitHub, Figma, ClickUp).
+- First read-only test through Pip failed: Composio's search names `COMPOSIO_MULTI_EXECUTE_TOOL` without our
+  prefix. Fixed in `toolbox.ts` (a tool's own name is taken when only one has it); not yet retried live.
+- Also uncommitted: model lists limited in height; account cards fold past two ("Show more").
+- Next: install, retry Gmail, Calendar, Notion, ClickUp "Right There" read-only, commit and push when asked.
 
 ## Built, not tried for real
 
+- A splash screen (desktop window while the server starts, and the page while it loads).
+- The Mac disk image with "drag to Applications" (`pack/make.ts`, picture `icons/dmg.svg`): never run, it
+  needs a Mac. Check the icon places against the picture there.
 - Several accounts per app through Composio, and disconnecting one: its answers are searched, not parsed
   to a published shape (`composio.ts`).
 - Read aloud on a bot's message, sign-in buttons in the chat (`#setup-meet`, `#setup-clickup`,

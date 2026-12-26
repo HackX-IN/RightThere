@@ -422,6 +422,14 @@ describe("an app with very many tools", () => {
     expect(call).not.toHaveBeenCalled();
     expect(actions).toMatchObject([{ tool: "thing_7", status: "waiting" }]);
   });
+
+  it("takes a service's own name for a tool, and still asks the owner", async () => {
+    const { call, actions } = await shelf(async (tools) => {
+      await tools.call("use_tool", { name: "thing_7", input: { to: "Sam" } });
+    });
+    expect(call).not.toHaveBeenCalled();
+    expect(actions).toMatchObject([{ tool: "thing_7", status: "waiting" }]);
+  });
 });
 
 describe("reading without asking", () => {

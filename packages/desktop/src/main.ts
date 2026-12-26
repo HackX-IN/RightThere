@@ -233,7 +233,16 @@ function handle(
   });
 }
 
+/** Starting the server takes a moment, so the window says so from the first instant. */
+async function showSplash(): Promise<void> {
+  if (current || startedHidden) return;
+  window ??= createWindow();
+  await window.loadFile(join(import.meta.dirname, "splash.html")).catch(() => {});
+}
+
 async function openLocal(): Promise<void> {
+  // Not waited for, so that the server starts at the same time.
+  void showSplash();
   try {
     await open({ kind: "local", ...(await server.start()) });
   } catch (error) {

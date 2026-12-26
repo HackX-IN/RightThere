@@ -125,6 +125,7 @@ for (const path of [
   "NOTICE",
   "packages/desktop/icons",
   "packages/desktop/src/preload.cjs",
+  "packages/desktop/src/splash.html",
   "packages/server/drizzle",
   "packages/server/src/apps-mac.js",
   "packages/server/src/apps-windows.ps1",
@@ -170,6 +171,27 @@ const [folder = ""] = await packager({
   },
 });
 console.log(`App: ${folder}`);
+
+if (process.platform === "darwin") {
+  // The window that opens from the disk image: drag the app onto the Applications folder.
+  const { createDMG } = await import("electron-installer-dmg");
+  const app = join(folder, "RightThere.app");
+  await createDMG({
+    appPath: app,
+    name: `RightThere-${version}-${process.arch}`,
+    title: "RightThere",
+    out,
+    overwrite: true,
+    background: join(icons, "dmg.png"),
+    icon: join(icons, "icon.icns"),
+    iconSize: 112,
+    // The places where the background picture has room for them.
+    contents: [
+      { x: 182, y: 270, type: "file", path: app },
+      { x: 476, y: 270, type: "link", path: "/Applications" },
+    ],
+  });
+}
 
 if (process.platform === "win32") {
   await createWindowsInstaller({
