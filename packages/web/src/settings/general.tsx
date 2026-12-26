@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useId, useState } from "react";
 import { api, errorText, useSave } from "../lib/api.ts";
 import { desktop } from "../lib/desktop.ts";
+import { mac } from "../lib/keys.ts";
 import { chime } from "../lib/notices.ts";
 import { setPreference, usePreference } from "../lib/preferences.ts";
 import { Form, FormField, FormPart } from "../ui/form.tsx";
@@ -27,7 +28,7 @@ const SEND = [
   { value: "enter", label: "Enter" },
   {
     value: "ctrl-enter",
-    label: navigator.platform.startsWith("Mac") ? "⌘ Enter" : "Ctrl + Enter",
+    label: mac ? "⌘ Enter" : "Ctrl + Enter",
   },
 ] as const;
 

@@ -3,6 +3,7 @@ import { ChevronRight, Plus, ScrollText, Search, XIcon } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import { Markdown } from "../chat/markdown.tsx";
 import { api, errorText, type Skill, useSave, useSkills } from "../lib/api.ts";
+import { desktop } from "../lib/desktop.ts";
 import { NAME } from "../lib/names.ts";
 import { READY_SKILLS, type ReadySkill } from "../skills/ready-skills.ts";
 import { AppLogo } from "../ui/app-logo.tsx";
@@ -55,7 +56,9 @@ export function SkillsDialog({ onClose }: { onClose: () => void }) {
     >
       <DialogContent
         showCloseButton={false}
-        className="flex max-h-[min(760px,calc(100%-2rem))] min-h-[min(460px,calc(100%-2rem))] w-[min(760px,calc(100%-2rem))] flex-col gap-0 overflow-hidden bg-app p-0 sm:max-w-[760px]"
+        // Stays below the Mac's own window buttons.
+        data-mac={desktop?.platform === "darwin" || undefined}
+        className="data-mac:max-h-[min(760px,calc(100%-5.5rem))] flex max-h-[min(760px,calc(100%-2rem))] min-h-[min(460px,calc(100%-5.5rem))] w-[min(760px,calc(100%-2rem))] flex-col gap-0 overflow-hidden bg-app p-0 sm:max-w-[760px]"
       >
         <header
           className={

@@ -399,6 +399,8 @@ export function ApprovalBar({ waiting }: { waiting: ReturnType<typeof useWaiting
       // Only with the keyboard on the card: a stray Esc elsewhere must not answer it.
       onKeyDown={(event) => {
         if (event.key !== "Escape" || busy) return;
+        // Focus is still on this button while Settings opens, and that Esc is meant for Settings.
+        if ((event.target as Element).closest("[data-activity]")) return;
         event.stopPropagation();
         answered = true;
         decline.mutate(action.id);
@@ -467,6 +469,7 @@ export function ApprovalBar({ waiting }: { waiting: ReturnType<typeof useWaiting
       ) : null}
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
         <Button
+          data-activity
           variant="ghost"
           size="sm"
           className="-ms-1 text-ink-secondary"

@@ -109,6 +109,19 @@ it("says at once that nothing was done when the owner declines", async () => {
   expect(engine.requests.length).toBe(before);
 });
 
+it("still reports the result when something else was said before the owner answered", async () => {
+  const { chat, ask, engine, settled, threadId, botId } = await setup("send", { to: "a" });
+  const [action] = await ask();
+  chat.startTask(threadId, botId, "Stretch", "schedule");
+  await settled(threadId);
+  await chat.approve(action?.id ?? "", "owner");
+  await settled(threadId);
+  const prompt = engine.requests.at(-1)?.prompt ?? "";
+  const after = prompt.slice(prompt.indexOf("Stretch"));
+  expect(after).toContain("It worked.");
+  expect(after).toContain("The owner has answered.");
+});
+
 it("gives a bot one more turn when it says it asked and did not", async () => {
   const server = start(
     async function* () {

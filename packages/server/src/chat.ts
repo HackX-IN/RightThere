@@ -90,6 +90,8 @@ export class Chat {
   readonly #timers = new Map<number, NodeJS.Timeout>();
   /** Replies that were queued only because nothing had been asked. */
   readonly #nudged = new Set<number>();
+  /** Queued replies that have to report on what an earlier reply asked for. */
+  readonly #follows = new Map<number, Set<number>>();
   /** What the models of each engine can look at. */
   readonly #accepts = new Map<string, { until: number; models: Map<string, Accepts[]> }>();
   #closed = false;
@@ -395,8 +397,9 @@ export class Chat {
         ),
       )
       .get();
-    // A reply that has not started yet will see the result anyway.
-    if (!queued) this.#queue(asked.threadId, bot, 0, asked.via);
+    // A reply that has not started yet will see the result anyway, but has to be told to give it.
+    const next = queued?.id ?? this.#queue(asked.threadId, bot, 0, asked.via);
+    this.#follows.set(next, (this.#follows.get(next) ?? new Set()).add(messageId));
     this.#events.changed(asked.threadId);
     this.#startNext();
   }
@@ -595,6 +598,7 @@ export class Chat {
   }
 
   #finish(message: Message, bot: Bot, text: string, blocks: ReplyPart[]) {
+    this.#follows.delete(message.id);
     const { threadId } = message;
     this.#db.transaction((tx) => {
       tx.update(messages).set({ status: "done", text }).where(eq(messages.id, message.id)).run();
@@ -858,10 +862,24 @@ export class Chat {
         files: [],
       }));
     const newest = rows.at(-1);
+    // Something else may have been said since the request, a schedule for one. The result would
+    // then lie further back, and the bot would answer the newer words only.
+    const late = [...(this.#follows.get(before) ?? [])].filter((id) => id !== newest?.id);
+    past.push(
+      ...actions
+        .filter(({ messageId }) => late.includes(messageId))
+        .map((action) => ({
+          id: before,
+          from: "RightThere",
+          text: describeAction(action),
+          files: [],
+        })),
+    );
     if (
-      before < Number.MAX_SAFE_INTEGER &&
-      newest?.author === "bot" &&
-      actions.some(({ messageId, status }) => messageId === newest.id && status !== "waiting")
+      late.length > 0 ||
+      (before < Number.MAX_SAFE_INTEGER &&
+        newest?.author === "bot" &&
+        actions.some(({ messageId, status }) => messageId === newest.id && status !== "waiting"))
     ) {
       past.push({ id: before, from: "RightThere", text: GO_ON, files: [] });
     }
@@ -885,9 +903,9 @@ export class Chat {
           ...(row.text ? [row.text] : []),
           ...made
             .filter((artifact) => artifact.messageId === row.id)
-            .map(({ kind, title, content }) =>
+            .map(({ kind, title, content, edited }) =>
               versions.get(title) === row.id
-                ? `[Artifact, ${kind}: ${title}]\n${content}`
+                ? `[Artifact, ${kind}: ${title}${edited ? ". The owner has edited it since: this is their text" : ""}]\n${content}`
                 : `[Artifact, ${kind}: ${title}. Left out here, because a newer version follows.]`,
             ),
         ];

@@ -22,7 +22,7 @@ import { BotAvatar, GroupAvatar, type Mood, readLook } from "../bots/avatar.tsx"
 import { READY_BOTS, type ReadyBot } from "../bots/ready-bots.ts";
 import { api, type Bot, type Thread, useSave } from "../lib/api.ts";
 import { desktop } from "../lib/desktop.ts";
-import { shortcutKey } from "../lib/keys.ts";
+import { hasMod, shortcutKey } from "../lib/keys.ts";
 import { setPreference, usePreference } from "../lib/preferences.ts";
 import { rosterTime } from "../lib/time.ts";
 import { cn } from "../lib/utils.ts";
@@ -112,7 +112,7 @@ export function Sidebar(props: Props) {
   fold.current = toggle;
   useEffect(() => {
     const open = (event: KeyboardEvent) => {
-      if (!(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey) return;
+      if (!hasMod(event) || event.shiftKey || event.altKey) return;
       const key = shortcutKey(event);
       if (key !== "k" && key !== "b") return;
       event.preventDefault();
@@ -157,7 +157,14 @@ export function Sidebar(props: Props) {
         >
           <WindowButtons className={mini ? "mb-2" : "me-auto"} />
           {desktop?.platform === "darwin" ? (
-            <span className={mini ? "h-3" : "me-auto w-15"} />
+            mini ? (
+              <span className="h-4 shrink-0" />
+            ) : (
+              // Clear of the system's window buttons, which lie over the start of this row.
+              <span className="me-auto min-w-0 truncate ps-18 text-body font-semibold">
+                RightThere
+              </span>
+            )
           ) : null}
           {desktop || mini ? (
             <IconTooltip label="Search" side="bottom">

@@ -36,7 +36,10 @@ it("a declined email never goes out", async () => {
   const { page, sent, api, settled, ids } = await withMail();
   await say(page, "Write to Ana");
   const card = page.getByRole("region", { name: "Waiting for your approval" });
-  await card.getByRole("button", { name: "Past activity" }).click();
+  const past = card.getByRole("button", { name: "Past activity" });
+  // Esc on the button that opens Settings is not an answer, however soon it comes.
+  await past.press("Escape");
+  await past.click();
   const settings = page.getByRole("dialog");
   await settings.getByText("Asked you").waitFor();
   await page.keyboard.press("Escape");

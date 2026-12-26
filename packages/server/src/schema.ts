@@ -213,6 +213,8 @@ export const artifacts = sqliteTable(
     kind: text({ enum: ["document", "table", "chart", "html"] }).notNull(),
     title: text().notNull(),
     content: text().notNull(),
+    /** The owner has changed the content since the bot made it. */
+    edited: integer({ mode: "boolean" }).notNull().default(false),
     createdAt: createdAt(),
   },
   (table) => [

@@ -31,5 +31,6 @@ it("saves the owner's edit, shows it to the bot, and refuses older or other kind
   await api.messages.send({ threadId, text: "three" });
   await settled(threadId);
   expect(engine.requests.at(-1)?.prompt).toContain("owner,row");
+  expect(engine.requests.at(-1)?.prompt).toContain("The owner has edited it since");
   expect(engine.requests.at(-1)?.prompt).not.toContain("c,d");
 });

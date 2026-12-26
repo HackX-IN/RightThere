@@ -27,11 +27,25 @@ released. Mac testing is 27 December.
   renewing provider had no return address (`sign-in.ts`, `sign-in.test.ts`).
 - Also: read aloud; Codex and Gemini replied; OpenRouter's free models were out of allowance.
 
+## Mac, tried 26 December
+
+- From source and from the disk image build on an Apple silicon Mac: first run, chat, memory, Python,
+  documents, reminders, approvals and browsing with a real Claude plan.
+- Fixed on branch `fix/escape-approval-and-ui`: Esc on "Past activity" denied the request; a result
+  approved after a schedule had written was never reported; Ctrl shortcuts took over text editing on
+  a Mac; narrow windows put controls under the Mac window buttons; the menu bar was Electron's own.
+- Second pass in the packaged app with real replies: chat, edit, regenerate, memory, groups, a skill,
+  files (Word, Excel, CSV, PDF, photo, broken, too large), library, approvals, a timed schedule, browsing,
+  Settings, and window sizes from 380 to 1280. Fixed: the bot took the owner's edit of a document for
+  its own words (migration 0012); dialogs and the live work title lay under the Mac window buttons.
+- Still open: two steps of View > Zoom Out (below 90%) puts the app name under the window buttons.
+- Windows was not run for these changes. Its branches were only simulated in a browser.
+
 ## Built, not tried for real
 
 - A splash screen (desktop window while the server starts, and the page while it loads).
-- The Mac disk image with "drag to Applications" (`pack/make.ts`, picture `icons/dmg.svg`): never run, it
-  needs a Mac. Check the icon places against the picture there.
+- The Mac disk image with "drag to Applications" (`pack/make.ts`, picture `icons/dmg.svg`): it builds
+  and verifies, but nobody has looked at its window. Check the icon places against the picture there.
 - Several accounts per app through Composio, and disconnecting one: its answers are searched, not parsed
   to a published shape (`composio.ts`).
 - Read aloud on a bot's message, sign-in buttons in the chat (`#setup-meet`, `#setup-clickup`,
@@ -44,7 +58,7 @@ released. Mac testing is 27 December.
 - The bot's picture in Meet. Hindi and Tamil captions: they are set to English.
 - Speech: Tamil hearing and paid voices. Nobody has judged the sound.
 - Real Anthropic API, OpenAI, Gemini, OpenRouter, local model servers, ElevenLabs, Activepieces, hosting.
-- macOS: automated tests only. The window has never been opened there.
+- macOS: voice, meetings, connected apps, Telegram and using other apps.
 
 ## Next
 

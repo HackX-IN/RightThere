@@ -5,7 +5,7 @@ import type { ReadyBot } from "../bots/ready-bots.ts";
 import { SeeActivity } from "../chat/actions.tsx";
 import { ChatColumn } from "../chat/chat-column.tsx";
 import { api, type Bot, isLive, useMeetings, useSave, useThreads } from "../lib/api.ts";
-import { shortcutKey } from "../lib/keys.ts";
+import { hasMod, shortcutKey } from "../lib/keys.ts";
 import { Lazy, lazyPart, loadParts } from "../lib/lazy-part.tsx";
 import { useLive } from "../lib/live.ts";
 import type { SettingsSection } from "../settings/sections.ts";
@@ -177,7 +177,7 @@ export function Shell({ bots, onSignOut }: { bots: Bot[]; onSignOut: () => void 
       const key = shortcutKey(event);
       // Alt with an arrow steps through the chats. Everything else goes with Ctrl or Command.
       const stepping = event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey;
-      if (!stepping && (!(event.ctrlKey || event.metaKey) || event.altKey)) return;
+      if (!stepping && (!hasMod(event) || event.altKey)) return;
       const name = stepping ? `alt+${key}` : event.shiftKey && key !== "/" ? `shift+${key}` : key;
       const run = shortcuts.current[name];
       if (!run) return;

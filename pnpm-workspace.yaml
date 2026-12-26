@@ -3,3 +3,6 @@ packages:
 allowBuilds:
   electron-winstaller: true
   esbuild: false
+  # Native parts that draw the window of the Mac disk image. Installed on macOS only.
+  fs-xattr: true
+  macos-alias: true

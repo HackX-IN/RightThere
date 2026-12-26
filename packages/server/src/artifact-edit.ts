@@ -34,5 +34,5 @@ export function editArtifact(db: Db, id: string, content: string): void {
     )
     .get();
   if (newer) refuse("CONFLICT", "The bot made a newer version. Edit that one.");
-  db.update(artifacts).set({ content: text }).where(eq(artifacts.id, id)).run();
+  db.update(artifacts).set({ content: text, edited: true }).where(eq(artifacts.id, id)).run();
 }

@@ -85,6 +85,13 @@
       "when": 1798273258334,
       "tag": "0011_asked_in",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "6",
+      "when": 1798299268229,
+      "tag": "0012_edited_artifacts",
+      "breakpoints": true
     }
   ]
 }

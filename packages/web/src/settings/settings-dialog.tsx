@@ -5,6 +5,7 @@ import { Brain, FileLock2, KeyRound, Plus, Search, Trash2, XIcon } from "lucide-
 import { type ReactNode, useMemo, useRef, useState } from "react";
 import { BotAvatar, readLook } from "../bots/avatar.tsx";
 import { api, errorText, useBots, useMemories, useSave } from "../lib/api.ts";
+import { desktop } from "../lib/desktop.ts";
 import { AppLogo } from "../ui/app-logo.tsx";
 import { Button } from "../ui/button.tsx";
 import { ConfirmInline } from "../ui/confirm-inline.tsx";
@@ -99,11 +100,15 @@ export function SettingsDialog({
     >
       <DialogContent
         showCloseButton={false}
-        className="flex h-[min(760px,calc(100%-3rem))] w-[min(1040px,calc(100%-3rem))] max-w-none flex-col gap-0 overflow-hidden bg-app p-0 max-md:h-full max-md:w-full max-md:rounded-none sm:max-w-none md:flex-row"
+        // Stays below the Mac's own window buttons, unless it fills the window.
+        data-mac={desktop?.platform === "darwin" || undefined}
+        className="data-mac:max-h-[calc(100%-5.5rem)] max-md:data-mac:max-h-full flex h-[min(760px,calc(100%-3rem))] w-[min(1040px,calc(100%-3rem))] max-w-none flex-col gap-0 overflow-hidden bg-app p-0 max-md:h-full max-md:w-full max-md:rounded-none sm:max-w-none md:flex-row"
       >
         <nav
           aria-label="Settings"
-          className="flex shrink-0 gap-0.5 overflow-x-auto border-edge bg-panel p-4 pe-20 max-md:scroll-ps-4 max-md:scroll-pe-20 max-md:bg-app max-md:[mask-image:linear-gradient(to_left,transparent_3.5rem,black_5rem)] md:p-3 md:w-[216px] md:flex-col md:overflow-y-auto md:border-e-[0.5px] md:pe-3"
+          // A narrow window on a Mac has the system's own buttons over the first row.
+          data-mac={desktop?.platform === "darwin" || undefined}
+          className="max-md:data-mac:pt-14 flex shrink-0 gap-0.5 overflow-x-auto border-edge bg-panel p-4 pe-20 max-md:scroll-ps-4 max-md:scroll-pe-20 max-md:bg-app max-md:[mask-image:linear-gradient(to_left,transparent_3.5rem,black_5rem)] md:p-3 md:w-[216px] md:flex-col md:overflow-y-auto md:border-e-[0.5px] md:pe-3"
         >
           <label className="mb-2 hidden h-9 shrink-0 items-center gap-2 rounded-full bg-ink/[0.06] ps-3 pe-2 text-body-sm md:flex">
             <Search aria-hidden="true" className="size-4 shrink-0 text-ink-secondary" />

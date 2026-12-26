@@ -110,6 +110,25 @@ async function start(): Promise<void> {
       window?.setIcon(themed("icon"));
       tray?.setImage(themed("tray"));
     });
+  } else {
+    // Electron's own menu offers developer tools and links to Electron's website.
+    Menu.setApplicationMenu(
+      Menu.buildFromTemplate([
+        { role: "appMenu" },
+        { role: "editMenu" },
+        {
+          label: "View",
+          submenu: [
+            { role: "resetZoom" },
+            { role: "zoomIn" },
+            { role: "zoomOut" },
+            { type: "separator" },
+            { role: "togglefullscreen" },
+          ],
+        },
+        { role: "windowMenu" },
+      ]),
+    );
   }
   // Only our own page gets these, never a frame with something a bot made. The camera is for
   // the photo that the owner takes for a message.

@@ -39,9 +39,9 @@ it("several chats with one bot stand under it, named by what they are about", as
   await chats.click();
   expect(await chats.getAttribute("aria-expanded")).toBe("false");
   // An empty chat is used again, not left behind.
-  await page.keyboard.press("Control+Shift+O");
+  await page.keyboard.press("ControlOrMeta+Shift+O");
   await page.getByRole("heading", { name: /What do you need/ }).waitFor();
-  await page.keyboard.press("Control+Shift+O");
+  await page.keyboard.press("ControlOrMeta+Shift+O");
   await page.waitForTimeout(300);
   expect((await api.threads.list()).filter(({ botIds }) => botIds[0] === botId)).toHaveLength(3);
 });

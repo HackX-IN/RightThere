@@ -50,7 +50,7 @@ it("deleting another chat leaves the open one where it is", async () => {
 it("a group is made from two bots, and a bot is renamed and deleted", async () => {
   const { page, api } = await openApp({ bots: ["Kit", "Ada"] });
   await composer(page).waitFor();
-  await page.keyboard.press("Control+k");
+  await page.keyboard.press("ControlOrMeta+k");
   await page.getByRole("option", { name: "New group chat" }).click();
   const panel = page.getByRole("complementary").last();
   await panel.getByRole("textbox").first().fill("Weekend");
@@ -91,7 +91,10 @@ it("shortcuts work on a keyboard with other letters", async () => {
   await composer(page).waitFor();
   const press = (key: string, code: string) =>
     page.evaluate(
-      (init) => void dispatchEvent(new KeyboardEvent("keydown", { ...init, ctrlKey: true })),
+      (init) => {
+        const mac = navigator.platform.startsWith("Mac");
+        dispatchEvent(new KeyboardEvent("keydown", { ...init, ctrlKey: !mac, metaKey: mac }));
+      },
       { key, code },
     );
   await press("л", "KeyK");
@@ -162,7 +165,7 @@ it("a phone says that the server is away, and the search does not claim to have 
   await composer(page).fill("Not lost");
   await composer(page).press("Enter");
   expect(await composer(page).inputValue()).toBe("Not lost");
-  await page.keyboard.press("Control+k");
+  await page.keyboard.press("ControlOrMeta+k");
   await page.getByPlaceholder("Search chats, messages and settings").fill("zebra");
   await page.getByText("Could not search your messages").waitFor();
 });

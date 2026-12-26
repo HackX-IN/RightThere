@@ -93,23 +93,25 @@ export function CreateBotDialog({
             onCancel={onCancel}
           >
             <FormPart>
-              <div className="grid items-start gap-4 md:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)]">
-                <div className="settings-card overflow-hidden rounded-2xl bg-menu">
+              <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
+                {/* Who the bot is on one side, how it looks on the other, both of one height. */}
+                <div className="flex min-w-0 flex-col gap-4">
                   {/* A soft light in the bot's own colour, so the picture stands on something. */}
                   <div
-                    className="flex justify-center pt-6 pb-4"
+                    className="settings-card flex min-h-36 flex-1 flex-col items-center justify-center gap-3 rounded-2xl bg-menu p-4"
                     style={{
-                      backgroundImage: `radial-gradient(60% 90% at 50% 40%, color-mix(in srgb, ${look.color} 28%, transparent), transparent)`,
+                      backgroundImage: `radial-gradient(70% 60% at 50% 45%, color-mix(in srgb, ${look.color} 28%, transparent), transparent)`,
                     }}
                   >
                     {/* The key makes a newly picked character pop up. */}
-                    <BotAvatar key={look.kind} look={look} size={104} />
+                    <BotAvatar key={look.kind} look={look} size={128} />
+                    <p
+                      aria-hidden="true"
+                      className="max-w-full truncate text-body-lg font-semibold text-ink"
+                    >
+                      {name.trim() || "Your new bot"}
+                    </p>
                   </div>
-                  <div className="p-3 pt-0">
-                    <LookPicker value={look} onChange={setLook} />
-                  </div>
-                </div>
-                <div className="min-w-0 space-y-4">
                   <FormField
                     label="Name"
                     help="You can change all of this later."
@@ -138,6 +140,9 @@ export function CreateBotDialog({
                       <ModelPicker value={{ engine, model }} onChange={setPicked} />
                     </FormField>
                   ) : null}
+                </div>
+                <div className="settings-card min-w-0 rounded-2xl bg-menu p-3">
+                  <LookPicker value={look} onChange={setLook} />
                 </div>
               </div>
             </FormPart>

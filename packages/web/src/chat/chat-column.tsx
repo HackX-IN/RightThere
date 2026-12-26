@@ -35,6 +35,7 @@ import {
   useArtifacts,
   useSave,
 } from "../lib/api.ts";
+import { desktop } from "../lib/desktop.ts";
 import { needsSeparator, separatorTime } from "../lib/time.ts";
 import { moodOf } from "../shell/sidebar.tsx";
 import { WindowButtons } from "../shell/window-buttons.tsx";
@@ -115,6 +116,8 @@ export function ChatColumn(props: Props) {
           />
           <div className="flex items-center gap-3 md:hidden">
             <WindowButtons />
+            {/* A Mac draws its own buttons over this corner, and there is no chat list to hold them. */}
+            {desktop?.platform === "darwin" ? <span className="w-15 shrink-0" /> : null}
             <Button
               variant="floating"
               size="icon-lg"

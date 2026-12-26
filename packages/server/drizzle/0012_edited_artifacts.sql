@@ -1,0 +1,1 @@
+ALTER TABLE `artifacts` ADD `edited` integer DEFAULT false NOT NULL;

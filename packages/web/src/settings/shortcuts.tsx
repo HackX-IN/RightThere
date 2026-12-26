@@ -1,8 +1,9 @@
+import { mac } from "../lib/keys.ts";
 import { SettingsGroup, SettingsRow } from "./rows.tsx";
 
-const mac = navigator.platform.startsWith("Mac");
 export const MOD = mac ? "⌘" : "Ctrl";
 export const SHIFT = mac ? "⇧" : "Shift";
+const ALT = mac ? "⌥" : "Alt";
 
 const GROUPS = [
   {
@@ -12,7 +13,7 @@ const GROUPS = [
       { label: "Fold or unfold the chat list", keys: [MOD, "B"] },
       { label: "New chat with the same bot", keys: [MOD, SHIFT, "O"] },
       { label: "Open one of the first nine chats", keys: [MOD, "1–9"] },
-      { label: "Previous or next chat", keys: ["Alt", "↑↓"] },
+      { label: "Previous or next chat", keys: [ALT, "↑↓"] },
       { label: "Write a message", keys: [MOD, "J"] },
       { label: "Bot details", keys: [MOD, SHIFT, "D"] },
       { label: "Live work", keys: [MOD, SHIFT, "L"] },
