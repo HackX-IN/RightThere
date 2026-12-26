@@ -204,8 +204,8 @@ it("a bot can be told from the chat to ask before every tool", async () => {
   const { page } = await openApp();
   const add = page.getByRole("button", { name: "Add to message" });
   await add.click();
-  await page.getByRole("menuitem", { name: /Permission Auto/ }).click();
-  await page.getByRole("menuitemradio", { name: /Always ask/ }).click();
+  await page.getByRole("menuitem", { name: /Permission My rules/ }).click();
+  await page.getByRole("menuitemradio", { name: /^Always ask/ }).click();
   await page.reload();
   await add.click();
   await page.getByRole("menuitem", { name: /Permission Always ask/ }).waitFor();

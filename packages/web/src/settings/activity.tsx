@@ -13,6 +13,7 @@ type Entry = Awaited<ReturnType<typeof api.audit.list>>[number];
 
 const DECISIONS: Record<Entry["decision"], string> = {
   allowed: "Allowed by your rule",
+  auto: "Auto allowed it",
   asked: "Asked you",
   approved: "You approved",
   declined: "You declined",

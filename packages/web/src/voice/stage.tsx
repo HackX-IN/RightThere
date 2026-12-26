@@ -1,5 +1,5 @@
 // Adapted from OpenMausBot (https://github.com/milind-soni/openmausbot), commit 5998f3b, Apache-2.0. Changed for RightThere; see NOTICE.
-import { X } from "lucide-react";
+import { AudioLines, Info, X } from "lucide-react";
 import {
   type CSSProperties,
   type ReactNode,
@@ -36,7 +36,7 @@ export function Elapsed({ from }: { from: number }) {
     <span
       role="timer"
       aria-label="Time so far"
-      className="text-body-sm font-medium text-ink-secondary tabular-nums"
+      className="shrink-0 text-body-sm font-medium text-ink-secondary tabular-nums"
     >
       {hours ? `${hours}:` : ""}
       {two(Math.floor(seconds / 60) % 60)}:{two(seconds % 60)}
@@ -187,18 +187,29 @@ export function LiveBar({
   return (
     <section
       aria-label={title}
-      className="flex w-full animate-rise flex-wrap items-center gap-x-2 gap-y-1 rounded-xl border border-success/40 bg-panel px-3 py-2 text-body-sm shadow-lg"
+      className="elevated flex w-full animate-rise flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl p-2.5 text-body-sm"
     >
       <span
         aria-hidden="true"
-        className="size-2 shrink-0 animate-pulse rounded-full bg-success motion-reduce:animate-none"
-      />
-      <span className="min-w-0 truncate font-medium">{title}</span>
-      {startedAt ? <Elapsed from={startedAt} /> : null}
-      <span className="truncate text-ink-secondary">{status}</span>
-      <span className="ms-auto flex shrink-0 items-center gap-1">{children}</span>
+        className="grid size-10 shrink-0 place-items-center rounded-xl bg-success/15 text-success"
+      >
+        <AudioLines className="size-[18px] animate-pulse motion-reduce:animate-none" />
+      </span>
+      <span className="min-w-0 flex-1 basis-40">
+        <span className="block truncate font-semibold">{title}</span>
+        <span className="flex items-center gap-1.5 text-label text-ink-secondary">
+          <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-success" />
+          <span className="truncate">{status}</span>
+          {startedAt ? <Elapsed from={startedAt} /> : null}
+        </span>
+      </span>
+      <span className="ms-auto flex shrink-0 items-center gap-1.5">{children}</span>
       {hint ? (
-        <span role="status" className="w-full min-w-0 text-label text-warning">
+        <span
+          role="status"
+          className="flex w-full min-w-0 items-start gap-2 rounded-xl bg-warning/10 px-3 py-1.5 text-label text-warning"
+        >
+          <Info aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
           {hint}
         </span>
       ) : null}

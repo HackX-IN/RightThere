@@ -4,6 +4,7 @@ import {
   Camera,
   FileUp,
   Image,
+  ListChecks,
   Plus,
   ShieldCheck,
   Sparkles,
@@ -29,10 +30,16 @@ import {
 
 const ROW = "min-h-10 gap-3 rounded-lg px-2.5 [&>svg:first-child]:size-[18px]";
 const MODES = {
-  auto: {
+  smart: {
     label: "Auto",
-    about: "Looks things up freely. Asks before it changes anything.",
+    about:
+      "Looks on its own, and makes small changes you clearly asked for. Always asks before sending, deleting, buying or publishing.",
     icon: Zap,
+  },
+  auto: {
+    label: "My rules",
+    about: "Runs what you allowed for each tool. Asks for everything else.",
+    icon: ListChecks,
   },
   ask: { label: "Always ask", about: "Waits for your OK before every tool.", icon: ShieldCheck },
 } as const;
@@ -118,7 +125,7 @@ export function AddMenu({
         )}
         <DropdownMenuSub>
           <DropdownMenuSubTrigger className={ROW}>
-            {mode === "ask" ? <ShieldCheck /> : <Zap />}
+            {mode === "ask" ? <ShieldCheck /> : mode === "smart" ? <Zap /> : <ListChecks />}
             <Two title="Permission" about={mode ? MODES[mode].label : "Differs by bot"} />
           </DropdownMenuSubTrigger>
           <DropdownMenuSubContent className="w-72 rounded-2xl">
@@ -126,7 +133,7 @@ export function AddMenu({
               value={mode ?? ""}
               onValueChange={(next: keyof typeof MODES) => setMode.mutate(next)}
             >
-              {(["auto", "ask"] as const).map((id) => {
+              {(["smart", "auto", "ask"] as const).map((id) => {
                 const { label, about, icon: Icon } = MODES[id];
                 return (
                   <DropdownMenuRadioItem

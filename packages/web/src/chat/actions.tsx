@@ -1,6 +1,16 @@
 // Adapted from OpenMausBot (https://github.com/milind-soni/openmausbot), commit 5998f3b, Apache-2.0. Changed for RightThere; see NOTICE.
 import { useQuery } from "@tanstack/react-query";
-import { ChevronDown, Eye, PencilLine, ShieldCheck, TriangleAlert } from "lucide-react";
+import {
+  Check,
+  ChevronDown,
+  Clock,
+  Eye,
+  History,
+  PencilLine,
+  ShieldCheck,
+  TriangleAlert,
+  Zap,
+} from "lucide-react";
 import {
   createContext,
   type ReactNode,
@@ -113,19 +123,28 @@ function Value({ name, value }: { name: string; value: unknown }): ReactNode {
 
 const LABELS: Record<string, string> = { rule: "When", task: "What it does", url: "Link" };
 
+/** Short enough to sit beside its name. */
+const brief = (value: unknown) =>
+  typeof value !== "object" && String(value).length <= 64 && !String(value).includes("\n");
+
 /** What the owner is about to allow, whole and unshortened. */
 export function Input({ input }: { input: Action["input"] }) {
   const entries = Object.entries(input);
   if (entries.length === 0) return <p className="text-ink-secondary">No further details.</p>;
   return (
-    <dl className="space-y-2">
+    <dl className="divide-y divide-hairline">
       {entries.map(([name, value]) => (
-        <div key={name}>
-          <dt className="text-label text-ink-tertiary first-letter:uppercase">
+        <div
+          key={name}
+          className={`py-2 first:pt-0.5 last:pb-0.5 ${brief(value) ? "flex flex-wrap items-baseline gap-x-3" : ""}`}
+        >
+          <dt
+            className={`text-label text-ink-tertiary first-letter:uppercase ${brief(value) ? "w-20 shrink-0" : "mb-1"}`}
+          >
             {LABELS[name] ?? readable(name)}
           </dt>
           <dd
-            className={`whitespace-pre-wrap wrap-anywhere ${name === "code" ? "font-mono text-label" : ""}`}
+            className={`min-w-0 whitespace-pre-wrap wrap-anywhere ${brief(value) ? "flex-1 basis-40" : ""} ${name === "code" ? "font-mono text-label" : ""}`}
           >
             <Value name={name} value={value} />
           </dd>
@@ -154,10 +173,10 @@ function Whole({ children }: { children: ReactNode }) {
     };
   }, []);
   return (
-    <div className="mt-2.5 rounded-xl bg-ink/[0.045] text-body-sm">
+    <div className="mt-3 rounded-xl bg-ink/[0.04] text-body-sm shadow-[inset_0_0_0_0.5px_var(--hairline)]">
       <div
         ref={box}
-        className={`overflow-y-auto px-3 py-2 ${tall ? "max-h-[50dvh]" : "max-h-52"} ${more ? "[mask-image:linear-gradient(to_bottom,black_calc(100%-3rem),transparent)]" : ""}`}
+        className={`overflow-y-auto px-3.5 py-2.5 ${tall ? "max-h-[50dvh]" : "max-h-52"} ${more ? "[mask-image:linear-gradient(to_bottom,black_calc(100%-3rem),transparent)]" : ""}`}
       >
         {children}
       </div>
@@ -236,6 +255,23 @@ export function Actions({ message }: { message: Message }) {
           You have answered since this was written.
         </p>
       ) : null}
+      {message.steps
+        .filter((step) => step.auto)
+        .map((step, index) => (
+          <p
+            // biome-ignore lint/suspicious/noArrayIndexKey: steps are only ever added at the end.
+            key={index}
+            className="mt-1.5 flex h-8 w-fit max-w-full items-center gap-2 rounded-full bg-ink/[0.035] px-3 text-body-sm text-ink-secondary shadow-[inset_0_0_0_0.5px_var(--hairline)]"
+          >
+            <Zap aria-hidden="true" className="size-3.5 shrink-0" />
+            <span className="truncate">
+              {deed(step.source, step.tool).replace(/^./, (letter) => letter.toUpperCase())}
+            </span>
+            <span className="shrink-0 text-ink-tertiary">
+              {step.status === "done" ? "Done on Auto" : "Auto tried. It did not work"}
+            </span>
+          </p>
+        ))}
       {rows}
       {opened.map(({ id, input }) => (
         <CloseProgram key={id} id={id} name={String(input.program)} />
@@ -371,38 +407,42 @@ export function ApprovalBar({ waiting }: { waiting: ReturnType<typeof useWaiting
       onClickCapture={(event) => {
         answered = (event.target as Element).closest("[data-answer]") !== null;
       }}
-      className="elevated mb-2 animate-msg-in rounded-2xl px-4 pt-3 pb-3.5 text-ink"
+      className="elevated mb-2 animate-msg-in rounded-2xl p-3.5 text-ink outline-none focus-visible:outline-2 focus-visible:outline-focus"
     >
       <button
         type="button"
         aria-expanded={open}
         onClick={() => setOpen(!open)}
-        className="flex w-full items-start gap-2.5 rounded-lg text-start outline-none focus-visible:outline-2 focus-visible:outline-focus"
+        className="flex w-full items-center gap-3 rounded-lg text-start outline-none focus-visible:outline-2 focus-visible:outline-focus"
       >
-        {source ? (
-          <SourceLogo source={source} />
-        ) : (
-          <ShieldCheck
-            aria-hidden="true"
-            className="mt-0.5 size-[18px] shrink-0 text-ink-secondary"
-          />
-        )}
+        <span
+          aria-hidden="true"
+          className="grid size-10 shrink-0 place-items-center rounded-xl bg-ink/[0.06] text-ink-secondary"
+        >
+          {source ? <SourceLogo source={source} /> : <ShieldCheck className="size-[18px]" />}
+        </span>
         <span className="min-w-0 flex-1">
-          <span className="block text-body-sm text-ink-secondary">
-            {source ? sourceLabel(source) : readable(action.source)}
-            {action.step > 1 ? ` · Step ${action.step} of this task` : ""}
-            {waiting.length > 1 ? ` · 1 of ${waiting.length}` : ""} · Expires{" "}
-            <time dateTime={new Date(action.expiresAt).toISOString()} className="tabular-nums">
-              {until(action.expiresAt)}
-            </time>
-          </span>
-          <span className="block text-body-lg font-medium wrap-anywhere">
+          <span className="block text-body-lg leading-snug font-semibold wrap-anywhere">
             {action.bot} wants to {deed(action.source, action.tool)}
+          </span>
+          <span className="mt-0.5 flex flex-wrap items-center gap-x-3 text-label text-ink-tertiary">
+            <span>{source ? sourceLabel(source) : readable(action.source)}</span>
+            {action.step > 1 ? <span>Step {action.step} of this task</span> : null}
+            {waiting.length > 1 ? <span>1 of {waiting.length}</span> : null}
+            <span className="flex items-center gap-1">
+              <Clock aria-hidden="true" className="size-3" />
+              <span>
+                Expires{" "}
+                <time dateTime={new Date(action.expiresAt).toISOString()} className="tabular-nums">
+                  {until(action.expiresAt)}
+                </time>
+              </span>
+            </span>
           </span>
         </span>
         <ChevronDown
           aria-hidden="true"
-          className={`mt-1 size-4 shrink-0 text-ink-tertiary ${open ? "rotate-180" : ""}`}
+          className={`size-4 shrink-0 text-ink-tertiary transition-transform duration-150 motion-reduce:transition-none ${open ? "rotate-180" : ""}`}
         />
       </button>
       {open ? (
@@ -410,62 +450,69 @@ export function ApprovalBar({ waiting }: { waiting: ReturnType<typeof useWaiting
           <Input input={action.input} />
         </Whole>
       ) : null}
-      <p
-        className={`mt-2.5 flex items-start gap-1.5 text-body-sm ${risk === "lasting" ? "text-danger" : program ? "text-warning" : "text-ink-secondary"}`}
+      <div
+        className={`mt-2 flex items-start gap-2 rounded-xl px-3 py-2 text-body-sm ${risk === "lasting" ? "bg-danger/10 text-danger" : program ? "bg-warning/10 text-warning" : "bg-ink/[0.04] text-ink-secondary"}`}
       >
         <RiskIcon aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
-        {program ? PROGRAM : RISKS[risk]}
-      </p>
-      {action.source === "schedules" && action.tool === "add" ? (
-        <p className="mt-1 ps-5 text-body-sm text-ink-secondary">{SCHEDULE}</p>
-      ) : null}
+        <div>
+          <p>{program ? PROGRAM : RISKS[risk]}</p>
+          {action.source === "schedules" && action.tool === "add" ? (
+            <p className="text-ink-secondary">{SCHEDULE}</p>
+          ) : null}
+        </div>
+      </div>
       {problem ? (
         <p role="alert" className="mt-2 text-body-sm text-danger">
           {errorText(problem, "Could not do that.")}
         </p>
       ) : null}
-      <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
         <Button
-          variant="link"
-          className="me-auto h-auto p-0 text-label text-ink-secondary"
+          variant="ghost"
+          size="sm"
+          className="-ms-1 text-ink-secondary"
           onClick={() => seeActivity(action.bot)}
         >
+          <History aria-hidden="true" />
           Past activity
         </Button>
-        <Button
-          data-answer
-          variant="outline"
-          disabled={busy}
-          className="text-danger"
-          aria-keyshortcuts="Escape"
-          title="Deny (Esc while on this card)"
-          onClick={() => decline.mutate(action.id)}
-        >
-          Deny
-        </Button>
-        {harmless && action.source !== "apps" ? (
+        <div className="ms-auto flex flex-wrap items-center justify-end gap-2">
           <Button
             data-answer
             variant="outline"
-            disabled={busy || !settled}
-            onClick={() => always.mutate(action.id)}
+            disabled={busy}
+            className="text-danger"
+            aria-keyshortcuts="Escape"
+            title="Deny (Esc while on this card)"
+            onClick={() => decline.mutate(action.id)}
           >
-            Always allow
+            Deny
           </Button>
-        ) : null}
-        {risk === "look" ? (
-          <Button
-            data-answer
-            variant="outline"
-            disabled={busy || !settled}
-            onClick={() => forTask.mutate(action.id)}
-          >
-            Allow for this task
+          {harmless && action.source !== "apps" ? (
+            <Button
+              data-answer
+              variant="outline"
+              disabled={busy || !settled}
+              onClick={() => always.mutate(action.id)}
+            >
+              Always allow
+            </Button>
+          ) : null}
+          {risk === "look" ? (
+            <Button
+              data-answer
+              variant="outline"
+              disabled={busy || !settled}
+              onClick={() => forTask.mutate(action.id)}
+            >
+              Allow for this task
+            </Button>
+          ) : null}
+          <Button data-answer disabled={busy || !settled} onClick={() => approve.mutate(action.id)}>
+            <Check aria-hidden="true" />
+            Allow once
           </Button>
-        ) : null}
-        <Button data-answer disabled={busy || !settled} onClick={() => approve.mutate(action.id)}>
-          Allow once
-        </Button>
+        </div>
       </div>
     </section>
   );

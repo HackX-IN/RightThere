@@ -1,6 +1,14 @@
 import { createHash } from "node:crypto";
 import type { ToolResult, Tools } from "@rightthere/llm";
 import { and, asc, desc, eq, gt, inArray, lt } from "drizzle-orm";
+import {
+  autoKind,
+  MAX_AUTO_CHANGES,
+  REVIEW_SYSTEM,
+  type Review,
+  reviewPrompt,
+  saysYes,
+} from "./auto.ts";
 import type { Db } from "./db.ts";
 import type { Events } from "./events.ts";
 import { LiveWork } from "./live-work.ts";
@@ -69,6 +77,9 @@ export function onlyLooks({ source, tool }: { source: string; tool: string }): b
     name,
   );
 }
+/** For the second model of Auto. After this the owner is asked. */
+const REVIEW_MS = 45_000;
+
 export class ToolboxError extends Error {
   override name = "ToolboxError";
 }
@@ -91,6 +102,9 @@ export class Toolbox {
   readonly #running = new Set<Promise<unknown>>();
   /** Looking that the owner allowed until their next message. Forgotten on a restart, which asks again. */
   readonly #forTask = new Map<string, number>();
+  /** Changes that Auto made in one reply, so it cannot repeat one or go on without end. */
+  readonly #auto = new Map<number, string[]>();
+  #review: Review | undefined;
   readonly work: LiveWork;
 
   constructor(db: Db, events: Events, open: (row: SourceRow) => Promise<ToolSource>) {
@@ -98,6 +112,11 @@ export class Toolbox {
     this.#events = events;
     this.#open = open;
     this.work = new LiveWork(events);
+  }
+
+  /** Without a second model, Auto only looks. */
+  useReviewer(review: Review): void {
+    this.#review = review;
   }
 
   /** After a restart: what was running may have happened, so it is never started again. */
@@ -181,7 +200,8 @@ export class Toolbox {
 
   /** What one bot may ask for during one reply. */
   forReply(caller: Caller, signal: AbortSignal): Tools {
-    const asksAlways = this.#asksAlways(caller.bot.id);
+    const permission = this.#permission(caller.bot.id);
+    const asksAlways = permission === "ask";
     const all = this.#toolsOf(caller.bot.id);
     const offered = new Map(all.map((entry) => [nameFor(entry), entry]));
     const shelved = shelve(all);
@@ -190,7 +210,7 @@ export class Toolbox {
       description:
         tool.rule === "allow" && !asksAlways && !everyTime(source)
           ? tool.description
-          : `${tool.description}\n\nNeeds the owner's approval each time.`,
+          : `${tool.description}\n\n${permission === "smart" && !everyTime(source) ? "May wait for the owner's approval. Call it, and the answer says which." : "Needs the owner's approval each time."}`,
       inputSchema: tool.inputSchema,
     });
     return {
@@ -254,30 +274,8 @@ export class Toolbox {
       lookedBefore ||
       (tool.rule === "allow" && !this.#asksAlways(caller.bot.id) && !everyTime(source))
     ) {
-      const id = this.#log({
-        ...audit,
-        decision: "allowed",
-        by: lookedBefore ? "owner, for this task" : "rule",
-        result: "started",
-      });
-      const finish = this.work.start(caller.threadId, {
-        messageId: caller.messageId,
-        botId: caller.bot.id,
-        bot: caller.bot.name,
-        source: source.name,
-        tool: name,
-        input: checked,
-      });
-      const { status, result } = await this.#run(source.id, tool, checked, caller.bot.id, signal);
-      finish(status, result);
-      this.#db.update(auditLog).set({ result: status }).where(eq(auditLog.id, id)).run();
-      this.#remember(caller.messageId, {
-        source: source.name,
-        tool: name,
-        about: stepAbout(source.kind === "builtin" && source.name === "browser", checked, result),
-        status,
-      });
-      return { text: outside(source.name, result), isError: status !== "done" };
+      const by = lookedBefore ? "owner, for this task" : "rule";
+      return this.#runNow(caller, source, tool, checked, signal, { decision: "allowed", by });
     }
 
     // Nobody should be asked to allow what cannot work.
@@ -293,6 +291,9 @@ export class Toolbox {
       return refuse(
         "This exact action was already done for what the owner asked. Do not repeat it. Go on with the next step, or if it really is needed twice, say so and let the owner answer.",
       );
+    }
+    if (await this.#autoMay(caller, source, tool, checked, signal)) {
+      return this.#runNow(caller, source, tool, checked, signal, { decision: "auto", by: "Auto" });
     }
     const waiting = this.#db
       .select()
@@ -332,6 +333,98 @@ export class Toolbox {
     return {
       text: "This has NOT been done. It is waiting for the owner's approval, and you will get the result in a new message if they approve. Say briefly what is waiting, do what does not depend on it, and finish your reply. Do not call this tool again for the same thing.",
     };
+  }
+
+  /** Whether the Auto permission lets this run now. Any doubt or error means that it waits. */
+  async #autoMay(
+    caller: Caller,
+    source: SourceRow,
+    tool: typeof tools.$inferSelect,
+    input: Record<string, unknown>,
+    signal: AbortSignal,
+  ): Promise<boolean> {
+    if (this.#permission(caller.bot.id) !== "smart") return false;
+    const via = this.#db
+      .select({ via: messages.via })
+      .from(messages)
+      .where(eq(messages.id, caller.messageId))
+      .get()?.via;
+    // In a meeting other people speak, and nobody is watching the chat.
+    if (via !== "app" && via !== "telegram" && via !== "schedule") return false;
+    const looks = onlyLooks({ source: source.name, tool: tool.name });
+    const kind = autoKind(source, tool, input, looks);
+    if (kind === "look") return true;
+    if (kind !== "check" || !this.#review) return false;
+    const done = this.#auto.get(caller.messageId) ?? [];
+    const key = JSON.stringify([source.id, tool.name, input]);
+    if (done.length >= MAX_AUTO_CHANGES || done.includes(key)) return false;
+    const said = this.#db
+      .select({ text: messages.text })
+      .from(messages)
+      .where(
+        and(
+          eq(messages.threadId, caller.threadId),
+          eq(messages.author, "owner"),
+          inArray(messages.via, ["app", "telegram", "schedule"]),
+        ),
+      )
+      .orderBy(desc(messages.id))
+      .limit(5)
+      .all()
+      .map(({ text }) => text.slice(0, 2_000))
+      .reverse();
+    if (said.length === 0) return false;
+    try {
+      const answer = await this.#review(
+        caller.bot.id,
+        REVIEW_SYSTEM,
+        reviewPrompt(said, { app: source.name, tool: tool.name, input }),
+        AbortSignal.any([signal, AbortSignal.timeout(REVIEW_MS)]),
+      );
+      if (!saysYes(answer)) return false;
+    } catch {
+      return false;
+    }
+    // The owner may have changed their mind while the second model was thinking.
+    if (signal.aborted || this.#permission(caller.bot.id) !== "smart") return false;
+    this.#auto.set(caller.messageId, [...done, key]);
+    return true;
+  }
+
+  async #runNow(
+    caller: Caller,
+    source: SourceRow,
+    tool: typeof tools.$inferSelect,
+    checked: Record<string, unknown>,
+    signal: AbortSignal,
+    how: { decision: "allowed" | "auto"; by: string },
+  ): Promise<ToolResult> {
+    const name = tool.name;
+    const audit = { bot: caller.bot.name, source: source.name, tool: name };
+    const id = this.#log({
+      ...audit,
+      ...how,
+      result: "started",
+    });
+    const finish = this.work.start(caller.threadId, {
+      messageId: caller.messageId,
+      botId: caller.bot.id,
+      bot: caller.bot.name,
+      source: source.name,
+      tool: name,
+      input: checked,
+    });
+    const { status, result } = await this.#run(source.id, tool, checked, caller.bot.id, signal);
+    finish(status, result);
+    this.#db.update(auditLog).set({ result: status }).where(eq(auditLog.id, id)).run();
+    this.#remember(caller.messageId, {
+      source: source.name,
+      tool: name,
+      about: stepAbout(source.kind === "builtin" && source.name === "browser", checked, result),
+      status,
+      ...(how.decision === "auto" && { auto: true }),
+    });
+    return { text: outside(source.name, result), isError: status !== "done" };
   }
 
   /** Whether an approved action ran since the owner last wrote here, so a task is under way. */
@@ -642,12 +735,17 @@ export class Toolbox {
 
   /** True unless the bot is known and set to follow the rules of its tools. */
   #asksAlways(botId: string): boolean {
+    return this.#permission(botId) === "ask";
+  }
+
+  /** A bot that cannot be read is treated as the strictest one. */
+  #permission(botId: string): "ask" | "auto" | "smart" {
     const row = this.#db
       .select({ permission: bots.permission })
       .from(bots)
       .where(eq(bots.id, botId))
       .get();
-    return row?.permission !== "auto";
+    return row?.permission ?? "ask";
   }
 
   #botName(id: string | null): string {

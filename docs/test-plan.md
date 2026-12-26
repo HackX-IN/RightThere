@@ -134,3 +134,5 @@ Settings, Diagnostics with it. Do not include keys or private messages.
 | N2  | Ask for a task with two approvals                             | The second card says "Step 2 of this task"           |
 | N3  | Have a schedule due today, turn off background running, close | It asks; "Keep running" keeps the window             |
 | N4  | Let a bot open Calculator, then press "Close Calculator"      | Only that window closes; one you opened before stays |
+| N5  | Set a bot to Auto and ask it to make a note or calendar entry | It is done, and the chat shows "Done on Auto"        |
+| N6  | On Auto, ask it to send an email                              | The approval card appears                            |

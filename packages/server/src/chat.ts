@@ -100,6 +100,9 @@ export class Chat {
     this.#engines = engines;
     this.#events = events;
     this.#toolbox = toolbox;
+    toolbox.useReviewer((botId, system, prompt, signal) =>
+      this.quick(botId, system, prompt, signal),
+    );
   }
 
   /**

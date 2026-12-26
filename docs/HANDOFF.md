@@ -17,6 +17,12 @@ program (decision 38) instead of keeping a list, and may open one by its Start m
 
 ## Proven, and how
 
+- **Auto permission (decision 45):** unit tests with a stand-in model cover running,
+  refusing and errors. Never tried with a real app that changes something. Not in the installed app.
+
+- **New look of the approval card and the note-taking bar (26 December):** looked at on
+  preview screens, dark and light, wide and phone. Not in the installed app.
+
 - **Card, quit and close (26 December, from source):** "Past activity" in a browser journey; the quit
   warning in the real desktop app on throwaway data, both buttons; closing on the real Windows Calculator,
   where the window that was already open stayed. "Close" and the step number on made-up data only.

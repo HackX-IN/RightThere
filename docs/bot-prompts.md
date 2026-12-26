@@ -93,3 +93,9 @@ does not reveal private memory in a meeting.
 With more than 40 tools, the largest connected apps are left out of the list. The bot gets `find_tools`
 (what do you want to do?) and `use_tool` (run what was found) in their place; both stand in `toolbox.ts`.
 A voice message carries the note that a computer wrote it down and that a word may be wrong.
+
+## Auto
+
+A bot on Auto reads under each tool that the call may wait for the owner. The second model gets only
+the fixed rules in `auto.ts`, the owner's last five messages and the action, wrapped as outside text.
+It answers YES or NO.

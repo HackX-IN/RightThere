@@ -33,7 +33,7 @@ export const bots = sqliteTable("bots", {
   /** How hard the model thinks. null leaves it to the provider. */
   effort: text(),
   /** "ask": every tool call waits for the owner, whatever the rule of the tool says. */
-  permission: text({ enum: ["auto", "ask"] })
+  permission: text({ enum: ["ask", "auto", "smart"] })
     .notNull()
     .default("auto"),
   voice: text({ mode: "json" }).$type<Voice>().notNull().default({ kind: "system", name: "" }),
@@ -95,7 +95,7 @@ export const messages = sqliteTable(
       .default([]),
     /** The tools that ran without asking. Without them a bot doubts what it looked up itself. */
     steps: text({ mode: "json" })
-      .$type<{ source: string; tool: string; about: string; status: string }[]>()
+      .$type<{ source: string; tool: string; about: string; status: string; auto?: boolean }[]>()
       .notNull()
       .default([]),
     inputTokens: integer().notNull().default(0),
@@ -318,7 +318,9 @@ export const auditLog = sqliteTable(
     bot: text().notNull(),
     source: text().notNull(),
     tool: text().notNull(),
-    decision: text({ enum: ["allowed", "asked", "approved", "declined", "blocked"] }).notNull(),
+    decision: text({
+      enum: ["allowed", "auto", "asked", "approved", "declined", "blocked"],
+    }).notNull(),
     /** Who decided: a rule, or the owner and where they answered. */
     by: text().notNull(),
     result: text({ enum: ["none", "started", "done", "failed", "unknown"] }).notNull(),

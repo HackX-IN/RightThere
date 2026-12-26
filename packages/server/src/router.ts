@@ -199,9 +199,9 @@ export const router = {
         });
         context.events.changed();
       }),
-    /** "ask" makes every tool call of this bot wait for the owner. It never loosens a tool's rule. */
+    /** "ask": every tool call waits. "auto": the rules of each tool. "smart": Auto, see `auto.ts`. */
     setPermission: base
-      .input(z.object({ id, permission: z.enum(["auto", "ask"]) }))
+      .input(z.object({ id, permission: z.enum(["ask", "auto", "smart"]) }))
       .handler(({ context: { db, events }, input: { id: botId, permission } }) => {
         const changed = db.update(bots).set({ permission }).where(eq(bots.id, botId)).run();
         if (!changed.changes) throw new ORPCError("NOT_FOUND");
