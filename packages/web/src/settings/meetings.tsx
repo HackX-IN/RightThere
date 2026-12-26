@@ -1,4 +1,3 @@
-import { APPS, type CatalogApp } from "@rightthere/server/app-catalog";
 import { useQuery } from "@tanstack/react-query";
 import { NotebookPen, Video } from "lucide-react";
 import { useState } from "react";
@@ -6,7 +5,6 @@ import { BotAvatar, readLook } from "../bots/avatar.tsx";
 import {
   api,
   type Bot,
-  errorText,
   isLive,
   type Meeting,
   useBots,
@@ -14,21 +12,11 @@ import {
   useSave,
   useVoice,
 } from "../lib/api.ts";
-import { AppLogo } from "../ui/app-logo.tsx";
 import { Button } from "../ui/button.tsx";
 import { ConfirmInline } from "../ui/confirm-inline.tsx";
-import { FormLink } from "../ui/form.tsx";
-import { OptionSelect } from "../ui/option-select.tsx";
 import { EmptyState } from "../ui/scene.tsx";
 import { TranscriptLine } from "../voice/stage.tsx";
-import { useConnect, waitingText } from "./connect.ts";
-import {
-  SettingsCard,
-  SettingsGroup,
-  SettingsListRow,
-  SettingsRow,
-  SettingsSwitchRow,
-} from "./rows.tsx";
+import { SettingsCard, SettingsGroup, SettingsListRow, SettingsRow } from "./rows.tsx";
 import { Subpage } from "./subpage.tsx";
 
 export type { Meeting } from "../lib/api.ts";
@@ -84,11 +72,6 @@ export function MeetingSettings({
         </SettingsGroup>
       ) : null}
       <BotAccounts />
-      <FromCalendar
-        bots={bots.data ?? []}
-        planned={meetings.data?.filter(({ status }) => status === "planned") ?? []}
-        deaf={deaf}
-      />
       {meetings.data?.length === 0 || meetings.isError ? (
         <SettingsCard>
           <EmptyState
@@ -152,175 +135,21 @@ export function MeetingSettings({
   );
 }
 
-const CALENDAR = APPS.find(({ id }) => id === "calendar") as CatalogApp;
-
-/** The owner's next meetings. One switch sends a bot, so that no link has to be copied. */
 type Site = "meet" | "clickup";
-const siteOf = (url: string): Site =>
-  url.startsWith("https://app.clickup.com/") ? "clickup" : "meet";
-
-const ACCOUNTS: Record<Site, { label: string; meeting: string; needed: string; how: string }> = {
+const ACCOUNTS: Record<Site, { label: string; needed: string; how: string }> = {
   meet: {
     label: "Google, for Meet",
-    meeting: "Google Meet",
     needed:
       "Meet turns away a bot without an account. Use a spare Google account, named like “Sam's AI assistant”.",
     how: "Sign in to Google in the Chrome window, then close that window.",
   },
   clickup: {
     label: "ClickUp, for SyncUps",
-    meeting: "ClickUp SyncUp",
     needed:
       "Invite the bot's account to the channel, and name its profile as an AI assistant. “Continue with Google” uses the account above.",
     how: "Sign in to ClickUp in the Chrome window, then close that window.",
   },
 };
-
-function FromCalendar({ bots, planned, deaf }: { bots: Bot[]; planned: Meeting[]; deaf: boolean }) {
-  const accounts = useAccounts();
-  const { source, state, tooLittle, url, problem, start, cancel } = useConnect(CALENDAR);
-  const [chosen, setChosen] = useState("");
-  const upcoming = useQuery({
-    queryKey: ["upcoming", source?.id],
-    queryFn: ({ signal }) => api.meetings.upcoming(undefined, { signal }),
-    enabled: source !== undefined,
-    staleTime: 60_000,
-  });
-  const bot = bots.find(({ id }) => id === chosen) ?? bots[0];
-  const send = useSave((next: { title: string; url: string; startsAt: number }) =>
-    api.meetings.add({ ...next, botId: bot?.id ?? "", speaks: false }),
-  );
-  const call = useSave((ids: string[]) =>
-    Promise.all(ids.map((id) => api.meetings.remove({ id }))),
-  );
-  const waiting = state === "waiting";
-  if (!source || waiting) {
-    return (
-      <SettingsGroup title="From your calendar">
-        <SettingsRow
-          leading={<AppLogo id="calendar" />}
-          label="Google Calendar"
-          description={
-            waiting
-              ? waitingText(CALENDAR, tooLittle)
-              : state === "unavailable"
-                ? "One click needs Claude Code, signed in on this computer. Connectors has the longer way."
-                : (problem ?? "Connect it once. Your next Meet meetings appear here.")
-          }
-          control={
-            waiting ? (
-              <span className="flex items-center gap-2">
-                {url ? <FormLink href={url}>Open the page again</FormLink> : null}
-                <Button variant="secondary" size="sm" onClick={cancel}>
-                  Cancel
-                </Button>
-              </span>
-            ) : (
-              <Button size="sm" disabled={state === "busy"} onClick={() => void start()}>
-                {state === "busy" ? "Connecting…" : "Connect"}
-              </Button>
-            )
-          }
-        />
-      </SettingsGroup>
-    );
-  }
-  const answer = upcoming.data;
-  const list = answer?.state === "ok" ? answer.meetings : [];
-  const trouble =
-    (send.error && errorText(send.error, "Could not plan it.")) ||
-    (call.error && errorText(call.error, "Could not call it off.")) ||
-    (answer?.state === "problem" && answer.problem) ||
-    (upcoming.isError && "Could not read your calendar.");
-  return (
-    <SettingsGroup
-      title="From your calendar"
-      action={
-        <Button
-          variant="ghost"
-          size="sm"
-          disabled={upcoming.isFetching}
-          onClick={() => void upcoming.refetch()}
-        >
-          {upcoming.isFetching ? "Looking…" : "Look again"}
-        </Button>
-      }
-    >
-      {bots.length > 1 && list.length > 0 ? (
-        <SettingsRow
-          label="Who joins"
-          control={
-            <OptionSelect
-              aria-label="Who joins"
-              size="sm"
-              className="w-36"
-              value={bot?.id ?? ""}
-              options={bots.map(({ id, name }) => ({ value: id, label: name }))}
-              onValueChange={setChosen}
-            />
-          }
-        />
-      ) : null}
-      {list.map((event) => {
-        const at = new Date(event.startsAt).toLocaleString([], {
-          weekday: "long",
-          day: "numeric",
-          month: "short",
-          hour: "2-digit",
-          minute: "2-digit",
-        });
-        // Without its own account a bot cannot come into Meet, so there is nothing to switch on.
-        if (!accounts?.[siteOf(event.url)].signedIn) {
-          return (
-            <SettingsRow
-              key={event.id}
-              label={event.title}
-              description={`${at} · ${ACCOUNTS[siteOf(event.url)].meeting}. Sign in the account for it above to send it.`}
-              control={<FormLink href={event.url}>Open</FormLink>}
-            />
-          );
-        }
-        const plans = planned.filter(
-          (meeting) => meeting.url === event.url && meeting.startsAt === event.startsAt,
-        );
-        return (
-          <SettingsSwitchRow
-            key={event.id}
-            label={event.title}
-            description={`${at} · ${ACCOUNTS[siteOf(event.url)].meeting}`}
-            checked={plans.length > 0}
-            disabled={deaf || !bot || send.isPending || call.isPending}
-            onCheckedChange={(on) =>
-              on
-                ? send.mutate({ title: event.title, url: event.url, startsAt: event.startsAt })
-                : call.mutate(plans.map(({ id }) => id))
-            }
-          />
-        );
-      })}
-      {trouble ? (
-        <SettingsRow
-          label={
-            <span role="alert" className="text-danger">
-              {trouble}
-            </span>
-          }
-        />
-      ) : null}
-      {!trouble && list.length === 0 ? (
-        <SettingsRow
-          label={
-            <span className="text-ink-secondary">
-              {upcoming.isPending
-                ? "Reading your calendar…"
-                : "No Meet meeting in the next seven days"}
-            </span>
-          }
-        />
-      ) : null}
-    </SettingsGroup>
-  );
-}
 
 function useAccounts() {
   return useQuery({

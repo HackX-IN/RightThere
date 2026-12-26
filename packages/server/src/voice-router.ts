@@ -1,6 +1,5 @@
 import { eq } from "drizzle-orm";
 import { z } from "zod";
-import { upcomingMeetings } from "./calendar.ts";
 import { listenFields, meetingFields } from "./meetings.ts";
 import { base, id, requireRow } from "./rpc.ts";
 import { bots } from "./schema.ts";
@@ -61,8 +60,6 @@ export const voiceRoutes = {
 
 export const meetingRoutes = {
   list: base.handler(({ context: { meetings } }) => meetings.list()),
-  /** From the owner's calendar, when it is connected. */
-  upcoming: base.handler(({ context: { toolbox }, signal }) => upcomingMeetings(toolbox, signal)),
   /** The accounts that the bot joins meetings with. */
   accounts: base.handler(({ context: { meetings } }) => {
     const none = { signedIn: false, signingIn: false };

@@ -5,7 +5,7 @@ Snapshot of the work. Rewrite it with the `handoff` skill; do not append to it.
 ## Now
 
 **Phases 1 to 5 are built**, and on 26 December 2026 the owner added ClickUp meetings, separate bot
-sign-ins, several accounts per app and Composio (decisions 48 to 51). The newest build is installed on the
+sign-ins and Composio as the only source of apps (decisions 48 to 53). The newest build is installed on the
 owner's PC with their data kept. Private repository: https://github.com/HackX-IN/RightThere. Nothing is
 released. Mac testing is 27 December.
 
@@ -17,8 +17,7 @@ released. Mac testing is 27 December.
 
 - **Google Meet:** the bot joined with its own account, heard through captions and answered aloud.
 - **ClickUp SyncUp, from the app:** joined with its face, answered and answered a follow-up, left once alone.
-- Telegram with an approval, microphone notes, a voice message, ClickUp and Calendar connectors, Notion
-  sign-in, one Codex chat, paste and drag-and-drop (the owner's tests).
+- Telegram with an approval, microphone notes, a voice message, one Codex chat, paste and drag-and-drop (the owner's tests).
 
 ## Built, not tried for real
 
@@ -26,7 +25,7 @@ released. Mac testing is 27 December.
   while keeping the other has never run.
 - The ClickUp chat notice from the app (it posted from a test script).
 - Leaving a Meet with Leave, a lost network, breakout rooms, a sleeping PC, an expired sign-in.
-- A second account of an app, the shared Google client, and Composio's sign-in and tools.
+- Composio: its sign-in, its tools, and Connect on an app (its answer’s shape is not published).
 - The bot's picture in Meet. Hindi and Tamil captions: they are set to English.
 - Speech: Tamil hearing and paid voices. Nobody has judged the sound.
 - Real Anthropic API, OpenAI, Gemini, OpenRouter, local model servers, ElevenLabs, Activepieces, hosting.
@@ -36,8 +35,7 @@ released. Mac testing is 27 December.
 
 1. One real call in Meet and one SyncUp: sign in, notice posted, Leave button.
 2. Faster replies in meetings: they take several seconds.
-3. The owner asked for one-click Google without Claude: a shared RightThere client (Desktop type). It needs
-   the owner to create it; Google's review is needed past 100 users, and Gmail may need a paid assessment.
+3. Old direct connections are removed at the first start of this build; the calendar list is gone.
 4. Listening along (Settings and the + menu) was to be removed once bots attend real meetings. They do in
    Meet and ClickUp, but it is the only way for Zoom: ask before removing.
 5. Then `docs/release.md`: signing, and the commits carry the owner's private email address.

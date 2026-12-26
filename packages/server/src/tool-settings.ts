@@ -1,12 +1,10 @@
-import type { ClaudeConnectors } from "@rightthere/llm";
 import { and, asc, eq, inArray } from "drizzle-orm";
-import { APPS, appOf, type CatalogApp } from "./app-catalog.ts";
-import { ClaudeAppSource, lacksPermission } from "./claude-app.ts";
+import { COMPOSIO, isComposio } from "./app-catalog.ts";
 import type { Db } from "./db.ts";
 import { guardedFetch, isLocalHost } from "./guarded-fetch.ts";
 import { McpSource, readPrograms } from "./mcp.ts";
 import { OpenApiSource, readOpenApi } from "./openapi.ts";
-import { bots, botToolSources, toolSources, tools } from "./schema.ts";
+import { bots, botToolSources, settings, toolSources, tools } from "./schema.ts";
 import type { SignIns } from "./sign-in.ts";
 import { NotStartedError, type ToolSource } from "./tool-source.ts";
 import { type SourceRow, type Toolbox, ToolboxError } from "./toolbox.ts";
@@ -20,7 +18,6 @@ export function sourceOpener(
   signIns: SignIns,
   dataDir: string,
   builtins: Record<string, ToolSource> = {},
-  connectors?: ClaudeConnectors,
 ) {
   return async ({ id, kind, target, description }: SourceRow): Promise<ToolSource> => {
     if (kind === "builtin") {
@@ -29,9 +26,7 @@ export function sourceOpener(
       return part;
     }
     if (kind === "claude") {
-      const app = appOf({ kind, target });
-      if (!app || !connectors) throw new NotStartedError("This app is not available here.");
-      return new ClaudeAppSource(app, connectors);
+      throw new NotStartedError("This connection is no longer offered. Connect it with Composio.");
     }
     if (kind === "program") {
       const programs = await readPrograms(dataDir);
@@ -74,16 +69,23 @@ export async function addBuiltins(db: Db, toolbox: Toolbox, names: string[]): Pr
   }
 }
 
-/** The vault's name for the owner's own Google client. */
-const GOOGLE_CLIENT = "google.client";
-const CLAUDE_APPS_PAGE = "https://claude.ai/customize/connectors";
+export type Connecting = { state: "connected"; id: string } | { state: "sign_in"; url: string };
 
-export type Connecting =
-  | { state: "connected"; id: string }
-  /** `tooLittle`: it is connected, but without the permissions that the bots need. */
-  | { state: "sign_in"; url: string; tooLittle?: boolean }
-  /** There is no signed-in Claude Code here, so the owner needs the longer way. */
-  | { state: "unavailable" };
+/**
+ * The apps that could once be connected directly, by the name and address that one press gave them.
+ * Used once, to disconnect them (decision 53).
+ */
+const DIRECT: Record<string, string> = {
+  gmail: "https://gmailmcp.googleapis.com/mcp/v1",
+  calendar: "https://calendarmcp.googleapis.com/mcp/v1",
+  drive: "https://drivemcp.googleapis.com/mcp/v1",
+  notion: "https://mcp.notion.com/mcp",
+  granola: "https://mcp.granola.ai/mcp",
+  linear: "https://mcp.linear.app/mcp",
+  clickup: "https://mcp.clickup.com/mcp",
+  github: "https://api.githubcopilot.com/mcp/",
+};
+const RETIRED = "apps-through-composio";
 
 /** What the owner can set up. Bots have no way to reach any of this. */
 export class ToolSettings {
@@ -92,22 +94,13 @@ export class ToolSettings {
   readonly #toolbox: Toolbox;
   readonly #signIns: SignIns;
   readonly #dataDir: string;
-  readonly #connectors: ClaudeConnectors | undefined;
 
-  constructor(
-    db: Db,
-    vault: Vault,
-    toolbox: Toolbox,
-    signIns: SignIns,
-    dataDir: string,
-    connectors?: ClaudeConnectors,
-  ) {
+  constructor(db: Db, vault: Vault, toolbox: Toolbox, signIns: SignIns, dataDir: string) {
     this.#db = db;
     this.#vault = vault;
     this.#toolbox = toolbox;
     this.#signIns = signIns;
     this.#dataDir = dataDir;
-    this.#connectors = connectors;
   }
 
   list() {
@@ -149,20 +142,11 @@ export class ToolSettings {
     target: string;
     description?: string | undefined;
     key?: string | undefined;
-    client?: { id: string; secret: string } | undefined;
   }): Promise<string> {
     const target = input.kind === "program" ? input.target : serverAddress(input.target);
     if (input.kind === "openapi") readOpenApi(input.description ?? "");
     if (input.kind === "program" && !Object.hasOwn(await readPrograms(this.#dataDir), target)) {
       throw new ToolboxError("This program is not in the list of allowed programs.");
-    }
-    // The owner creates one Google client and every Google app and account uses it.
-    const google = input.kind === "mcp" && new URL(target).hostname.endsWith(".googleapis.com");
-    let client = input.client;
-    if (google && !client) {
-      const saved = this.#vault.get(GOOGLE_CLIENT);
-      if (!saved) throw new ToolboxError("Enter your Google client ID first.");
-      client = JSON.parse(saved) as { id: string; secret: string };
     }
     const row = this.#db
       .insert(toolSources)
@@ -170,62 +154,39 @@ export class ToolSettings {
       .returning()
       .get();
     if (input.key) this.#vault.set(`tool.${row.id}.key`, input.key);
-    if (client) this.#signIns.saveClient(row.id, client.id, client.secret);
-    if (google && input.client) this.#vault.set(GOOGLE_CLIENT, JSON.stringify(input.client));
     return row.id;
   }
 
   /**
-   * Connects an app of the catalog in one step. Answers with a page when the owner still has to sign
-   * in there; asking again afterwards finishes it. A new app is on for every bot, and its tools ask.
+   * Connects Composio. Answers with a page when the owner still has to sign in there; asking again
+   * afterwards finishes it. It is on for every bot, and its tools ask.
    */
-  async connect(appId: string, origin: string, signal?: AbortSignal): Promise<Connecting> {
-    const app = APPS.find(({ id }) => id === appId);
-    if (app?.access === "claude") return this.#connectClaude(app, signal);
-    if (app?.access !== "sign-in") throw new ToolboxError("This app needs its own steps.");
-    const old = this.#find("mcp", app.address);
+  async connect(origin: string, signal?: AbortSignal): Promise<Connecting> {
+    const old = this.#db
+      .select()
+      .from(toolSources)
+      .where(and(eq(toolSources.kind, "mcp"), eq(toolSources.target, COMPOSIO.address)))
+      .get()?.id;
     if (old && this.#db.select().from(tools).where(eq(tools.sourceId, old)).get()) {
       return { state: "connected", id: old };
     }
-    const id = old ?? this.#addApp(app, "mcp", app.address);
-    const url = await this.#signIns.start(id, app.address, origin);
+    const id = old ?? this.#addComposio();
+    const url = await this.#signIns.start(id, COMPOSIO.address, origin);
     if (url) return { state: "sign_in", url };
     await this.refresh(id, signal);
     return { state: "connected", id };
   }
 
-  async #connectClaude(app: CatalogApp, signal?: AbortSignal): Promise<Connecting> {
-    const connectors = this.#connectors;
-    if (!connectors) return { state: "unavailable" };
-    // What was connected a moment ago is seen only after a new start.
-    await connectors.restart();
-    const all = await connectors.list(undefined, signal).catch(() => undefined);
-    if (!all) return { state: "unavailable" };
-    const listed = all.some(({ name }) => name === app.name)
-      ? (await connectors.list(app.name, signal)).find(({ name }) => name === app.name)
-      : undefined;
-    if (listed?.state !== "connected") return { state: "sign_in", url: CLAUDE_APPS_PAGE };
-    const probe = app.tools?.probe ?? "";
-    // Looks only whether the service lets us read. The answer is thrown away.
-    const tried = await connectors.call(app.name, probe, {}, signal);
-    if (lacksPermission(tried)) {
-      return { state: "sign_in", url: CLAUDE_APPS_PAGE, tooLittle: true };
-    }
-    const id = this.#find("claude", app.id) ?? this.#addApp(app, "claude", app.id);
-    await this.refresh(id, signal);
-    return { state: "connected", id };
-  }
-
-  #find(kind: SourceRow["kind"], target: string): string | undefined {
-    const where = and(eq(toolSources.kind, kind), eq(toolSources.target, target));
-    return this.#db.select().from(toolSources).where(where).get()?.id;
-  }
-
-  #addApp(app: CatalogApp, kind: SourceRow["kind"], target: string): string {
-    const taken = this.#db.select().from(toolSources).where(eq(toolSources.name, app.id)).get();
+  #addComposio(): string {
+    const taken = this.#db
+      .select()
+      .from(toolSources)
+      .where(eq(toolSources.name, COMPOSIO.id))
+      .get();
     return this.#db.transaction((tx) => {
-      const name = taken ? `${app.id}_2` : app.id;
-      const { id } = tx.insert(toolSources).values({ name, kind, target }).returning().get();
+      const name = taken ? `${COMPOSIO.id}_2` : COMPOSIO.id;
+      const row = { name, kind: "mcp" as const, target: COMPOSIO.address };
+      const { id } = tx.insert(toolSources).values(row).returning().get();
       for (const bot of tx.select({ id: bots.id }).from(bots).all()) {
         tx.insert(botToolSources).values({ botId: bot.id, sourceId: id }).run();
       }
@@ -234,25 +195,39 @@ export class ToolSettings {
   }
 
   /**
-   * Lets the reading tools of one app run without asking. The owner presses this. Only for apps whose
-   * tools we sorted ourselves, and for the official server of an app in the catalog, there only the
-   * tools that it says only read. A tool that says nothing about itself keeps asking.
+   * Disconnects the apps that were connected directly, with their saved sign-ins, the first time
+   * this version starts. The owner asked for Composio to be the one place for apps.
+   */
+  async retireDirect(): Promise<void> {
+    if (this.#db.select().from(settings).where(eq(settings.name, RETIRED)).get()) return;
+    const old = this.#db
+      .select()
+      .from(toolSources)
+      .all()
+      .filter(
+        ({ kind, name, target }) =>
+          kind === "claude" || (kind === "mcp" && DIRECT[name.replace(/_.*$/, "")] === target),
+      );
+    for (const { id } of old) await this.remove(id);
+    this.#vault.delete("google.client");
+    this.#db.insert(settings).values({ name: RETIRED, value: "done" }).run();
+  }
+
+  /**
+   * Lets Composio's looking tools run without asking. The owner presses this. Only tools that it
+   * says only read; the ones that run an action keep asking.
    */
   async allowReading(id: string, signal?: AbortSignal): Promise<void> {
-    const source = this.#require(id);
-    if (!appOf(source)) throw new ToolboxError("Choose for each tool.");
-    let names: string[] | undefined;
-    if (source.kind !== "claude") {
-      names = await this.#toolbox.readOnly(id, signal);
-      if (names.length === 0) {
-        throw new ToolboxError("This service does not say which tools only read. Choose for each.");
-      }
+    if (!isComposio(this.#require(id))) throw new ToolboxError("Choose for each tool.");
+    const names = await this.#toolbox.readOnly(id, signal);
+    if (names.length === 0) {
+      throw new ToolboxError("This service does not say which tools only read. Choose for each.");
     }
     const reads = and(
       eq(tools.sourceId, id),
       eq(tools.changes, false),
       eq(tools.rule, "ask"),
-      names && inArray(tools.name, names),
+      inArray(tools.name, names),
     );
     this.#db.update(tools).set({ rule: "allow" }).where(reads).run();
   }

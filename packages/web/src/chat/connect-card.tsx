@@ -1,22 +1,24 @@
-import { APPS, type CatalogApp } from "@rightthere/server/app-catalog";
+import { COMPOSIO, COMPOSIO_APPS } from "@rightthere/server/app-catalog";
 import { Check, LoaderCircle } from "lucide-react";
 import { api, useBots, useSave, useThreads } from "../lib/api.ts";
-import { useConnect, waitingText } from "../settings/connect.ts";
+import { useConnect, WAITING_TEXT } from "../settings/connect.ts";
 import { useOpenThreadId } from "../shell/route.ts";
 import { AppLogo } from "../ui/app-logo.tsx";
 import { Button } from "../ui/button.tsx";
 
-/** The app that a bot offers with a link such as `#connect-gmail`. Only apps of our own list. */
-export const offeredApp = (href: string): CatalogApp | undefined =>
-  APPS.find(({ id }) => href === `#connect-${id}`);
+/** Whether a link such as `#connect-composio` is a bot's offer. Messages from before name an app. */
+export const offersConnect = (href: string): boolean =>
+  href === `#connect-${COMPOSIO.id}` ||
+  COMPOSIO_APPS.some(
+    ({ slug, logo }) => href === `#connect-${slug}` || href === `#connect-${logo}`,
+  );
 
 /**
  * A bot can only put this card into the chat. The owner presses the button. Only elements that may
  * stand inside a paragraph, because the link that it replaces does.
  */
-export function ConnectCard({ app }: { app: CatalogApp }) {
-  const { source, state, tooLittle, url, problem, start, cancel } = useConnect(app);
-  const steps = app.access === "key" || app.access === "client" || state === "unavailable";
+export function ConnectCard() {
+  const { source, state, url, problem, start, cancel } = useConnect();
   const waiting = state === "waiting";
   const done = source !== undefined && !waiting;
   // Connected for the app is not yet switched on for the bot that offered it.
@@ -30,15 +32,15 @@ export function ConnectCard({ app }: { app: CatalogApp }) {
   return (
     <span className="connect-card">
       <span className="flex items-center gap-3">
-        <AppLogo id={app.id} />
+        <AppLogo id={COMPOSIO.id} />
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-body font-medium text-ink">{app.name}</span>
+          <span className="block truncate text-body font-medium text-ink">{COMPOSIO.name}</span>
           <span className="block text-body-sm text-ink-secondary">
             {off
               ? `Connected, but switched off for ${off.name}.`
               : done
                 ? "Signed in. Your bots can try it now."
-                : app.about}
+                : COMPOSIO.about}
           </span>
         </span>
         {off ? (
@@ -47,11 +49,11 @@ export function ConnectCard({ app }: { app: CatalogApp }) {
           </Button>
         ) : done ? (
           <Check aria-label="Connected" className="size-4 shrink-0 text-success" />
-        ) : steps ? null : (
+        ) : (
           <Button
             size="sm"
             variant={waiting ? "secondary" : "default"}
-            aria-label={waiting ? `Stop connecting ${app.name}` : `Connect ${app.name}`}
+            aria-label={waiting ? "Stop connecting Composio" : "Connect Composio"}
             disabled={state === "busy"}
             onClick={() => (waiting ? cancel() : void start())}
           >
@@ -67,16 +69,14 @@ export function ConnectCard({ app }: { app: CatalogApp }) {
       </span>
       {done ? null : waiting && url ? (
         <span role="status" className="mt-2.5 block text-body-sm text-ink-secondary">
-          {waitingText(app, tooLittle)}{" "}
+          {WAITING_TEXT}{" "}
           <a href={url} target="_blank" rel="noreferrer">
             Open the page again
           </a>
         </span>
-      ) : steps ? (
-        <span role="status" className="mt-2.5 block text-body-sm text-ink-secondary">
-          This one takes a few steps. You find them in Settings, Connectors.
-        </span>
-      ) : null}
+      ) : (
+        <span className="mt-2.5 block text-body-sm text-ink-secondary">{COMPOSIO.help}</span>
+      )}
       {problem ? (
         <span role="alert" className="mt-2.5 block text-body-sm text-danger">
           {problem}

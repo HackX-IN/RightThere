@@ -13,7 +13,7 @@ import ReactMarkdown, { type Components, type Options } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { ChartCard } from "./chart-card.tsx";
 import { CodeCard } from "./code-card.tsx";
-import { ConnectCard, offeredApp } from "./connect-card.tsx";
+import { ConnectCard, offersConnect } from "./connect-card.tsx";
 import {
   isOutside,
   LinkQuestions,
@@ -39,8 +39,7 @@ const CALLOUT: Record<Callout, { icon: LucideIcon; label: string }> = {
 const COMPONENTS: Components = {
   a: function Anchor({ href = "", children, id, "aria-label": label }) {
     if (isOutside(href)) return <OutsideLink href={href}>{children}</OutsideLink>;
-    const app = offeredApp(href);
-    if (app) return <ConnectCard app={app} />;
+    if (offersConnect(href)) return <ConnectCard />;
     // From a note to its place and back, inside the same message.
     if (!href.startsWith("#")) return <span>{children}</span>;
     return (

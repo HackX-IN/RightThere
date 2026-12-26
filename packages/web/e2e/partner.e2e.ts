@@ -1,17 +1,20 @@
 import { expect, it } from "vitest";
 import { botToolSources, toolSources, tools } from "../../server/src/schema.ts";
-import { composer, log, openApp, openSettings, type Served, say } from "./world.ts";
+import { composer, log, openApp, type Served, say } from "./world.ts";
 
-/** Stands in for the owner's Claude account, where Gmail and the calendar are connected. */
+/** Stands in for a Composio that is signed in at once. */
 function connectAtOnce({ db, toolSettings }: Served, botId: string) {
-  toolSettings.connect = async (app) => {
-    const source = { name: app, kind: "claude" as const, target: app };
-    const { id } = db.insert(toolSources).values(source).returning().get();
+  toolSettings.connect = async () => {
+    const source = { name: "composio", kind: "mcp" as const };
+    const { id } = db
+      .insert(toolSources)
+      .values({ ...source, target: "https://connect.composio.dev/mcp" })
+      .returning()
+      .get();
     db.insert(botToolSources).values({ botId, sourceId: id }).run();
-    const offered = { calendar: "list_events" }[app] ?? "search_threads";
     db.insert(tools)
       .values({
-        ...{ sourceId: id, name: offered, description: "Looks.", inputSchema: {} },
+        ...{ sourceId: id, name: "COMPOSIO_SEARCH_TOOLS", description: "Looks.", inputSchema: {} },
         ...{ changes: false, rule: "ask", fingerprint: "x" },
       } as typeof tools.$inferInsert)
       .run();
@@ -43,60 +46,18 @@ it("several chats with one bot stand under it, named by what they are about", as
   expect((await api.threads.list()).filter(({ botIds }) => botIds[0] === botId)).toHaveLength(3);
 });
 
-it("the owner connects an app from the chat with one click", async () => {
+it("the owner connects Composio from the chat with one click", async () => {
   const world = await openApp({
     reply: async function* () {
-      yield "I need your mail for that.\n\n[Connect Gmail](#connect-gmail)\n\n[Connect Evil](#connect-evil)";
+      yield "I need your mail for that.\n\n[Connect Composio](#connect-composio)\n\n[Connect Evil](#connect-evil)";
     },
   });
   const { page, ids } = world;
   connectAtOnce(world, ids.Kit?.botId ?? "");
   await say(page, "Sum up my mail");
-  await log(page).getByRole("button", { name: "Connect Gmail" }).click();
+  await log(page).getByRole("button", { name: "Connect Composio" }).click();
   await log(page).getByText("Signed in. Your bots can try it now.").waitFor();
   expect(await log(page).getByRole("button", { name: "Connect Evil" }).count()).toBe(0);
-});
-
-it("a meeting comes from the calendar with one switch", async () => {
-  const hearing = { ready: () => true, transcribe: async () => "" };
-  const startsAt = Date.now() + 3 * 3_600_000;
-  const events = [
-    {
-      id: "1",
-      summary: "Weekly planning",
-      start: { dateTime: new Date(startsAt).toISOString() },
-      conferenceUrl: "https://meet.google.com/abc-defg-hij",
-    },
-  ];
-  const world = await openApp({
-    // A switch is offered only once the bot has an account to join Meet with.
-    parts: {
-      hearing,
-      accounts: {
-        meet: { state: () => ({ signedIn: true, signingIn: false }) },
-        clickup: { state: () => ({ signedIn: false, signingIn: false }) },
-      },
-    },
-    source: {
-      list: async () => [],
-      call: async () => ({ text: JSON.stringify({ events }) }),
-      close: async () => {},
-    },
-  });
-  const { page, api, ids, ears } = world;
-  Object.assign(ears, {
-    state: () => ({ ready: true, loading: false, problem: "", done: 1, total: 1 }),
-  });
-  connectAtOnce(world, ids.Kit?.botId ?? "");
-  await page.reload();
-  const settings = await openSettings(page, "Meetings");
-  await settings.getByRole("button", { name: "Connect", exact: true }).click();
-  const send = settings.getByRole("switch", { name: "Weekly planning" });
-  await send.click();
-  await expect.poll(() => api.meetings.list()).toMatchObject([{ status: "planned", startsAt }]);
-  await expect.poll(() => send.isChecked()).toBe(true);
-  await send.click();
-  await expect.poll(() => api.meetings.list()).toEqual([]);
 });
 
 it("the panel shows the context, the pages a reply came from, and schedules with a switch", async () => {

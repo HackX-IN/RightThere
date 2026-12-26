@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { ToolResult, Tools } from "@rightthere/llm";
 import { and, asc, desc, eq, gt, inArray, lt } from "drizzle-orm";
-import { appIdOf, appOf } from "./app-catalog.ts";
+import { COMPOSIO, isComposio } from "./app-catalog.ts";
 import {
   autoKind,
   MAX_AUTO_CHANGES,
@@ -10,6 +10,7 @@ import {
   reviewPrompt,
   saysYes,
 } from "./auto.ts";
+import { COMPOSIO_CONNECT } from "./composio.ts";
 import type { Db } from "./db.ts";
 import type { Events } from "./events.ts";
 import { LiveWork } from "./live-work.ts";
@@ -70,7 +71,8 @@ export const everyTime = (
   source: { kind: string; name: string; target: string },
   tool: string,
 ): boolean =>
-  (source.kind === "builtin" && source.name === "apps") || appOf(source)?.runs?.test(tool) === true;
+  (source.kind === "builtin" && source.name === "apps") ||
+  (isComposio(source) && COMPOSIO.runs.test(tool));
 
 /**
  * Whether a tool's name says that it only looks. A tool the owner allowed may act without saying that
@@ -78,10 +80,8 @@ export const everyTime = (
  */
 export function onlyLooks({ source, tool }: { source: string; tool: string }): boolean {
   let name = tool.toLowerCase().replaceAll("-", "_");
-  for (const prefix of [source, appIdOf(source)]) {
-    const app = `${prefix.toLowerCase().replaceAll("-", "_")}_`;
-    while (name.startsWith(app)) name = name.slice(app.length);
-  }
+  const app = `${source.toLowerCase().replaceAll("-", "_")}_`;
+  while (name.startsWith(app)) name = name.slice(app.length);
   return /^(search|read|get|list|find|fetch|query|view|look|lookup|follow|back|forward|reload|more|scroll|wait|hover|tabs|windows|run)(_|$)/.test(
     name,
   );
@@ -534,23 +534,23 @@ export class Toolbox {
    * Reads something because the owner opened a page that shows it. No bot can reach this, and a tool
    * that changes anything is refused here whatever its rule is.
    */
-  async readForOwner(
+  /** Asks Composio to connect one app, because the owner pressed its button. Nothing else runs. */
+  async connectComposio(
     sourceId: string,
-    name: string,
-    input: Record<string, unknown>,
+    app: string,
     signal?: AbortSignal,
   ): Promise<{ status: "done" | "failed" | "unknown"; result: string }> {
     const source = this.sources().find(({ id }) => id === sourceId);
-    const where = and(eq(tools.sourceId, sourceId), eq(tools.name, name));
+    const where = and(eq(tools.sourceId, sourceId), eq(tools.name, COMPOSIO_CONNECT));
     const tool = this.#db.select().from(tools).where(where).get();
-    if (!source || !tool || tool.changes || tool.rule === "off") {
-      throw new ToolboxError("This tool is turned off or no longer offered.");
+    if (!source || !isComposio(source) || !tool || tool.rule === "off") {
+      throw new ToolboxError("Connect Composio first.");
     }
     const id = this.#log({
-      ...{ bot: "RightThere", source: source.name, tool: name },
-      ...{ decision: "allowed", by: "owner, in the app", result: "started" },
+      ...{ bot: "RightThere", source: source.name, tool: COMPOSIO_CONNECT },
+      ...{ decision: "approved", by: "owner, in the app", result: "started" },
     });
-    const answer = await this.#run(sourceId, tool, input, undefined, signal);
+    const answer = await this.#run(sourceId, tool, { toolkits: [app] }, undefined, signal);
     this.#db.update(auditLog).set({ result: answer.status }).where(eq(auditLog.id, id)).run();
     return answer;
   }

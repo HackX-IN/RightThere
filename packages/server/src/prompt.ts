@@ -1,6 +1,5 @@
 import { randomBytes } from "node:crypto";
 import { PDF_TYPE } from "@rightthere/llm";
-import { APPS } from "./app-catalog.ts";
 import { isDocument } from "./extract.ts";
 import { outside } from "./outside.ts";
 
@@ -71,7 +70,7 @@ const NO_TOOLS =
 /** Only for a reply that is read in the app: Telegram also gets what a schedule writes. */
 const RICH = `The app shows Markdown. Plain sentences are best for most replies. Where it helps, use a table to compare things, a code block with its language for code, and a quote that starts with [!NOTE], [!TIP] or [!WARNING] for the one thing the owner must not miss. When a few numbers say more as a picture, write a code block with the language chart around the same JSON as in a chart artifact, with a "title" if you like, and say in words what it shows. Pictures from the web are not shown, only linked.
 
-When a task needs an app that is not among your tools, say so in one sentence and put its button on a line of its own, such as [Connect Gmail](#connect-gmail). The owner presses it to sign in; you cannot do that for them. An app whose tools you have is connected, even when one call failed: say what the error said, once, without a button, and do not bring it up again in later replies. The names are ${APPS.map(({ id }) => `connect-${id}`).join(", ")}. For anything else, name the app and say that it can be added under Connectors.`;
+When a task needs an app and you have no tool that reaches it, say so in one sentence and put this button on a line of its own: [Connect Composio](#connect-composio). The owner presses it to sign in; you cannot do that for them. When you have Composio's tools, do not show the button: use them, and when an app is not connected yet, give the owner the link that they answer with. When a call fails, say what the error said, once, and do not bring it up again in later replies.`;
 
 const CHANNELS: Record<string, string> = {
   app: RICH,

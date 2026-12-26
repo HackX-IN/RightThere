@@ -432,7 +432,7 @@ if (isNew) {
     [null, "Can you put my mail in order every morning?"],
     [
       mira,
-      "I need your mail for that.\n\n[Connect Notion](#connect-notion)\n\n[Connect Gmail](#connect-gmail)\n\nThis is what I would do:\n\n- [x] Sort new mail\n- [ ] Draft answers\n- [ ] Tell you what is urgent",
+      "I need your mail for that.\n\n[Connect Composio](#connect-composio)\n\nThis is what I would do:\n\n- [x] Sort new mail\n- [ ] Draft answers\n- [ ] Tell you what is urgent",
     ],
   ]);
   const asked = db.select().from(messages).all().at(-1);

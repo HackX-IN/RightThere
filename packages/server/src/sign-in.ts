@@ -16,8 +16,6 @@ export const CALLBACK_PATH = "/sign-in/callback";
 
 interface SavedClient {
   redirectUrl: string;
-  /** Typed by the owner, so it is never replaced by one we register ourselves. */
-  own?: boolean;
   client: StoredOAuthClientInformation;
 }
 
@@ -54,7 +52,6 @@ class SignIn implements OAuthClientProvider {
   clientInformation(ctx?: OAuthClientInformationContext) {
     const saved = this.#read<SavedClient>("client");
     if (!saved) return undefined;
-    if (saved.own) return saved.client;
     // A client is registered for one return address and one service.
     if (this.redirectUrl && saved.redirectUrl !== this.redirectUrl) return undefined;
     if (ctx && saved.client.issuer && saved.client.issuer !== ctx.issuer) return undefined;
@@ -75,12 +72,6 @@ class SignIn implements OAuthClientProvider {
   }
 
   redirectToAuthorization(address: URL): void {
-    // Google only hands out a lasting sign-in when it is asked for one in its own way.
-    if (address.hostname === "accounts.google.com") {
-      address.searchParams.set("access_type", "offline");
-      // And it asks which account, so that a second one is not silently the first again.
-      address.searchParams.set("prompt", "select_account consent");
-    }
     this.address = address;
   }
 
@@ -94,9 +85,7 @@ class SignIn implements OAuthClientProvider {
 
   invalidateCredentials(scope: "all" | "client" | "tokens" | "verifier" | "discovery"): void {
     if (scope === "all" || scope === "tokens") this.#vault.delete(`${this.#name}.tokens`);
-    if (scope === "all" || scope === "client") {
-      if (!this.#read<SavedClient>("client")?.own) this.#vault.delete(`${this.#name}.client`);
-    }
+    if (scope === "all" || scope === "client") this.#vault.delete(`${this.#name}.client`);
   }
 
   #read<T>(part: string): T | undefined {
@@ -128,16 +117,6 @@ export class SignIns {
 
   isSignedIn(sourceId: string): boolean {
     return this.#vault.get(`tool.${sourceId}.tokens`) !== undefined;
-  }
-
-  /** Saves the owner's own app at a service that does not let us register one. */
-  saveClient(sourceId: string, clientId: string, clientSecret: string): void {
-    const client = {
-      client_id: clientId,
-      ...(clientSecret && { client_secret: clientSecret }),
-    };
-    const saved: SavedClient = { own: true, redirectUrl: "", client };
-    this.#vault.set(`tool.${sourceId}.client`, JSON.stringify(saved));
   }
 
   /** Returns the page where the owner signs in, or nothing if they already are. */

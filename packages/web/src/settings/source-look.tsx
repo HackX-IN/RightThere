@@ -1,6 +1,6 @@
 // Adapted from OpenMausBot (https://github.com/milind-soni/openmausbot), commit 5998f3b, Apache-2.0. Changed for RightThere; see NOTICE.
 
-import { accountOf, appOf } from "@rightthere/server/app-catalog";
+import { COMPOSIO, isComposio } from "@rightthere/server/app-catalog";
 import {
   AppWindow,
   Blocks,
@@ -53,16 +53,13 @@ export const BUILTIN: Record<string, { label: string; about: string; icon: Lucid
 };
 export function sourceLabel(source: Pick<ToolSource, "kind" | "name" | "target">): string {
   if (source.kind === "builtin") return BUILTIN[source.target]?.label || source.name;
-  const app = appOf(source);
-  if (!app) return source.name;
-  const account = accountOf(source.name);
-  return account ? `${app.name} (${account})` : app.name;
+  return isComposio(source) ? COMPOSIO.name : source.name;
 }
 
 export function SourceLogo({ source, className }: { source: ToolSource; className?: string }) {
   return (
     <AppLogo
-      id={appOf(source)?.id}
+      id={isComposio(source) ? COMPOSIO.id : undefined}
       fallback={
         (source.kind === "builtin" && BUILTIN[source.target]?.icon) || KIND_ICON[source.kind]
       }

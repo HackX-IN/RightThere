@@ -13,7 +13,6 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import type { Duplex } from "node:stream";
 import { serve } from "@hono/node-server";
-import { ClaudeConnectors } from "@rightthere/llm";
 import { eq } from "drizzle-orm";
 import { createApp } from "./app.ts";
 import { Apps } from "./apps.ts";
@@ -89,13 +88,9 @@ const builtins = {
   ...(apps && { apps }),
   meetings: meetingTools(() => meetings),
 };
-const connectors = new ClaudeConnectors();
-const toolbox = new Toolbox(
-  db,
-  events,
-  sourceOpener(vault, signIns, dataDir, builtins, connectors),
-);
-const toolSettings = new ToolSettings(db, vault, toolbox, signIns, dataDir, connectors);
+const toolbox = new Toolbox(db, events, sourceOpener(vault, signIns, dataDir, builtins));
+const toolSettings = new ToolSettings(db, vault, toolbox, signIns, dataDir);
+await toolSettings.retireDirect();
 const chat = new Chat(db, engines, events, toolbox);
 const schedules = new Schedules(db, chat, events);
 const telegram = new Telegram({ db, vault, chat, toolbox, events });
@@ -212,7 +207,6 @@ async function close(): Promise<void> {
   await meetings.close();
   listening.close();
   await chat.close();
-  await connectors.close();
   server.close();
   if ("closeAllConnections" in server) server.closeAllConnections();
   db.$client.close();

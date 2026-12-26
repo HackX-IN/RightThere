@@ -71,14 +71,14 @@ Mark each line **Pass**, **Fail** or **Skip**, and write what you saw for every 
 
 ## E. Connected apps (only your own test items)
 
-| #   | Do this                                                             | Expect                                    | Result |
-| --- | ------------------------------------------------------------------- | ----------------------------------------- | ------ |
-| E1  | Settings, Connectors: connect one app not yet connected             | A browser sign-in, then "Connected"       |        |
-| E2  | ClickUp: ask for your spaces                                        | A popup, then a correct answer            |        |
-| E3  | ClickUp: ask it to create a test task, allow, then check in ClickUp | Created once, not twice                   |        |
-| E4  | Gmail: ask it to draft an email to yourself                         | A popup; a draft appears; nothing is sent |        |
-| E5  | Google Calendar: reconnect with every permission, ask for today     | Correct events                            |        |
-| E6  | Remove a connected app                                              | The bot no longer has its tools           |        |
+| #   | Do this                                                              | Expect                                    | Result |
+| --- | -------------------------------------------------------------------- | ----------------------------------------- | ------ |
+| E1  | Settings, Connectors: connect one app not yet connected              | A browser sign-in, then "Connected"       |        |
+| E2  | ClickUp: ask for your spaces                                         | A popup, then a correct answer            |        |
+| E3  | ClickUp: ask it to create a test task, allow, then check in ClickUp  | Created once, not twice                   |        |
+| E4  | Gmail: ask it to draft an email to yourself                          | A popup; a draft appears; nothing is sent |        |
+| E5  | Connectors: connect Composio, then Gmail; ask a bot for today's mail | It asks before the action, then answers   |        |
+| E6  | Remove a connected app                                               | The bot no longer has its tools           |        |
 
 ## F. Schedules and Telegram
 

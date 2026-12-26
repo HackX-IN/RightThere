@@ -434,13 +434,13 @@ describe("reading without asking", () => {
     await expect(api.tools.allowReading({ id })).rejects.toThrow("Choose for each tool.");
   });
 
-  it("covers only what an app of the catalog says only reads", async () => {
+  it("covers only what Composio says only reads", async () => {
     const rules = async (safe: boolean) => {
       const { api } = await setup("look", {}, says(safe));
       const { id } = await api.tools.add({
-        name: "linear",
+        name: "composio",
         kind: "mcp",
-        target: "https://mcp.linear.app/mcp",
+        target: "https://connect.composio.dev/mcp",
       });
       await api.tools.refresh({ id });
       const failed = await api.tools.allowReading({ id }).then(

@@ -1,6 +1,8 @@
 import { ORPCError } from "@orpc/server";
 import { desc, lt } from "drizzle-orm";
 import { z } from "zod";
+import { COMPOSIO_APPS } from "./app-catalog.ts";
+import { readComposioAnswer } from "./composio.ts";
 import { base, id } from "./rpc.ts";
 import { auditLog } from "./schema.ts";
 import { MAX_DESCRIPTION } from "./tool-settings.ts";
@@ -32,7 +34,6 @@ export const toolRoutes = {
         target: z.string().trim().min(1).max(500),
         description: z.string().max(MAX_DESCRIPTION).optional(),
         key: secret.optional(),
-        client: z.object({ id: secret.min(1), secret }).optional(),
       }),
     )
     .handler(async ({ context: { toolSettings, events }, input }) => {
@@ -40,12 +41,12 @@ export const toolRoutes = {
       events.changed();
       return { id: added };
     }),
-  /** Adds an app of the catalog, or says where the owner signs in first. */
+  /** Connects Composio, or says where the owner signs in first. */
   connect: base
-    .input(z.object({ app: z.string().max(40), origin: z.string().max(300) }))
+    .input(z.object({ origin: z.string().max(300) }))
     .handler(async ({ context: { toolSettings, events, origins }, input, signal }) => {
       if (!origins.includes(input.origin)) throw new ORPCError("BAD_REQUEST");
-      const result = await toolSettings.connect(input.app, input.origin, signal);
+      const result = await toolSettings.connect(input.origin, signal);
       events.changed();
       return result;
     }),
@@ -74,6 +75,15 @@ export const toolRoutes = {
     .handler(async ({ context: { toolSettings, origins }, input }) => {
       if (!origins.includes(input.origin)) throw new ORPCError("BAD_REQUEST");
       return { url: (await toolSettings.startSignIn(input.id, input.origin)) ?? null };
+    }),
+  connectComposio: base
+    .input(z.object({ id, app: z.enum(COMPOSIO_APPS.map(({ slug }) => slug)) }))
+    .handler(async ({ context: { toolbox }, input, signal }) => {
+      const { status, result } = await toolbox.connectComposio(input.id, input.app, signal);
+      if (status !== "done") {
+        throw new ORPCError("BAD_REQUEST", { message: "Composio did not answer. Try again." });
+      }
+      return readComposioAnswer(result);
     }),
   setRule: base
     .input(z.object({ id, tool: z.string().max(200), rule: z.enum(["ask", "allow", "off"]) }))

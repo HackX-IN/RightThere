@@ -1,56 +1,27 @@
-import type { CatalogApp } from "@rightthere/server/app-catalog";
+import { COMPOSIO, isComposio } from "@rightthere/server/app-catalog";
 import { useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { api, errorText, useTools } from "../lib/api.ts";
 import { desktop } from "../lib/desktop.ts";
 
-const LOOK_AGAIN_MS = 8000;
 /** After this the owner has gone on to something else. */
 const GIVE_UP_MS = 10 * 60_000;
 
-/** The source that an app is connected as, when its tools are known. */
-export function useConnected(app: CatalogApp) {
-  const sources = useTools();
-  return sources.data?.find(
-    ({ kind, target, tools }) =>
-      tools.length > 0 && (kind === "claude" ? target === app.id : target === app.address),
-  );
+/** Composio's connection, once its tools are known. */
+export function useComposio() {
+  return useTools().data?.find((source) => isComposio(source) && source.tools.length > 0);
 }
 
 /**
- * Connects an app with one press. When the owner still has to sign in, the page opens in their
- * browser and this finishes by itself once they are back.
+ * Connects Composio with one press. The sign-in page opens in the owner's browser, and the server
+ * is told by itself once they are back.
  */
-export function useConnect(app: CatalogApp) {
+export function useConnect() {
   const queries = useQueryClient();
-  const source = useConnected(app);
-  const [state, setState] = useState<"idle" | "busy" | "waiting" | "unavailable">("idle");
-  const [tooLittle, setTooLittle] = useState(false);
+  const source = useComposio();
+  const [state, setState] = useState<"idle" | "busy" | "waiting">("idle");
   const [url, setUrl] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
-  const asking = useRef(false);
-
-  const ask = useCallback(
-    async (open?: (url: string) => void) => {
-      if (asking.current) return;
-      asking.current = true;
-      try {
-        const result = await api.tools.connect({ app: app.id, origin: location.origin });
-        if (result.state === "sign_in") {
-          setTooLittle(result.tooLittle === true);
-          setUrl(result.url);
-          setState("waiting");
-          open?.(result.url);
-        } else {
-          setState(result.state === "connected" ? "idle" : "unavailable");
-          await queries.invalidateQueries({ queryKey: ["tools"] });
-        }
-      } finally {
-        asking.current = false;
-      }
-    },
-    [app.id, queries],
-  );
 
   const start = async () => {
     setProblem(null);
@@ -59,40 +30,35 @@ export function useConnect(app: CatalogApp) {
     const tab = desktop ? null : window.open("", "_blank");
     let used = false;
     try {
-      await ask((next) => {
+      const result = await api.tools.connect({ origin: location.origin });
+      if (result.state === "sign_in") {
         used = true;
+        setUrl(result.url);
+        setState("waiting");
         if (tab) {
           tab.opener = null;
-          tab.location.href = next;
-        } else window.open(next, "_blank", "noreferrer");
-      });
+          tab.location.href = result.url;
+        } else window.open(result.url, "_blank", "noreferrer");
+      } else {
+        setState("idle");
+        await queries.invalidateQueries({ queryKey: ["tools"] });
+      }
     } catch (error) {
-      setProblem(errorText(error, `Could not connect ${app.name}.`));
+      setProblem(errorText(error, `Could not connect ${COMPOSIO.name}.`));
       setState("idle");
     }
     if (!used) tab?.close();
   };
 
-  const viaClaude = app.access === "claude";
   useEffect(() => {
     if (state !== "waiting") return;
-    // Any other app tells the server itself when the owner has signed in.
-    const look = () => viaClaude && void ask().catch(() => undefined);
-    const every = setInterval(look, LOOK_AGAIN_MS);
     const end = setTimeout(() => setState("idle"), GIVE_UP_MS);
-    addEventListener("focus", look);
-    return () => {
-      clearInterval(every);
-      clearTimeout(end);
-      removeEventListener("focus", look);
-    };
-  }, [state, viaClaude, ask]);
+    return () => clearTimeout(end);
+  }, [state]);
 
-  const connected = source !== undefined && !(state === "waiting" && viaClaude);
   return {
     source,
-    state: connected && state === "waiting" ? ("idle" as const) : state,
-    tooLittle,
+    state: source && state === "waiting" ? ("idle" as const) : state,
     url,
     problem,
     start,
@@ -100,11 +66,4 @@ export function useConnect(app: CatalogApp) {
   };
 }
 
-/** What the owner does in the page that just opened. */
-export function waitingText(app: CatalogApp, tooLittle: boolean): string {
-  if (app.access !== "claude")
-    return `Sign in to ${app.name} in your browser. This finishes by itself.`;
-  return tooLittle
-    ? `${app.name} is connected in Claude, but without all permissions. Disconnect it there, connect it again and leave every box ticked.`
-    : `In Claude, press Connect next to ${app.name}. This finishes by itself.`;
-}
+export const WAITING_TEXT = `Sign in to ${COMPOSIO.name} in your browser. This finishes by itself.`;

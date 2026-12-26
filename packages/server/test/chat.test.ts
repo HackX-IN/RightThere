@@ -478,7 +478,7 @@ it("tells a bot how to offer an app that is missing", async () => {
   const thread = await api.threads.create({ title: "Kit", botIds: [await addBot("Kit")] });
   await api.messages.send({ threadId: thread.id, text: "Sum up my mail" });
   await settled(thread.id);
-  expect(engine.requests.at(-1)?.system).toContain("(#connect-gmail)");
+  expect(engine.requests.at(-1)?.system).toContain("(#connect-composio)");
 });
 
 it("writes the last reply again and lets the owner change their last message", async () => {
