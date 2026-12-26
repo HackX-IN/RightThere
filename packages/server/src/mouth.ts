@@ -12,13 +12,19 @@ const SOURCE =
 
 /**
  * Supertonic 3 by Supertone, under the OpenRAIL-M licence, converted for sherpa-onnx. It reads text
- * as written, so names need no word list. The first voice is the default.
+ * as written, so names need no word list. The first voice is the default. A bot stores the id.
  */
 export const LOCAL_VOICES = [
-  { id: "female-1", name: "Female 1", speaker: 1 },
-  { id: "female-2", name: "Female 2", speaker: 2 },
-  { id: "male-1", name: "Male 1", speaker: 8 },
-  { id: "male-2", name: "Male 2", speaker: 6 },
+  { id: "female-1", name: "Maya (female)", speaker: 1 },
+  { id: "female-2", name: "Nila (female)", speaker: 2 },
+  { id: "female-3", name: "Asha (female)", speaker: 0 },
+  { id: "female-4", name: "Zara (female)", speaker: 3 },
+  { id: "female-5", name: "Leela (female)", speaker: 4 },
+  { id: "male-1", name: "Vikram (male)", speaker: 8 },
+  { id: "male-2", name: "Kabir (male)", speaker: 6 },
+  { id: "male-3", name: "Arjun (male)", speaker: 5 },
+  { id: "male-4", name: "Rohan (male)", speaker: 7 },
+  { id: "male-5", name: "Omar (male)", speaker: 9 },
 ] as const;
 
 const FILES: ModelFile[] = (

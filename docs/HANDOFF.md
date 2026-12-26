@@ -4,6 +4,8 @@ Snapshot of the work. Rewrite it with the `handoff` skill; do not append to it.
 
 ## Now
 
+- The voice on this computer now offers all ten Supertonic voices with names (`mouth.ts`); ids of the first four are unchanged. Lint, types and 568 tests pass. `first-run.e2e.ts` "keyboard alone" times out at line 75 (search, Backup), with and without this change.
+
 **Phases 1 to 5 are built**, and on 26 December 2026 the owner added ClickUp meetings, separate bot
 sign-ins and Composio as the only source of apps (decisions 48 to 53). The newest build is installed on the
 owner's PC with their data kept. Private repository: https://github.com/HackX-IN/RightThere. Nothing is
