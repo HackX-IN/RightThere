@@ -17,6 +17,7 @@ import {
 import { createRequire } from "node:module";
 import { basename, dirname, join, relative } from "node:path";
 import { pathToFileURL } from "node:url";
+import { FuseV1Options, FuseVersion, flipFuses } from "@electron/fuses";
 import { packager } from "@electron/packager";
 import { createWindowsInstaller } from "electron-winstaller";
 import { rolldown } from "rolldown";
@@ -174,6 +175,17 @@ const [folder = ""] = await packager({
   },
 });
 console.log(`App: ${folder}`);
+
+// Without this, any program could run its own code as RightThere, with what the owner allowed it:
+// by asking the app to be plain Node, or to open a debugger.
+await flipFuses(join(folder, process.platform === "darwin" ? "RightThere.app" : "RightThere.exe"), {
+  version: FuseVersion.V1,
+  // A change to the binary voids the signature that Apple silicon asks of every program.
+  resetAdHocDarwinSignature: process.platform === "darwin" && process.arch === "arm64",
+  [FuseV1Options.RunAsNode]: false,
+  [FuseV1Options.EnableNodeOptionsEnvironmentVariable]: false,
+  [FuseV1Options.EnableNodeCliInspectArguments]: false,
+});
 
 if (process.platform === "darwin") {
   // The window that opens from the disk image: drag the app onto the Applications folder.

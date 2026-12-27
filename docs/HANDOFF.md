@@ -12,7 +12,7 @@ Snapshot of the work. Rewrite it with the `handoff` skill; do not append to it.
   refused file blocked a chat; a restarted MCP server stayed broken; long tool results could overflow a
   model; a bad Telegram file held up later messages; a started-ahead CLI left its prompt in the temp
   folder. Unit tests and journeys pass on Windows. The Mac side of these changes is not run.
-- Left open before publishing: Electron fuses are at their defaults; `pnpm audit` flags `image-size`
+- Left open before publishing: `pnpm audit` flags `image-size`
   and an old `esbuild`, both build tools only; Codex still reads the owner's global `AGENTS.md`;
   actions are pinned by tag; a retried Telegram reply is not sent again; commits carry a personal email.
 - 27 December, Windows: two fixes in `chat.ts`. A reply that had already asked got
