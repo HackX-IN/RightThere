@@ -101,6 +101,8 @@ export interface ReplyFacts {
   count: number;
   /** The scheduled task that asked for it. */
   task?: string | undefined;
+  /** A trigger asked for it, not a schedule. */
+  triggered?: boolean;
   /** The meeting whose notes these are. */
   meeting?: Meeting | undefined;
   /** What was made with this reply. */
@@ -118,7 +120,13 @@ export function replyNotice(facts: ReplyFacts): Notice {
     ...botOf(bots, message.botId),
     target: { thread: thread.id },
     threadId: thread.id,
-    place: task ? "Scheduled task" : meeting ? "Meeting" : placeOf(thread, name),
+    place: facts.triggered
+      ? "Trigger"
+      : task
+        ? "Scheduled task"
+        : meeting
+          ? "Meeting"
+          : placeOf(thread, name),
     action: "Open",
   };
 

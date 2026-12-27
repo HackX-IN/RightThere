@@ -84,10 +84,12 @@ describe("webhook triggers", () => {
 function mailWorld() {
   const inbox: string[] = [];
   const asked: unknown[] = [];
+  const broken = { reason: "" };
   const source: ToolSource = {
     list: async () => [],
     call: async (_tool, input) => {
       asked.push(input);
+      if (broken.reason) return { text: broken.reason, isError: true };
       const messages = inbox.map((id) => ({ messageId: id, subject: `About ${id}` }));
       return { text: JSON.stringify({ data: { results: [{ response: { messages } }] } }) };
     },
@@ -118,7 +120,7 @@ function mailWorld() {
     db.insert(botToolSources).values({ botId, sourceId: row.id }).run();
     return botId;
   };
-  return { ...world, inbox, asked, addMailBot: addBot };
+  return { ...world, inbox, asked, broken, addMailBot: addBot };
 }
 
 const email = { kind: "email" as const, title: "Clients", task: "Draft a reply." };
@@ -188,6 +190,20 @@ describe("email triggers", () => {
     const actions = messages.flatMap((one) => one.actions);
     expect(actions.map(({ status }) => status)).toEqual(["waiting"]);
     expect(world.asked).toEqual([]);
+  });
+
+  it("shows what Gmail said, and looks again as soon as it is changed", async () => {
+    const world = mailWorld();
+    const botId = await world.addMailBot();
+    world.broken.reason = "Choose an account.";
+    const { id } = await world.api.triggers.add({ ...email, botId });
+    await expect
+      .poll(() => world.triggers.list()[0]?.problem)
+      .toBe("Gmail could not be checked: Choose an account.");
+    world.broken.reason = "";
+    await world.api.triggers.update({ id, ...email, botId, account: "gmail_a" });
+    await expect.poll(() => world.triggers.list()[0]?.problem).toBeNull();
+    expect(world.asked).toHaveLength(2);
   });
 
   it("says why it cannot look when the bot has no Composio", async () => {

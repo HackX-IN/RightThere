@@ -167,6 +167,7 @@ export class Triggers {
       ...(input.botId !== old.botId && { threadId: null }),
     });
     this.#events.changed();
+    if (input.kind === "email") void this.check();
   }
 
   setOn(id: string, on: boolean): void {
@@ -174,6 +175,7 @@ export class Triggers {
     // Mail that came while it was off is not new when it is turned on again.
     this.#save(id, { on, ...(on && { seen: null, problem: null }) });
     this.#events.changed();
+    if (on) void this.check();
   }
 
   /** A new key for a webhook. The old address stops working. */
@@ -227,7 +229,9 @@ export class Triggers {
       `in:inbox newer_than:2d ${row.query}`.trim(),
       AbortSignal.any([this.#stopped.signal, AbortSignal.timeout(LOOK_TIMEOUT_MS)]),
     );
-    if (answer.status !== "done") throw new ToolboxError("Gmail could not be reached.");
+    if (answer.status !== "done") {
+      throw new ToolboxError(`Gmail could not be checked: ${answer.result.slice(0, 300)}`);
+    }
     const mails = readMails(answer.result);
     // The owner may have changed or removed it while Gmail was answering.
     const now = this.#db.select().from(triggers).where(eq(triggers.id, row.id)).get();

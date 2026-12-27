@@ -89,7 +89,7 @@ export function TriggerSettings({ onOpen }: { onOpen: (threadId: string) => void
                 >
                   <span className="block truncate text-body">{trigger.title}</span>
                   <span
-                    className={`block truncate text-body-sm ${trigger.problem ? "text-danger" : "text-ink-secondary"}`}
+                    className={`block text-body-sm ${trigger.problem ? "line-clamp-3 text-danger" : "truncate text-ink-secondary"}`}
                   >
                     {about(trigger)}
                   </span>
@@ -198,6 +198,13 @@ function TriggerPage({
   );
   const problem = save.error ?? renew.error;
   const known = accounts.data?.gmail ?? [];
+  // With several accounts and no usual one, Gmail cannot tell which is meant.
+  const usual = useQuery({
+    queryKey: ["composio-usual"],
+    queryFn: () => api.tools.composioUsual(),
+    enabled: kind === "email",
+  });
+  const unclear = kind === "email" && !account && known.length > 1 && !usual.data?.gmail;
   const gmail = [
     { value: "", label: "My usual account" },
     ...known.map(({ id, name }) => ({ value: id, label: name || id })),
@@ -310,7 +317,11 @@ function TriggerPage({
           )}
           {kind === "email" ? (
             <>
-              <FormField label="Account" help="The bot needs Composio with Gmail connected.">
+              <FormField
+                label="Account"
+                help="The bot needs Composio with Gmail connected."
+                missing={unclear && "You have several accounts. Choose one."}
+              >
                 {(control) => (
                   <FormSelect
                     {...control}

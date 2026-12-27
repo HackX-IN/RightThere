@@ -133,12 +133,14 @@ class Teller {
     ).length;
     const asked = messages.slice(0, at).findLast(({ author }) => author === "owner");
     const schedules = message.via === "schedule" ? await api.schedules.list() : [];
+    const triggers = message.via === "trigger" ? await api.triggers.list() : [];
     const task =
       message.via === "schedule"
         ? (schedules.find((row) => row.botId === message.botId && row.task === asked?.text)
             ?.title ?? "Scheduled task")
         : message.via === "trigger"
-          ? "Trigger"
+          ? (triggers.find((row) => row.botId === message.botId && row.task === asked?.text)
+              ?.title ?? "Trigger")
           : undefined;
     const meeting =
       message.via === "meeting"
@@ -152,6 +154,7 @@ class Teller {
       bots,
       count,
       task,
+      triggered: message.via === "trigger",
       meeting,
       artifacts: artifacts.filter(({ messageId }) => messageId === message.id),
     });
