@@ -12,7 +12,9 @@ Snapshot of the work. Rewrite it with the `handoff` skill; do not append to it.
   then five bots, three groups and a project set up and tried with real Claude, Codex, Gemini and
   Composio: chat, memory, read aloud, web research, code runner, schedule with approval, group
   handover, project question, calendar read, and a webhook trigger chain with a word filter and two
-  bots (the test trigger was removed after). Not tried: meetings, Telegram voice notes.
+  bots (the test trigger was removed after). The owner reports having tested
+  meetings, Telegram with voice notes, voice input and sound, Gmail triggers, file attachments, Vault,
+  backup and restore, the Daily standup group and the live panel label themselves. They also report the Mac app as tested.
 - 27 December, installed: triggers (decisions 54 and 55, `triggers.ts`, migrations 0014 and 0015,
   Settings > Triggers). The first version and its fixes are pushed; tried in the app with a webhook
   and with real Gmail. The step flow (condition, bots in turn) is pushed; no chain has run with real bots yet.
