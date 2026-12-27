@@ -719,7 +719,8 @@ export class Chat {
       .from(approvals)
       .where(and(eq(approvals.threadId, threadId), eq(approvals.status, "waiting")))
       .get();
-    if (open) return;
+    // The owner may have answered before this reply was finished, so nothing waits any more.
+    if (open || this.#toolbox.forMessages([id]).length > 0) return;
     const asked = claimsToHaveAsked(text, this.#toolbox.actedSinceAsked(threadId, bot.id));
     if (!asked && !this.#saysJoinedWithoutJoining(message, text)) return;
     this.#nudged.add(this.#queue(threadId, bot, message.hop, message.via));
@@ -1226,7 +1227,7 @@ const NOT_ASKED =
   "No request is open, so nothing you wrote of one is true and the owner has nothing to answer. If the task needs the action, call its tool now. Do not ask in words first: the tool itself asks the owner.";
 
 const ASKED_ALREADY =
-  /\b(i(?:'ve| have)(?: now)? (?:asked|requested) (?:for )?(?:the |your |an? )?(?:approval|permission|ok|press|click|key)|waiting (?:for|on) your (?:approval|permission|ok)|please (?:approve|allow) (?:it|this|the))\b/i;
+  /\b(i(?:'ve| have)(?: now)? (?:asked|requested) (?:for )?(?:the |your |an? )?(?:approval|permission|ok|press|click|key)|waiting (?:for|on) your (?:approval|permission|ok)|please (?:approve|allow) (?:it|this|the)|once you (?:approve|allow) (?:it|this|that step|that request)|i(?: still)? need your (?:approval|permission))\b/i;
 const MAY_I = /\b(?:should|shall) i (?:go ahead|proceed|continue)\b/i;
 
 /** "Shall I go on?" counts only in the middle of a task. Before one, it is a fair question. */

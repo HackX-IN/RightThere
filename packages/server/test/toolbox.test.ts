@@ -147,6 +147,46 @@ it("gives a bot one more turn when it says it asked and did not", async () => {
   expect(engine.requests[1]?.prompt).toContain("No request is open");
 });
 
+it("does not ask again when the owner answered before the reply was finished", async () => {
+  let release = () => {};
+  const answered = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let calls = 0;
+  const server = start(
+    async function* (request) {
+      if (calls++ > 0) return yield "Sent.";
+      await request.tools?.call("mail_send", { to: "a" });
+      await answered;
+      yield "I have asked for your approval.";
+    },
+    ":memory:",
+    undefined,
+    async () => ({
+      list: async () => [MAIL],
+      call: async () => ({ text: "It worked." }),
+      close: async () => {},
+    }),
+  );
+  const { api, chat, engine, settled } = server;
+  const botId = await server.addBot("Kit");
+  const { id } = await api.tools.add({ name: "mail", kind: "mcp", target: "https://mail.example" });
+  await api.tools.refresh({ id });
+  await api.tools.setBot({ id, botId, on: true });
+  const thread = await api.threads.create({ title: "Kit", botIds: [botId] });
+  await api.messages.send({ threadId: thread.id, text: "Send it" });
+  const action = await vi.waitFor(async () => {
+    const { messages } = await api.messages.list({ threadId: thread.id });
+    const [found] = messages.flatMap((one) => one.actions);
+    if (!found) throw new Error("not asked yet");
+    return found;
+  });
+  await chat.approve(action.id, "owner");
+  release();
+  await settled(thread.id);
+  expect(engine.requests).toHaveLength(2);
+});
+
 it("waits a day when a scheduled task asked, and half an hour otherwise", async () => {
   const waits = async (scheduled: boolean) => {
     const { api, ask, botId, settled, actions } = await setup("send", { to: "a" });

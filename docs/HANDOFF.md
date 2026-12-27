@@ -4,6 +4,14 @@ Snapshot of the work. Rewrite it with the `handoff` skill; do not append to it.
 
 ## Now
 
+- 27 December, Windows: two fixes in `chat.ts`. A reply that had already asked got
+  an extra turn (and a second answer) when the owner approved before it finished; "once you approve
+  that step" with no card now gets the retry. Lint, types and 607 tests pass. The installed app does
+  not have them. `projects.test.ts` also runs without Windows Developer Mode.
+- 27 December, Windows: installed 0.9.0, owner's data reset (backup `~/.rightthere-before-reset`),
+  then five bots, three groups and a project set up and tried with real Claude, Codex, Gemini and
+  Composio: chat, memory, read aloud, web research, code runner, schedule with approval, group
+  handover, project question. Not tried: meetings, Telegram voice notes, triggers.
 - 27 December, installed: triggers (decisions 54 and 55, `triggers.ts`, migrations 0014 and 0015,
   Settings > Triggers). The first version and its fixes are pushed; tried in the app with a webhook
   and with real Gmail. The step flow (condition, bots in turn) is pushed; no chain has run with real bots yet.

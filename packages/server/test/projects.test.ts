@@ -68,7 +68,12 @@ describe("a project's map", () => {
     const outsideFile = join(mkdtempSync(join(tmpdir(), "other-")), "key");
     folders.push(join(outsideFile, ".."));
     writeFileSync(outsideFile, "private words");
-    symlinkSync(outsideFile, join(folder, "README.md"));
+    try {
+      symlinkSync(outsideFile, join(folder, "README.md"));
+    } catch {
+      // Windows makes file links only in Developer Mode. A junction to the folder needs no right.
+      symlinkSync(join(outsideFile, ".."), join(folder, "README.md"), "junction");
+    }
     const map = await mapProject(folder, AbortSignal.timeout(10_000));
     expect(map).not.toContain("private words");
     expect(() => execFileSync("test", ["-e", ran])).toThrow();
