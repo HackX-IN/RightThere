@@ -1,4 +1,4 @@
-# Builds website/ and puts it on GitHub Pages.
+# Builds website/ and puts it on GitHub Pages, which the repository settings must set to GitHub Actions.
 name: Website
 on:
   workflow_dispatch:
