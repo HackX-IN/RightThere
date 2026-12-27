@@ -23,6 +23,7 @@
     "packages/*/test",
     "packages/*/e2e",
     "packages/*/*.ts",
-    "vitest.config.ts"
+    "vitest.config.ts",
+    "website/make.ts"
   ]
 }

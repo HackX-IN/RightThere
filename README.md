@@ -22,4 +22,6 @@ To open the desktop app from the source: `pnpm --filter @rightthere/web build`, 
 To make an installer: `pnpm package`. On Windows it ends up in `packages/desktop/dist/installer`; on a
 Mac it makes a `.dmg` in `packages/desktop/dist`.
 
+The website is in `website/`. `node website/make.ts` writes it to `website/dist`.
+
 Licensed under [Apache-2.0](LICENSE). See [NOTICE](NOTICE) for adapted work.

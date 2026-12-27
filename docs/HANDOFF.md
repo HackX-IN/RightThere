@@ -4,6 +4,12 @@ Snapshot of the work. Rewrite it with the `handoff` skill; do not append to it.
 
 ## Now
 
+- 27 December: website built in `website/` (six pages, Rakazo's layout with our own words, art and
+  screenshots from made-up data) and a release notes draft in `docs/release-notes-0.9.0.md`. Seen at
+  1280, 900 and 390 wide, light and dark. Nothing is published: the owner chose to build only, and
+  has not chosen between a public repo and a clean public copy. Then the app's icons and service
+  marks, and motion (off for reduced motion), were added; `website/make.ts` draws the art with the
+  app's components at build time. Not committed.
 - 27 December: Memory, Backup and Usage redesigned (chart with a tooltip and arrow keys), and long
   settings pages fade at the bottom. Seen in the preview, dark and light. Built from `42c897e` and
   installed on Windows (data counts unchanged, server answers); not looked at in the installed window.
