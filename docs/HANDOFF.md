@@ -4,6 +4,8 @@ Snapshot of the work. Rewrite it with the `handoff` skill; do not append to it.
 
 ## Now
 
+- 27 December: Memory, Backup and Usage redesigned (chart with a tooltip and arrow keys), and long
+  settings pages fade at the bottom. Seen in the preview, dark and light; not yet installed.
 - 27 December: release sweep by five reviewers. Fixed: a reply that had acted could run again after a
   restart or retry; outside tools named like `run_command` counted as looking; forwarded Telegram text
   counted as the owner's words; the meeting-notes reply had tools; a chart could blank the window; plus

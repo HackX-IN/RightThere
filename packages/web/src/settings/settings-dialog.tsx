@@ -1,10 +1,10 @@
 // Adapted from Rakazo (https://github.com/elie222/rakazo), commit a167bc0, and OpenMausBot (https://github.com/milind-soni/openmausbot), commit 5998f3b, both Apache-2.0. Changed for RightThere; see NOTICE.
 
 import { useQueries, useQuery } from "@tanstack/react-query";
-import { Brain, FileLock2, KeyRound, Plus, Search, Trash2, XIcon } from "lucide-react";
+import { Brain, FileLock2, KeyRound, Plus, Search, ShieldCheck, Trash2, XIcon } from "lucide-react";
 import { type ReactNode, useMemo, useRef, useState } from "react";
 import { BotAvatar, readLook } from "../bots/avatar.tsx";
-import { api, errorText, useBots, useMemories, useSave } from "../lib/api.ts";
+import { api, type Bot, errorText, useBots, useMemories, useSave } from "../lib/api.ts";
 import { desktop } from "../lib/desktop.ts";
 import { AppLogo } from "../ui/app-logo.tsx";
 import { Button } from "../ui/button.tsx";
@@ -156,7 +156,7 @@ export function SettingsDialog({
             );
           })}
         </nav>
-        <div className="min-h-0 min-w-0 flex-1 overflow-y-auto [scrollbar-gutter:stable] overscroll-contain px-4 pt-6 pb-12 md:ps-8 md:pe-16">
+        <div className="min-h-0 min-w-0 flex-1 overflow-y-auto [scrollbar-gutter:stable] overscroll-contain px-4 pt-6 pb-12 scroll-pb-12 [mask-image:linear-gradient(to_bottom,black_calc(100%-3rem),transparent)] md:ps-8 md:pe-16">
           <div ref={setHost} className={`peer/page mx-auto ${SETTINGS_CONTENT_WIDTH}`} />
           <div
             key={section}
@@ -204,32 +204,70 @@ function MemoryOverview() {
       </SettingsCard>
     );
   }
+  const all = bots.data ?? [];
+  const facts = known.reduce((sum, { data }) => sum + (data?.length ?? 0), 0);
+  // A bot with nothing needs no card of its own, so they share one quiet line.
+  const empty = all.filter((_, index) => known[index]?.data?.length === 0);
+  const rest = all.filter((bot) => !empty.includes(bot));
   return (
     <>
-      {bots.data?.map((bot) => (
-        <BotMemories
-          key={bot.id}
-          id={bot.id}
-          title={
-            <span className="flex items-center gap-2">
-              <BotAvatar look={readLook(bot.avatar, bot.id)} size={26} />
-              <span className="min-w-0 break-words">{bot.name}</span>
-            </span>
-          }
-        />
+      <p aria-live="polite" className="px-4 text-body-sm text-ink-secondary">
+        {facts} {facts === 1 ? "thing" : "things"} remembered by {rest.length}{" "}
+        {rest.length === 1 ? "bot" : "bots"}.
+      </p>
+      {rest.map((bot) => (
+        <BotMemories key={bot.id} bot={bot} />
       ))}
+      {empty.length > 0 ? (
+        <SettingsGroup title="Nothing yet">
+          <ul className="flex flex-wrap gap-2 p-3">
+            {empty.map((bot) => (
+              <li
+                key={bot.id}
+                className="flex items-center gap-2 rounded-full bg-ink/[0.05] py-1 ps-1.5 pe-3 text-body-sm text-ink-secondary"
+              >
+                <BotAvatar look={readLook(bot.avatar, bot.id)} size={22} />
+                {bot.name}
+              </li>
+            ))}
+          </ul>
+        </SettingsGroup>
+      ) : null}
     </>
   );
 }
 
-function BotMemories({ id, title }: { id: string; title: ReactNode }) {
-  const memories = useMemories(id);
+function BotMemories({ bot }: { bot: Bot }) {
+  const memories = useMemories(bot.id);
   const remove = useSave((memoryId: string) => api.memories.delete({ id: memoryId }));
+  const look = readLook(bot.avatar, bot.id);
+  const count = memories.data?.length ?? 0;
   return (
-    <SettingsGroup title={title}>
+    <SettingsGroup
+      title={
+        <span className="flex items-center gap-2">
+          <BotAvatar look={look} size={28} />
+          <span className="min-w-0 break-words">{bot.name}</span>
+        </span>
+      }
+      action={
+        count > 0 ? (
+          <span className="rounded-full bg-ink/[0.06] px-2 py-0.5 text-label text-ink-secondary tabular-nums">
+            {count}
+          </span>
+        ) : null
+      }
+    >
       {memories.data?.map((memory) => (
         <SettingsRow
           key={memory.id}
+          leading={
+            <span
+              aria-hidden="true"
+              className="size-1.5 shrink-0 rounded-full"
+              style={{ background: look.color }}
+            />
+          }
           label={memory.text}
           control={
             <Button
@@ -244,15 +282,15 @@ function BotMemories({ id, title }: { id: string; title: ReactNode }) {
           }
         />
       ))}
-      {memories.data?.length ? null : (
+      {count === 0 ? (
         <SettingsRow
           label={
             <span className="text-muted-foreground">
-              {memories.isError ? "Could not load this." : "Nothing yet"}
+              {memories.isError ? "Could not load this." : "Loading"}
             </span>
           }
         />
-      )}
+      ) : null}
     </SettingsGroup>
   );
 }
@@ -383,6 +421,8 @@ const MIN_PASSPHRASE = 12;
 const tooShort = ({ length }: string) =>
   `Too short: ${length} of at least ${MIN_PASSPHRASE} characters.`;
 
+const HELD = ["Bots", "Chats", "Memory", "Skills", "Schedules", "Triggers", "Projects"];
+
 function Backup() {
   const [passphrase, setPassphrase] = useState("");
   const [includeSecrets, setIncludeSecrets] = useState(false);
@@ -413,6 +453,27 @@ function Backup() {
   );
   return (
     <>
+      <SettingsCard className="flex flex-wrap items-center gap-4">
+        <span
+          aria-hidden="true"
+          className="grid size-12 shrink-0 place-items-center rounded-xl bg-blue/15 text-blue"
+        >
+          <ShieldCheck className="size-6" />
+        </span>
+        <div className="min-w-0 flex-1 basis-60">
+          <div className="text-body font-medium text-ink">Locked with your passphrase</div>
+          <ul aria-label="What the file holds" className="mt-2 flex flex-wrap gap-1.5">
+            {HELD.map((item) => (
+              <li
+                key={item}
+                className="rounded-full bg-ink/[0.06] px-2.5 py-0.5 text-label text-ink-secondary"
+              >
+                {item}
+              </li>
+            ))}
+          </ul>
+        </div>
+      </SettingsCard>
       <Form
         title="Make a backup"
         start={false}
@@ -465,7 +526,7 @@ function Backup() {
         <FormPart>
           <FormField label="Backup file" missing={!file && "Choose the file."}>
             {(control) => (
-              <div className="relative flex h-9 items-center gap-2 rounded-lg border border-input bg-ink/[0.04] ps-3 pe-1 has-focus-visible:border-focus has-focus-visible:ring-3 has-focus-visible:ring-focus/20 has-aria-invalid:border-danger">
+              <div className="relative flex min-h-24 flex-col items-center justify-center gap-1.5 rounded-xl border border-input border-dashed bg-ink/[0.03] p-4 text-center hover:bg-ink/[0.06] has-focus-visible:border-focus has-focus-visible:ring-3 has-focus-visible:ring-focus/20 has-aria-invalid:border-danger">
                 <input
                   {...control}
                   type="file"
@@ -473,17 +534,12 @@ function Backup() {
                   className="absolute inset-0 size-full cursor-pointer opacity-0"
                   onChange={(event) => setFile(event.target.files?.[0] ?? null)}
                 />
-                <FileLock2 aria-hidden="true" className="size-4 shrink-0 text-ink-secondary" />
-                <span
-                  className={`min-w-0 flex-1 truncate text-body ${file ? "" : "text-placeholder"}`}
-                >
-                  {file?.name ?? "No file chosen"}
+                <FileLock2 aria-hidden="true" className="size-6 text-ink-secondary" />
+                <span className={`max-w-full truncate text-body ${file ? "font-medium" : ""}`}>
+                  {file?.name ?? "Drop your backup file here"}
                 </span>
-                <span
-                  aria-hidden="true"
-                  className="rounded-full bg-ink/[0.06] px-3 py-[5px] text-body-sm font-medium"
-                >
-                  Choose file
+                <span aria-hidden="true" className="text-body-sm text-ink-secondary">
+                  {file ? "Choose another" : "or click to choose it"}
                 </span>
               </div>
             )}
