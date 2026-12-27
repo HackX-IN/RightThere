@@ -11,6 +11,8 @@ export interface Engine {
    * soon, so that its first words come sooner. Costs nothing when none comes.
    */
   prepare?(request: Omit<EngineRequest, "prompt">): void;
+  /** Ends what `prepare` started and removes what it wrote. */
+  close?(): Promise<void>;
   /** Searches the web on the owner's plan. Left out where the provider has no such thing. */
   search?(query: string, signal?: AbortSignal): Promise<FoundOnWeb>;
 }

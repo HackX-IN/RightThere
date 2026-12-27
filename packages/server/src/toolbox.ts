@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { ToolResult, Tools } from "@rightthere/llm";
 import { and, asc, desc, eq, gt, inArray, like, lt } from "drizzle-orm";
-import { COMPOSIO, composioActions, isComposio, withAccounts } from "./app-catalog.ts";
+import { COMPOSIO, composioActions, isComposio, WRITES, withAccounts } from "./app-catalog.ts";
 import {
   autoKind,
   MAX_AUTO_CHANGES,
@@ -14,7 +14,7 @@ import { COMPOSIO_CONNECT } from "./composio.ts";
 import type { Db } from "./db.ts";
 import type { Events } from "./events.ts";
 import { LiveWork } from "./live-work.ts";
-import { outside } from "./outside.ts";
+import { outside, ownWords } from "./outside.ts";
 import {
   approvals,
   auditLog,
@@ -86,10 +86,21 @@ export function onlyLooks({ source, tool }: { source: string; tool: string }): b
   let name = tool.toLowerCase().replaceAll("-", "_");
   const app = `${source.toLowerCase().replaceAll("-", "_")}_`;
   while (name.startsWith(app)) name = name.slice(app.length);
-  return /^(search|read|get|list|find|fetch|query|view|look|lookup|follow|back|forward|reload|more|scroll|wait|hover|tabs|windows|run)(_|$)/.test(
-    name,
-  );
+  const [verb = "", ...rest] = name.split("_");
+  // Moves inside our own browser and code runner. Elsewhere "run" or "follow" changes something.
+  if (OWN_SOURCES.has(source.replace(/^rightthere_/, "")) && OWN_LOOKS.has(verb)) return true;
+  // "search_and_replace" and "get_or_create" start like a look and are not one.
+  // Many writing words are also things to read, as in "get_merge_request", so alone they are not enough.
+  const joined = rest.some((word) => JOINS.has(word));
+  return LOOKS.has(verb) && !rest.some((word) => (joined ? WRITES : HARM).has(word));
 }
+const LOOKS = new Set("search read get list find fetch query view look lookup".split(" "));
+const JOINS = new Set(["and", "or", "then"]);
+const HARM = new Set(["delete", "remove", "destroy", "drop", "send"]);
+const OWN_SOURCES = new Set(["browser", "code", "apps", "meetings", "projects", "schedules"]);
+const OWN_LOOKS = new Set(
+  "follow back forward reload more scroll wait hover tabs windows run".split(" "),
+);
 const USUAL = "composio-account:";
 /** For the second model of Auto. After this the owner is asked. */
 const REVIEW_MS = 45_000;
@@ -439,7 +450,7 @@ export class Toolbox {
       .orderBy(desc(messages.id))
       .limit(5)
       .all()
-      .map(({ text }) => text.slice(0, 2_000))
+      .map(({ text }) => ownWords(text).slice(0, 2_000))
       .reverse();
     if (said.length === 0) return false;
     try {
@@ -481,7 +492,7 @@ export class Toolbox {
       .orderBy(desc(messages.id))
       .limit(1)
       .get()?.text;
-    const links: string[] = said?.match(/https:\/\/[^\s<>()"'\]]+/g) ?? [];
+    const links: string[] = ownWords(said ?? "").match(/https:\/\/[^\s<>()"'\]]+/g) ?? [];
     const bare = (link: string) => link.replace(/[.,;:!?]+$/, "").replace(/\/$/, "");
     return links.some((link) => bare(link) === bare(url));
   }
@@ -509,6 +520,20 @@ export class Toolbox {
       tool: name,
       input: checked,
     });
+    const builtinBrowser = source.kind === "builtin" && source.name === "browser";
+    // Written down before it runs: if the app dies half way, the reply must not run again.
+    const at = onlyLooks({ source: source.name, tool: name })
+      ? undefined
+      : this.#remember(
+          caller.messageId,
+          {
+            source: source.name,
+            tool: name,
+            about: stepAbout(builtinBrowser, checked, ""),
+            status: "unknown",
+          },
+          "",
+        );
     const { status, result } = await this.#run(source.id, tool, checked, caller.bot.id, signal);
     finish(status, result);
     this.#db.update(auditLog).set({ result: status }).where(eq(auditLog.id, id)).run();
@@ -517,7 +542,7 @@ export class Toolbox {
       {
         source: source.name,
         tool: name,
-        about: stepAbout(source.kind === "builtin" && source.name === "browser", checked, result),
+        about: stepAbout(builtinBrowser, checked, result),
         status,
         // Which actions Composio ran, without their details, so the chat can name them.
         ...(composioActions(name, checked) && {
@@ -530,6 +555,7 @@ export class Toolbox {
         ...(how.decision === "auto" && { auto: true }),
       },
       result,
+      at,
     );
     return { text: outside(source.name, result), isError: status !== "done" };
   }
@@ -794,23 +820,28 @@ export class Toolbox {
     messageId: number,
     step: (typeof messages.$inferSelect)["steps"][number],
     result: string,
-  ): void {
+    at?: number,
+  ): number | undefined {
     const kept = this.#db
       .select({ steps: messages.steps })
       .from(messages)
       .where(eq(messages.id, messageId))
       .get();
     // One that may have acted is always kept: it decides whether the reply may run again.
-    if (!kept || (kept.steps.length >= MAX_STEPS && onlyLooks(step))) return;
+    if (!kept || (at === undefined && kept.steps.length >= MAX_STEPS && onlyLooks(step))) return;
+    const position = at ?? kept.steps.length;
+    const steps = [...kept.steps];
+    steps[position] = step;
+    this.#db.update(messages).set({ steps }).where(eq(messages.id, messageId)).run();
     this.#db
-      .update(messages)
-      .set({ steps: [...kept.steps, step] })
-      .where(eq(messages.id, messageId))
+      .delete(stepResults)
+      .where(and(eq(stepResults.messageId, messageId), eq(stepResults.position, position)))
       .run();
     this.#db
       .insert(stepResults)
-      .values({ messageId, position: kept.steps.length, text: result.slice(0, MAX_KEPT_RESULT) })
+      .values({ messageId, position, text: result.slice(0, MAX_KEPT_RESULT) })
       .run();
+    return position;
   }
 
   /** Withdraws what a reply asked for, because the reply is starting over. */

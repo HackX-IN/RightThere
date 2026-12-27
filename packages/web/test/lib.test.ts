@@ -44,6 +44,7 @@ describe("charts from a bot", () => {
     ["not JSON", "bar chart"],
     ["null", "null"],
     ["an unknown type", chart({ type: "radar" })],
+    ["a label that would throw when read", chart({ labels: [{ toString: 1 }, "b"] })],
     ["a missing value", chart({ series: [{ name: "x", values: [1] }] })],
     ["text as a value", chart({ series: [{ name: "x", values: [1, "2"] }] })],
     ["an empty series entry", chart({ series: [null] })],

@@ -105,13 +105,13 @@ describe("the voice on this computer", () => {
         },
       };
     });
-    const sound = await mouth.speak("male-1", "Pay $450, Inamul.");
+    const sound = await mouth.speak("male-1", "Pay $450, Sam.");
     expect(sound.rate).toBe(44_100);
     expect([sound.pcm.readInt16LE(2), sound.pcm.readInt16LE(4)]).toEqual([32_767, -32_767]);
     await mouth.speak("ljspeech", "नमस्ते 5 बजे");
     expect(asked).toMatchObject([
       {
-        text: "Pay four hundred and fifty dollars, Inamul.",
+        text: "Pay four hundred and fifty dollars, Sam.",
         generationConfig: { sid: 8, extra: { lang: "en" } },
       },
       { text: "नमस्ते 5 बजे", generationConfig: { sid: 1, extra: { lang: "hi" } } },

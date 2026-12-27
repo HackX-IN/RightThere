@@ -43,11 +43,15 @@ export const fetchTelegramFile: TelegramFile = async (token, path, signal) => {
       redirect: "error",
       signal: AbortSignal.any(limits),
     });
-    if (!response.ok || Number(response.headers.get("content-length")) > MAX_ANSWER_BYTES) {
-      throw new Error();
+    // Asking again for a file that is gone or too large would hold up every later message.
+    if (response.status === 404) throw new TelegramError(404, "Telegram no longer has this file.");
+    if (Number(response.headers.get("content-length")) > MAX_ANSWER_BYTES) {
+      throw new TelegramError(413, "This file is too large.");
     }
+    if (!response.ok) throw new Error();
     return Buffer.from(await response.arrayBuffer());
-  } catch {
+  } catch (error) {
+    if (error instanceof TelegramError) throw error;
     throw new TelegramError(0, "Telegram could not be reached.");
   }
 };

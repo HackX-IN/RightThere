@@ -29,11 +29,11 @@ describe("guard hook", () => {
   });
 
   it.each([
-    ["Write", { file_path: "D:\\RightThere\\.env", content: "" }],
+    ["Write", { file_path: "C:\\repo\\.env", content: "" }],
     ["Edit", { file_path: "/x/.env.local", new_string: "" }],
     ["Bash", { command: "cat .env" }],
     ["Bash", { command: "ls && grep TOKEN ./.env.local | head" }],
-    ["PowerShell", { command: 'Get-Content "D:\\RightThere\\.env"' }],
+    ["PowerShell", { command: 'Get-Content "C:\\repo\\.env"' }],
     ["Bash", { command: "git commit --no-verify -m x" }],
     ["Bash", { command: "git push --force origin main" }],
     ["Bash", { command: "git push -f" }],

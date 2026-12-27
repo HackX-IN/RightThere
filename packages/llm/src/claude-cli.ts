@@ -153,6 +153,10 @@ export class ClaudeCliEngine implements Engine {
     ready.catch(() => void this.#drop(key));
   }
 
+  async close(): Promise<void> {
+    await Promise.all([...this.#spares.keys()].map((key) => this.#drop(key)));
+  }
+
   async #startAhead(cli: CliCommand, request: EngineRequest) {
     const folder = await mkdtemp(join(tmpdir(), "rightthere-claude-"));
     const systemFile = join(folder, "system.md");

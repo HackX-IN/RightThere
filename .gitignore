@@ -5,7 +5,13 @@ coverage/
 *.log
 .env
 .env.*
-!.env.example
+*.db
+*.db-*
+*.sqlite*
+vault-key
+.DS_Store
+Thumbs.db
+.impeccable/
 
 
 # The key of a self-hosted server

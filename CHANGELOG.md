@@ -22,5 +22,4 @@ The first version meant for other people. No installer is published yet.
 - Desktop app for Windows and macOS, or your own server with Docker.
 - Encrypted backup.
 
-**Not yet proven:** the Windows installer of this version, a ClickUp SyncUp call, a Meet call on
-Windows, and hosting on a real server.
+**Not yet proven:** hosting on a real server.

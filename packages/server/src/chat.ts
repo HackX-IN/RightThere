@@ -12,7 +12,7 @@ import { clip, extract, isDocument } from "./extract.ts";
 import { type Added, filesOf, isImage } from "./files.ts";
 import { documentsOf, withLibrary } from "./library.ts";
 import { findMentions } from "./mentions.ts";
-import { outside } from "./outside.ts";
+import { hasOutside, outside } from "./outside.ts";
 import { ownerZone, readOwner } from "./owner.ts";
 import {
   buildPrompt,
@@ -57,6 +57,8 @@ const SUMMARY_MS = 5 * 60_000;
 /** Ends a reply that is still busy but gets nowhere, so that it does not block the thread. */
 const MAX_REPLY_MS = 30 * 60_000;
 const MAX_TOOL_CALLS = 60;
+/** All that the tools of one reply may hand back, so that it still fits in the model. */
+const MAX_TOOL_TEXT = 400_000;
 /**
  * Up to here all skills go into the prompt, which costs less than opening one. Beyond it the bot
  * sees their descriptions and opens the one that fits the task, so the others cost no tokens.
@@ -128,6 +130,20 @@ export class Chat {
       .set({ status: "failed", error: "interrupted" })
       .where(and(eq(messages.status, "running"), gt(messages.attempts, MAX_ATTEMPTS - 1)))
       .run();
+    // One that already did something would do it again, without knowing that it had.
+    const acted = this.#db
+      .select({ id: messages.id, steps: messages.steps })
+      .from(messages)
+      .where(inArray(messages.status, ["running", "queued"]))
+      .all()
+      .filter(({ steps }) => steps.some((step) => !onlyLooks(step)));
+    for (const { id } of acted) {
+      this.#db
+        .update(messages)
+        .set({ status: "failed", error: "interrupted" })
+        .where(eq(messages.id, id))
+        .run();
+    }
     this.#db
       .update(messages)
       .set({ status: "queued", text: "" })
@@ -369,8 +385,8 @@ export class Chat {
       .where(and(eq(messages.threadId, message.threadId), gt(messages.id, messageId)))
       .get();
     if (newer) throw new ChatError("The chat has moved on. Send a new message instead.");
+    this.#requireNothingDone([message]);
     if (message.status === "done") {
-      this.#requireNothingDone([message]);
       this.#toolbox.withdraw(messageId);
       this.#db.delete(artifacts).where(eq(artifacts.messageId, messageId)).run();
     }
@@ -411,11 +427,11 @@ export class Chat {
   #goOn(messageId: number): void {
     clearTimeout(this.#timers.get(messageId));
     this.#timers.delete(messageId);
-    if (this.#closed) return;
     const actions = this.#toolbox.forMessages([messageId]);
     if (actions.some(({ status }) => status === "running")) return;
     const waiting = actions.filter(({ status }) => status === "waiting");
     if (waiting.length > 0) {
+      if (this.#closed) return;
       const last = Math.max(...waiting.map(({ expiresAt }) => expiresAt));
       const timer = setTimeout(
         () => {
@@ -585,7 +601,9 @@ export class Chat {
           this.#events.typing(threadId, id, part.text);
         }
       };
-      const given = this.#toolbox.forReply({ bot, threadId, messageId: id }, signal);
+      const reachable = this.#toolbox.forReply({ bot, threadId, messageId: id }, signal);
+      // The notes of a meeting are written from what other people said, so nothing can be acted on.
+      const given = message.via === "meeting" ? { ...reachable, specs: [] } : reachable;
       const skillsOf = this.#skills(bot.id);
       const size = skillsOf.reduce((sum, { body }) => sum + body.length, 0);
       const onDemand =
@@ -659,6 +677,22 @@ export class Chat {
 
       const known = new Set(this.#memories(bot.id).map(sameFact));
       const noted: Message["memories"] = [];
+      const asked = tx
+        .select({ text: messages.text })
+        .from(messages)
+        .where(
+          and(
+            eq(messages.threadId, threadId),
+            eq(messages.author, "owner"),
+            lt(messages.id, message.id),
+          ),
+        )
+        .orderBy(desc(messages.id))
+        .limit(1)
+        .get();
+      // A forwarded message is somebody else's words, like a meeting's or a trigger's.
+      const borrowed =
+        ["trigger", "meeting"].includes(message.via) || hasOutside(asked?.text ?? "");
       for (const block of blocks) {
         if (block.type === "artifact") {
           const { kind, title, content } = block;
@@ -668,7 +702,7 @@ export class Chat {
         }
         // What came from outside must not become something the bot knows.
         // Neither a trigger nor a meeting's words are the owner's, so nothing of them is kept.
-        if (block.type === "remember" && !["trigger", "meeting"].includes(message.via)) {
+        if (block.type === "remember" && !borrowed) {
           const memory = block.text.slice(0, MAX_MEMORY_CHARS);
           if (!memory || known.has(sameFact(memory))) continue;
           if (known.size >= MAX_MEMORIES) {
@@ -930,9 +964,16 @@ export class Chat {
     for (const { title, messageId } of made) {
       if (messageId < before) versions.set(title, Math.max(messageId, versions.get(title) ?? 0));
     }
+    // A file that a provider refuses would fail every later reply. Two failures in a row after it,
+    // so that one passing fault loses nothing, and it is left out.
+    const withFiles = rows.filter(({ author }, at) => {
+      if (author !== "owner") return false;
+      const replies = rows.slice(at + 1).filter((row) => row.author === "bot");
+      return replies.length < 2 || replies.some(({ status }) => status !== "failed");
+    });
     const added = filesOf(
       this.#db,
-      rows.filter(({ author }) => author === "owner").map(({ id }) => id),
+      withFiles.map(({ id }) => id),
     );
     // A reply that starts over must know what was already done for it.
     const actions = this.#toolbox.forMessages([
@@ -1196,18 +1237,31 @@ function withSkills(tools: Tools, own: Skill[]): Tools {
 }
 
 /** Stops a model that keeps calling tools without coming to an answer. */
-function limited(tools: Tools): Tools {
+export function limited(tools: Tools): Tools {
   let calls = 0;
+  let read = 0;
   return {
     specs: tools.specs,
-    call: async (name, input) =>
-      ++calls > MAX_TOOL_CALLS
-        ? {
-            text: "Nothing was done: this reply has used too many tools. Answer now with what you have, and say what is missing.",
-            isError: true,
-          }
-        : tools.call(name, input),
+    call: async (name, input) => {
+      if (++calls > MAX_TOOL_CALLS || read >= MAX_TOOL_TEXT) {
+        return {
+          text: "Nothing was done: this reply has used too many tools. Answer now with what you have, and say what is missing.",
+          isError: true,
+        };
+      }
+      const result = await tools.call(name, input);
+      const left = MAX_TOOL_TEXT - read;
+      read += result.text.length;
+      return result.text.length > left ? { ...result, text: cutResult(result.text, left) } : result;
+    },
   };
+}
+
+/** A cut block of outside text is still closed, so nothing after it reads as inside or outside. */
+function cutResult(text: string, length: number): string {
+  const tag = /^<(outside-[0-9a-f]+)/.exec(text)?.[1];
+  const end = tag ? `\n</${tag}>` : "";
+  return `${text.slice(0, length)}\n[Cut: this reply has read as much as it can hold]${end}`;
 }
 
 const sameFact = (text: string) =>

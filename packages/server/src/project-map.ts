@@ -7,6 +7,7 @@ import { lstat, readdir, readFile } from "node:fs/promises";
 import { devNull } from "node:os";
 import { join, posix } from "node:path";
 import { promisify } from "node:util";
+import { cliEnv } from "@rightthere/llm";
 
 const run = promisify(execFile);
 const MAX_MAP = 4000;
@@ -36,7 +37,7 @@ async function git(folder: string, args: string[], signal: AbortSignal): Promise
     maxBuffer: 20_000_000,
     windowsHide: true,
     env: {
-      ...process.env,
+      ...cliEnv(process.env),
       GIT_OPTIONAL_LOCKS: "0",
       GIT_TERMINAL_PROMPT: "0",
       GIT_NO_LAZY_FETCH: "1",

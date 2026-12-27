@@ -110,3 +110,13 @@ test("says that Codex cannot read a PDF instead of leaving it out", async () => 
     forOwner: true,
   });
 });
+
+test("turns off each tool server of the owner's own setup", async () => {
+  const args = await reply(engine("mcp-servers").run(request));
+  expect(args).toContain("-c mcp_servers.mail.enabled=false");
+  expect(args).toContain("-c mcp_servers.files_2.enabled=false");
+});
+
+test("does not start when it cannot tell which tool servers Codex has", async () => {
+  await expect(reply(engine("mcp-unknown").run(request))).rejects.toThrow("tool servers");
+});

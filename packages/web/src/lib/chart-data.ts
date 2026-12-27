@@ -22,9 +22,13 @@ export function parseChart(text: string): ChartData | null {
   if (!Array.isArray(labels) || !Array.isArray(series)) return null;
   if (labels.length === 0 || labels.length > MAX_POINTS) return null;
   if (series.length === 0 || series.length > MAX_SERIES) return null;
+  // An object made to look like a label would throw while the chart is drawn.
+  const named = (value: unknown) => typeof value === "string" || typeof value === "number";
+  if (!labels.every(named)) return null;
   const clean: ChartData["series"] = [];
   for (const [index, item] of series.entries()) {
     const { name, values } = (item ?? {}) as Record<string, unknown>;
+    if (name != null && !named(name)) return null;
     if (!Array.isArray(values) || values.length !== labels.length) return null;
     if (!values.every((value) => Number.isFinite(value))) return null;
     clean.push({ name: String(name ?? `Series ${index + 1}`), values: values as number[] });

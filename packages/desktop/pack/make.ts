@@ -20,6 +20,7 @@ import { pathToFileURL } from "node:url";
 import { packager } from "@electron/packager";
 import { createWindowsInstaller } from "electron-winstaller";
 import { rolldown } from "rolldown";
+import { writeThirdPartyLicences } from "./licenses.ts";
 
 const root = join(import.meta.dirname, "../../..");
 const out = join(import.meta.dirname, "../dist");
@@ -135,6 +136,7 @@ for (const path of [
   cpSync(join(root, path), join(stage, path), { recursive: true });
 }
 for (const name of COPIED) copyPackage(name, join(root, "packages/server"));
+writeThirdPartyLicences(root, join(stage, "packages/web/dist/licenses/third-party.txt"));
 writeFileSync(
   join(stage, "package.json"),
   JSON.stringify({

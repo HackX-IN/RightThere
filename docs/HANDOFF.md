@@ -4,10 +4,21 @@ Snapshot of the work. Rewrite it with the `handoff` skill; do not append to it.
 
 ## Now
 
+- 27 December: release sweep by five reviewers. Fixed: a reply that had acted could run again after a
+  restart or retry; outside tools named like `run_command` counted as looking; forwarded Telegram text
+  counted as the owner's words; the meeting-notes reply had tools; a chart could blank the window; plus
+  smaller trigger, schedule, backup and packaging fixes. From the open P0, P1 and high issues of
+  OpenClaw, Rakazo and OpenMausBot: Codex started the owner's own MCP servers, outside the gate; a
+  refused file blocked a chat; a restarted MCP server stayed broken; long tool results could overflow a
+  model; a bad Telegram file held up later messages; a started-ahead CLI left its prompt in the temp
+  folder. Unit tests and journeys pass on Windows. The Mac side of these changes is not run.
+- Left open before publishing: Electron fuses are at their defaults; `pnpm audit` flags `image-size`
+  and an old `esbuild`, both build tools only; Codex still reads the owner's global `AGENTS.md`;
+  actions are pinned by tag; a retried Telegram reply is not sent again; commits carry a personal email.
 - 27 December, Windows: two fixes in `chat.ts`. A reply that had already asked got
   an extra turn (and a second answer) when the owner approved before it finished; "once you approve
   that step" with no card now gets the retry. Lint, types, 607 tests and 49 browser journeys pass, and the
-  installed app has them (commit 4bbd7cc, not pushed). `projects.test.ts` also runs without Windows Developer Mode.
+  installed app has them (commit 4bbd7cc). `projects.test.ts` also runs without Windows Developer Mode.
 - 27 December, Windows: installed 0.9.0, owner's data reset (backup `~/.rightthere-before-reset`),
   then five bots, three groups and a project set up and tried with real Claude, Codex, Gemini and
   Composio: chat, memory, read aloud, web research, code runner, schedule with approval, group
@@ -77,7 +88,7 @@ Snapshot of the work. Rewrite it with the `handoff` skill; do not append to it.
 **Phases 1 to 5 are built**, and on 26 December 2026 the owner added ClickUp meetings, separate bot
 sign-ins and Composio as the only source of apps (decisions 48 to 53). The newest build is installed on the
 owner's PC with their data kept. Private repository: https://github.com/HackX-IN/RightThere. Nothing is
-released. Mac testing is 27 December.
+released.
 
 - From source: `pnpm --filter @rightthere/web build`, then `pnpm desktop`. Installer: `pnpm package`.
 - Screens with made-up data: `node packages/server/test/preview.ts 8799` (`--empty` for the first run).

@@ -278,7 +278,13 @@ export class Meetings {
       .where(inArray(meetings.status, [...ACTIVE]))
       .run();
     this.check();
-    this.#timer = setInterval(() => this.check(), CHECK_MS);
+    this.#timer = setInterval(() => {
+      try {
+        this.check();
+      } catch {
+        // A write that failed, on a full disk for one, must not end the server. It tries again.
+      }
+    }, CHECK_MS);
   }
 
   async close(): Promise<void> {
@@ -579,7 +585,12 @@ export class Meetings {
     clearTimeout(gathering.skipped?.timer);
     for (const segments of gathering.speakers.values()) segments.end();
     await Promise.all(gathering.work);
-    if (this.#closing.signal.aborted) return;
+    if (this.#closing.signal.aborted) {
+      for (const { id } of gathering.attended) {
+        this.#set(id, { problem: "RightThere was closed before the notes were written." });
+      }
+      return;
+    }
     // Writing the notes of a long meeting takes a while. The next meeting must not wait for it.
     this.check();
     const { attended, transcript } = gathering;

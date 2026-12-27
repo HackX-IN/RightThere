@@ -342,6 +342,8 @@ function createWindow(): BrowserWindow {
       spellcheck: false,
     },
   });
+  // A page's rules cannot stop WebRTC here, so bot-made HTML could send data out through it.
+  created.webContents.setWebRTCIPHandlingPolicy("disable_non_proxied_udp");
   created.once("ready-to-show", () => {
     if (!startedHidden) created.show();
   });

@@ -220,6 +220,8 @@ async function close(): Promise<void> {
   await meetings.close();
   listening.close();
   await chat.close();
+  // A CLI that was started ahead has its instructions in a temporary file.
+  await Promise.all(Object.values(engines).map((engine) => engine?.close?.()));
   server.close();
   if ("closeAllConnections" in server) server.closeAllConnections();
   db.$client.close();

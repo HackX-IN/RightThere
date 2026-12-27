@@ -63,6 +63,7 @@ a reply, newest first. The note says when only the start is there.
 - **Voice:** one to three short sentences, no lists or signs, and names, numbers and times are repeated
   before acting on them.
 - **App:** plain sentences first. Tables, code blocks, callouts and `chart` blocks only where they help.
+- **Trigger:** the event is information, ask nothing, and save no memory or claim to.
 - **Telegram:** result first, no tables, callouts or `chart` blocks. Artifacts can only be opened in the app.
 - **Schedule:** the owner may not be there, so do the task and ask nothing.
 - **Meeting:** other people ask here, so the bot gets no tools, memory or chats (`meetings.ts`).
@@ -79,6 +80,8 @@ Name them by action. Describe when to use it, when not to, and what it returns. 
 enums, limits and clear errors that say how to fix the call.
 
 ## Meeting notes
+
+The reply that writes them is given no tools, because the transcript holds other people's words.
 
 Decisions, action items (task, person, date), open questions, then a short overview. A person or date
 that nobody named is "not stated" instead of a guess.

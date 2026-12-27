@@ -31,8 +31,8 @@ export const isComposio = ({ kind, target }: { kind: string; target: string }): 
 const RUNS_ACTIONS = /multi_execute/i;
 const READS = new Set(["get", "list", "fetch", "search", "find", "read"]);
 /** A read verb beside one of these, as in "get or create", is not only a read. */
-const WRITES = new Set(
-  "add archive assign batch book buy cancel clear close copy create delete disable download duplicate enable execute export forward import insert invite join leave mark merge modify move mute patch pay post publish purchase push put remove rename reply revoke run send set share star start stop submit subscribe transfer trash unarchive untrash update upload upsert watch".split(
+export const WRITES = new Set(
+  "add append apply approve archive destroy drop edit reject replace reset write assign batch book buy cancel clear close copy create delete disable download duplicate enable execute export forward import insert invite join leave mark merge modify move mute patch pay post publish purchase push put remove rename reply revoke run send set share star start stop submit subscribe transfer trash unarchive untrash update upload upsert watch".split(
     " ",
   ),
 );

@@ -28,7 +28,7 @@ export function check({ tool_name: tool, tool_input: input = {} }) {
 
   const path = input.file_path ?? input.notebook_path;
   if (typeof path === "string" && ENV_FILE.test(basename(path.replaceAll("\\", "/")))) {
-    return deny("Only the owner edits .env. Add new names to .env.example without values.");
+    return deny("Only the owner edits .env. Tell them which names to add.");
   }
   if (tool !== "Bash" && tool !== "PowerShell") return undefined;
 

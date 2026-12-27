@@ -39,6 +39,8 @@ import { VOICE_TYPE, writeDown } from "./voice-message.ts";
 import { pieces, speakable, type Voices, writeWav } from "./voices.ts";
 
 /** Telegram allows 4096. */
+/** Codes of a download that will never work: the file is gone, or too large. */
+const GONE = new Set([404, 413]);
 const MAX_TEXT = 4000;
 /** A longer artifact would fill the phone. It waits in the app. */
 const MAX_ARTIFACT = 6000;
@@ -285,7 +287,12 @@ export class Telegram {
       return { text: await writeDown(wav, this.#ears, signal) };
     } catch (error) {
       // Telegram could not be reached: the loop asks for the same note again.
-      if (signal.aborted || (error instanceof TelegramError && !isRefused(error))) throw error;
+      if (
+        signal.aborted ||
+        (error instanceof TelegramError && !GONE.has(error.code) && !isRefused(error))
+      ) {
+        throw error;
+      }
       const why = error instanceof FileError ? error.message : "I could not hear that voice note.";
       return { problem: why };
     }

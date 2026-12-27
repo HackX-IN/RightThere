@@ -23,6 +23,7 @@ import {
   schedules,
   settings,
   skills,
+  stepResults,
   telegramBots,
   telegramChats,
   telegramSent,
@@ -48,6 +49,7 @@ const TABLES = {
   threads,
   threadBots,
   messages,
+  stepResults,
   messageFiles,
   extraUsage,
   memories,
@@ -200,6 +202,12 @@ function replaceAll(db: Db, vault: Vault, contents: z.infer<typeof contentsSchem
       .set({ status: "stopped" })
       .where(inArray(messages.status, ["queued", "running"]))
       .run();
+    // A single task that has run since the backup was made must not run a second time.
+    for (const { id, rule, nextAt } of tx.select().from(schedules).all()) {
+      if (rule.repeat === "once" && nextAt !== null && nextAt < Date.now()) {
+        tx.update(schedules).set({ nextAt: null }).where(eq(schedules.id, id)).run();
+      }
+    }
     tx.update(approvals).set({ status: "expired" }).where(eq(approvals.status, "waiting")).run();
     // What was running then may have happened.
     tx.update(approvals).set({ status: "unknown" }).where(eq(approvals.status, "running")).run();

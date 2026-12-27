@@ -1,4 +1,4 @@
-import { ArrowUpRight, Check, CircleAlert, ClipboardPaste, Copy, LockKeyhole } from "lucide-react";
+import { ArrowUpRight, Check, CircleAlert, ClipboardPaste, LockKeyhole } from "lucide-react";
 import {
   type ComponentProps,
   createContext,
@@ -406,35 +406,6 @@ export function SecretInput({
       }
       {...props}
     />
-  );
-}
-
-/** Something to enter elsewhere. */
-export function CopyText({ text }: { text: string }) {
-  const [copied, setCopied] = useState(false);
-  useEffect(() => {
-    if (!copied) return;
-    const timer = setTimeout(() => setCopied(false), 2000);
-    return () => clearTimeout(timer);
-  }, [copied]);
-  return (
-    <div className="flex min-h-9 items-center gap-2 rounded-lg bg-ink/[0.06] py-1 ps-3 pe-1">
-      <code className="min-w-0 flex-1 font-mono text-body-sm select-all wrap-anywhere">{text}</code>
-      <Button
-        type="button"
-        variant="ghost"
-        size="sm"
-        onClick={() =>
-          navigator.clipboard.writeText(text).then(
-            () => setCopied(true),
-            () => {},
-          )
-        }
-      >
-        {copied ? <Check className="text-success" /> : <Copy />}
-        <span role="status">{copied ? "Copied" : "Copy"}</span>
-      </Button>
-    </div>
   );
 }
 

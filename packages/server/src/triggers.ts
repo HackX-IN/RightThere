@@ -1,5 +1,5 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import { and, asc, count, desc, eq, gt, inArray } from "drizzle-orm";
+import { and, asc, count, desc, eq, gt, gte, inArray } from "drizzle-orm";
 import { z } from "zod";
 import type { Chat } from "./chat.ts";
 import type { Db } from "./db.ts";
@@ -308,7 +308,9 @@ export class Triggers {
     if (!run?.messageId || reply.id < run.messageId) return;
     const current = run.step === 0 ? row : row.steps[run.step - 1];
     const next = row.steps[run.step];
-    if (!next || reply.botId !== current?.botId || this.#waits(reply.threadId)) return;
+    if (!next || reply.botId !== current?.botId || this.#waits(reply.threadId, run.messageId)) {
+      return;
+    }
     try {
       const id = this.#chat.startTask(reply.threadId, next.botId, next.task, "trigger");
       this.#db
@@ -332,12 +334,18 @@ export class Triggers {
   }
 
   /** Whether something in the chat still waits for the owner's yes. */
-  #waits(threadId: string): boolean {
+  #waits(threadId: string, since = 0): boolean {
     return Boolean(
       this.#db
         .select({ id: approvals.id })
         .from(approvals)
-        .where(and(eq(approvals.threadId, threadId), eq(approvals.status, "waiting")))
+        .where(
+          and(
+            eq(approvals.threadId, threadId),
+            eq(approvals.status, "waiting"),
+            gte(approvals.messageId, since),
+          ),
+        )
         .limit(1)
         .get(),
     );

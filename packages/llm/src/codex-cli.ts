@@ -254,6 +254,40 @@ async function saveImages(files: Attachment[], folder: string) {
 }
 
 /** One `codex app-server` process, spoken to with JSON-RPC, one message on each line. */
+/**
+ * Codex would start the tool servers of the owner's own setup, and their calls would never pass our
+ * approval gate. Each one is turned off by name: emptying the list does not work. When they cannot
+ * be told, Codex is not started.
+ */
+async function ownServersOff(
+  cli: CliCommand,
+  cwd: string,
+  env: Record<string, string>,
+  signal?: AbortSignal,
+): Promise<string[]> {
+  const listed = await captureCli(cli, ["mcp", "list", "--json"], {
+    cwd,
+    env,
+    timeoutMs: CALL_TIMEOUT_MS,
+    ...(signal && { signal }),
+  });
+  let servers: unknown;
+  try {
+    servers = listed.code === 0 ? JSON.parse(listed.stdout) : undefined;
+  } catch {
+    servers = undefined;
+  }
+  const names = Array.isArray(servers) ? servers.map((one) => asObject(one)?.name) : undefined;
+  if (!names?.every((name) => typeof name === "string" && /^[\w-]+$/.test(name))) {
+    throw new EngineError(
+      "failed",
+      "Codex has tool servers of its own that RightThere cannot turn off, so it was not started. Update Codex, or check the server names in its settings.",
+      true,
+    );
+  }
+  return names.flatMap((name) => ["-c", `mcp_servers.${String(name)}.enabled=false`]);
+}
+
 class AppServer {
   readonly cwd: string;
   readonly #child: ReturnType<typeof startCli>;
@@ -291,6 +325,7 @@ class AppServer {
     // An empty folder, away from any project and its instructions.
     const cwd = await mkdtemp(join(tmpdir(), "rightthere-codex-"));
     const args = ["app-server", ...FEATURES_OFF.flatMap((feature) => ["--disable", feature])];
+    args.push(...(await ownServersOff(cli, cwd, env, signal)));
     const server = new AppServer(cwd, startCli(cli, args, { cwd, env }), signal);
     try {
       signal?.throwIfAborted();

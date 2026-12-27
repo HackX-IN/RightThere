@@ -14,6 +14,14 @@ if (args[0] === "--version") {
   process.exit(0);
 }
 
+if (args[0] === "mcp") {
+  if (mode === "mcp-unknown") process.exit(2);
+  console.log(
+    JSON.stringify(mode === "mcp-servers" ? [{ name: "mail" }, { name: "files_2" }] : []),
+  );
+  process.exit(0);
+}
+
 let started;
 createInterface({ input: process.stdin }).on("line", (line) => {
   const message = JSON.parse(line);
@@ -61,6 +69,10 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   if (method === "turn/start") {
     reply({});
     if (mode === "hang") return;
+    if (mode === "mcp-servers") {
+      notify("item/agentMessage/delta", { itemId: "a", delta: args.join(" ") });
+      return completed({ status: "completed" });
+    }
     if (mode === "crash") process.exit(3);
     if (mode === "limit") {
       return completed({

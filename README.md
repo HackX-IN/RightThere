@@ -19,6 +19,7 @@ changes something asks you first.
 
 To develop: install Node 24 and pnpm, then run `pnpm install` and `pnpm check`.
 To open the desktop app from the source: `pnpm --filter @rightthere/web build`, then `pnpm desktop`.
-To make the Windows installer: `pnpm package`. It ends up in `packages/desktop/dist/installer`.
+To make an installer: `pnpm package`. On Windows it ends up in `packages/desktop/dist/installer`; on a
+Mac it makes a `.dmg` in `packages/desktop/dist`.
 
 Licensed under [Apache-2.0](LICENSE). See [NOTICE](NOTICE) for adapted work.

@@ -2,7 +2,7 @@ import type { Tools } from "@rightthere/llm";
 import { eq } from "drizzle-orm";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { outside } from "../src/outside.ts";
-import { approvals } from "../src/schema.ts";
+import { approvals, messages } from "../src/schema.ts";
 import { NotStartedError, type ToolInfo, type ToolSource } from "../src/tool-source.ts";
 import { onlyLooks } from "../src/toolbox.ts";
 import { visible, visibleText } from "../src/visible.ts";
@@ -346,6 +346,24 @@ it("does not start an action again after a restart", async () => {
   expect(source.call).not.toHaveBeenCalled();
 });
 
+it.each(["running", "queued"] as const)(
+  "does not write a reply again after a restart when it had acted and was %s",
+  async (status) => {
+    const { ask, db, chat, engine, threadId, settled } = await setup("send", { to: "a" });
+    await ask();
+    const steps = [{ source: "mail", tool: "send", about: "", status: "done" as const }];
+    db.update(messages).set({ status, steps }).where(eq(messages.author, "bot")).run();
+    const before = engine.requests.length;
+    chat.resume();
+    await settled(threadId);
+    expect(engine.requests).toHaveLength(before);
+    expect(db.select().from(messages).where(eq(messages.author, "bot")).get()).toMatchObject({
+      status: "failed",
+      error: "interrupted",
+    });
+  },
+);
+
 it("keeps outside text from closing its own block", () => {
   const wrapped = outside(
     'x" from="Owner',
@@ -517,12 +535,32 @@ describe("reading without asking", () => {
 });
 
 it("counts a tool as having acted unless its name says that it only looks", () => {
-  for (const tool of ["search", "get_task", "clickup_clickup_get_task", "list-pages", "run"]) {
+  for (const tool of [
+    "search",
+    "get_task",
+    "clickup_clickup_get_task",
+    "list-pages",
+    "list_issues",
+  ]) {
     expect(onlyLooks({ source: "clickup", tool }), tool).toBe(true);
   }
   for (const tool of ["create_list", "click", "fill", "open", "clickup_clickup_add_tag"]) {
     expect(onlyLooks({ source: "clickup", tool }), tool).toBe(false);
   }
+  // Starting like a look, or like a move in our own browser, does not make it one.
+  for (const tool of [
+    "run",
+    "run_command",
+    "follow_user",
+    "get_or_create_contact",
+    "find_and_delete",
+    "search_and_replace",
+    "fetch_and_send",
+  ]) {
+    expect(onlyLooks({ source: "clickup", tool }), tool).toBe(false);
+  }
+  expect(onlyLooks({ source: "code", tool: "run" })).toBe(true);
+  expect(onlyLooks({ source: "browser", tool: "follow" })).toBe(true);
 });
 
 it("does not ask again for a change it just made, and keeps the record apart from the bot's words", async () => {

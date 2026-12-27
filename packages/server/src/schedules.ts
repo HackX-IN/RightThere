@@ -106,7 +106,13 @@ export class Schedules {
 
   start(): void {
     this.check();
-    this.#timer = setInterval(() => this.check(), CHECK_MS);
+    this.#timer = setInterval(() => {
+      try {
+        this.check();
+      } catch {
+        // A write that failed, on a full disk for one, must not end the server. It tries again.
+      }
+    }, CHECK_MS);
   }
 
   stop(): void {
@@ -198,7 +204,12 @@ export class Schedules {
       .where(and(isNotNull(schedules.nextAt), lte(schedules.nextAt, now)))
       .all();
     for (const row of due) {
-      const nextAt = nextRun(row.rule, row.zone, now);
+      // Counted from the planned time, so that a late check does not move every later run.
+      const from =
+        row.rule.repeat === "hours"
+          ? now - ((now - (row.nextAt ?? now)) % (row.rule.every * 3_600_000))
+          : now;
+      const nextAt = nextRun(row.rule, row.zone, from);
       const save = () =>
         this.#db.update(schedules).set({ nextAt }).where(eq(schedules.id, row.id)).run();
       try {

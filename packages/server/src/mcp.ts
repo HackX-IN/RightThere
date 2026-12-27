@@ -145,6 +145,8 @@ export class McpSource implements ToolSource {
       } catch (error) {
         // The server turned the request away before looking at it.
         if (isRefusal(error)) throw new NotStartedError(SIGN_IN);
+        // A server that restarted no longer knows this session. The next call opens a new one.
+        if ((error as { data?: { status?: unknown } }).data?.status === 404) await this.close();
         throw error;
       }
     } finally {

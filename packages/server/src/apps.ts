@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import { join, win32 } from "node:path";
+import { cliEnv } from "@rightthere/llm";
 import { z } from "zod";
 import { type CallResult, NotStartedError, type ToolInfo, type ToolSource } from "./tool-source.ts";
 
@@ -120,7 +121,11 @@ export function startProgram(id: string): Promise<void> {
           [`shell:AppsFolder\\${id}`],
         ];
   return new Promise((resolve, reject) => {
-    const child = spawn(program, args, { detached: true, stdio: "ignore" });
+    const child = spawn(program, args, {
+      env: cliEnv(process.env),
+      detached: true,
+      stdio: "ignore",
+    });
     child.once("error", () =>
       reject(new NotStartedError("It could not be opened from here. The owner can open it.")),
     );
