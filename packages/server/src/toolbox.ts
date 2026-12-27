@@ -342,6 +342,13 @@ export class Toolbox {
         "This exact action was already done for what the owner asked. Do not repeat it. Go on with the next step, or if it really is needed twice, say so and let the owner answer.",
       );
     }
+    if (source.target === "meetings" && source.kind === "builtin" && name === "join") {
+      // The owner gave this very link and wants the bot there, maybe while they are away (decision 60).
+      if (this.#ownerGave(caller, String(checked.url ?? ""))) {
+        const by = "owner, who gave the link";
+        return this.#runNow(caller, source, tool, checked, signal, { decision: "allowed", by });
+      }
+    }
     if (await this.#autoMay(caller, source, tool, checked, signal)) {
       return this.#runNow(caller, source, tool, checked, signal, { decision: "auto", by: "Auto" });
     }
@@ -450,6 +457,33 @@ export class Toolbox {
     if (signal.aborted || this.#permission(caller.bot.id) !== "smart") return false;
     this.#auto.set(caller.messageId, [...done, key]);
     return true;
+  }
+
+  /** Whether the message being answered is the owner's own and has exactly this link in it. */
+  #ownerGave(caller: Caller, url: string): boolean {
+    const via = this.#db
+      .select({ via: messages.via })
+      .from(messages)
+      .where(eq(messages.id, caller.messageId))
+      .get()?.via;
+    // Not a trigger, whose words came from outside, and not a meeting, where others speak.
+    if (via !== "app" && via !== "telegram" && via !== "schedule") return false;
+    const said = this.#db
+      .select({ text: messages.text })
+      .from(messages)
+      .where(
+        and(
+          eq(messages.threadId, caller.threadId),
+          eq(messages.author, "owner"),
+          inArray(messages.via, ["app", "telegram", "schedule"]),
+        ),
+      )
+      .orderBy(desc(messages.id))
+      .limit(1)
+      .get()?.text;
+    const links: string[] = said?.match(/https:\/\/[^\s<>()"'\]]+/g) ?? [];
+    const bare = (link: string) => link.replace(/[.,;:!?]+$/, "").replace(/\/$/, "");
+    return links.some((link) => bare(link) === bare(url));
   }
 
   async #runNow(

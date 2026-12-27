@@ -18,6 +18,8 @@ export interface MeetingRoom {
   page?: Page;
   /** Resolves when the sound is over. */
   speak(sound: Sound): Promise<void>;
+  /** Stops whatever is being said, at once. */
+  hush?(): Promise<void>;
   leave(): Promise<void>;
   /** Why it is no longer open, when that is worth telling the owner. */
   problem?(): string;
@@ -26,25 +28,28 @@ export interface MeetingRoom {
 export type JoinMeeting = (options: {
   url: string;
   name: string;
-  /** Who the others see in the bot's video: its name and its own colour. */
-  face?: { name: string; color: string };
   notice: string;
   /** Samples from -1 to 1 at the rate that the speech model wants. */
   onHeard: (samples: Float32Array, from?: string) => void;
   /** Words that the meeting itself wrote down in its captions, with who said them. */
   onSaid?: (speaker: string, text: string) => void;
+  /** Somebody started to talk while the bot was talking. These are their words so far. */
+  onOver?: (speaker: string, text: string) => void;
   onWaiting: () => void;
   signal: AbortSignal;
 }) => Promise<MeetingRoom>;
 
 interface Tile {
   hearingRate: number;
-  name: string;
-  color: string;
 }
 
 interface PageHooks {
-  __botSpeak(base64: string, sampleRate: number): number;
+  /** Resolves when the sound has been said, or was cut off. */
+  __botSpeak(base64: string, sampleRate: number): Promise<void>;
+  __botHush(): void;
+  /** Whether sound of the bot's is playing right now. */
+  __botTalking(): boolean;
+  __botOver(speaker: string, text: string): void;
   __botHeard(base64: string): void;
   __botSaid(speaker: string, text: string): void;
   /** Whether the bot is talking, or has only just stopped. */
@@ -95,11 +100,9 @@ const SITES: Record<MeetingSite, Site> = {
     noEntry:
       "The meeting page did not let a guest ask to join. The meeting may only allow signed-in people.",
     unmute: async (page) => {
-      await page
-        .getByRole("button", { name: /turn on microphone|^unmute/i })
-        .first()
-        .click({ timeout: 1000 })
-        .catch(() => {});
+      // Asked before every sentence, so it must not wait for a button that is not there.
+      const off = page.getByRole("button", { name: /turn on microphone|^unmute/i }).first();
+      if ((await off.count()) > 0) await off.click({ timeout: 1000 }).catch(() => {});
     },
     captionsOn: async (page) => (await page.getByRole("region", { name: /captions/i }).count()) > 0,
     captions: readCaptions,
@@ -113,6 +116,9 @@ const SITES: Record<MeetingSite, Site> = {
         await asked();
         await nameBox.fill(name, { timeout: LOAD_MS });
       }
+      // Without video the others see the account's own picture, as for anybody.
+      const camera = page.getByRole("button", { name: /turn off camera/i }).first();
+      if ((await camera.count()) > 0) await camera.click({ timeout: 3000 }).catch(() => {});
       await join.click({ timeout: LOAD_MS });
     },
     leaveButton: (page) => page.getByRole("button", { name: /leave call/i }),
@@ -150,7 +156,6 @@ const SITES: Record<MeetingSite, Site> = {
     // Its buttons have no words, only a picture that says whether the thing is off.
     unmute: async (page) => {
       await switchOn(page, "syncups-microphone-toggle-button");
-      await switchOn(page, "syncups-camera-toggle-button");
     },
     captionsOn: async (page) =>
       (await page.getByRole("button", { name: SYNCUP_CAPTIONS }).count()) === 0,
@@ -198,7 +203,7 @@ export function meetJoiner(
   const guests = sharedBrowser();
   // Both sites sign in within one browser profile, which one meeting at a time can use.
   let taken = false;
-  return async ({ url, name, face, notice, onHeard, onSaid, onWaiting, signal }) => {
+  return async ({ url, name, notice, onHeard, onSaid, onOver, onWaiting, signal }) => {
     const link = readMeetingLink(url);
     if ("problem" in link) throw new NotStartedError(link.problem);
     const site = SITES[link.site];
@@ -252,8 +257,10 @@ export function meetJoiner(
       });
       await context.addInitScript(pageHooks, {
         hearingRate: HEARING_RATE,
-        name: face?.name ?? "",
-        color: /^#[0-9a-f]{6}$/i.test(face?.color ?? "") ? (face?.color as string) : "#8f6bff",
+      });
+      await context.exposeFunction("__botOver", (speaker: unknown, text: unknown) => {
+        if (typeof speaker !== "string" || typeof text !== "string") return;
+        onOver?.(speaker.slice(0, 80), text.slice(0, 2_000));
       });
       await prepare?.(context);
       const page = await context.newPage();
@@ -349,12 +356,12 @@ export function meetJoiner(
         speak: async ({ pcm, rate }) => {
           // A host can mute anybody. Without this the bot would talk to nobody.
           await site.unmute(page);
-          const seconds = await page.evaluate(
+          await page.evaluate(
             ([data, sampleRate]) => (window as unknown as PageHooks).__botSpeak(data, sampleRate),
             [pcm.toString("base64"), rate] as const,
           );
-          await page.waitForTimeout(seconds * 1000);
         },
+        hush: () => page.evaluate(() => (window as unknown as PageHooks).__botHush()),
         leave: async () => {
           // Whatever lies over the button, such as a notice about the camera, goes first.
           await page.keyboard.press("Escape").catch(() => {});
@@ -446,18 +453,21 @@ function watchCaptions(site: "meet" | "clickup"): void {
       if (text !== state.text) {
         state.text = text;
         state.since = Date.now();
+        // Told at once, not when the sentence is over: the bot has to stop talking now.
+        const added = text.split(/\s+/).slice(state.sent);
+        if (added.length >= 2 && hooks.__botTalking?.()) hooks.__botOver(speaker, added.join(" "));
         continue;
       }
       // A line is rewritten while somebody talks, so it is taken once it has stood still. One that
       // already ends like a sentence needs less waiting.
       const words = text.split(/\s+/);
       // A name alone is the start of something: the question usually follows in a moment.
-      const still = words.length - state.sent <= 2 ? 1_500 : /[.?!]$/.test(text) ? 500 : 1_000;
+      const still = words.length - state.sent <= 2 ? 1_200 : /[.?!]$/.test(text) ? 600 : 1_000;
       if (Date.now() - state.since < still || words.length === state.sent) continue;
       if (words.length > state.sent) hooks.__botSaid(speaker, words.slice(state.sent).join(" "));
       state.sent = words.length;
     }
-  }, 250);
+  }, 200);
 }
 
 /**
@@ -532,7 +542,7 @@ async function enter(
 
 // Runs inside the page, so it must not use anything from this file. It loads no scripts, because
 // meeting sites forbid that in their content security policy.
-function pageHooks({ hearingRate, name, color }: Tile): void {
+function pageHooks({ hearingRate }: Tile): void {
   const hooks = window as unknown as PageHooks;
   if (!navigator.mediaDevices) return;
 
@@ -547,33 +557,15 @@ function pageHooks({ hearingRate, name, color }: Tile): void {
     return mouth;
   };
 
-  // The bot's own colour, two eyes and its name, so that nobody takes it for a person.
-  const drawFace = (pen: CanvasRenderingContext2D | null) => {
-    if (!pen) return;
-    pen.fillStyle = "#17171a";
-    pen.fillRect(0, 0, 640, 360);
-    pen.fillStyle = color;
-    pen.beginPath();
-    pen.roundRect(240, 60, 160, 176, [80, 80, 36, 36]);
-    pen.fill();
-    for (const x of [290, 350]) {
-      pen.fillStyle = "#ffffff";
-      pen.beginPath();
-      pen.arc(x, 138, 21, 0, 7);
-      pen.fill();
-      pen.fillStyle = "#17171a";
-      pen.beginPath();
-      pen.arc(x + 3, 141, 10, 0, 7);
-      pen.fill();
-    }
-    pen.fillStyle = "#f4f4f5";
-    pen.font = "600 30px system-ui, sans-serif";
-    pen.textAlign = "center";
-    pen.fillText(name ? `${name} · AI assistant` : "AI assistant", 320, 296, 600);
-  };
-
   hooks.__botSpeaking = () => !!mouth && mouth.context.currentTime < speakUntil + 4;
 
+  const sources = new Set<AudioBufferSourceNode>();
+  hooks.__botTalking = () => sources.size > 0;
+  hooks.__botHush = () => {
+    for (const source of sources) source.stop();
+    sources.clear();
+    speakUntil = 0;
+  };
   hooks.__botSpeak = (base64, sampleRate) => {
     const { context, microphone } = getMouth();
     const bytes = Uint8Array.from(atob(base64), (character) => character.charCodeAt(0));
@@ -587,7 +579,16 @@ function pageHooks({ hearingRate, name, color }: Tile): void {
     speakUntil = Math.max(speakUntil, context.currentTime);
     source.start(speakUntil);
     speakUntil += buffer.duration;
-    return speakUntil - context.currentTime;
+    sources.add(source);
+    return new Promise((resolve) => {
+      const over = () => {
+        sources.delete(source);
+        resolve();
+      };
+      source.onended = over;
+      // A sound engine that stands still must not leave the bot talking for ever.
+      setTimeout(over, (speakUntil - context.currentTime) * 1000 + 1000);
+    });
   };
 
   MediaDevices.prototype.getUserMedia = async (constraints = {}) => {
@@ -601,11 +602,13 @@ function pageHooks({ hearingRate, name, color }: Tile): void {
       const canvas = document.createElement("canvas");
       canvas.width = 640;
       canvas.height = 360;
-      const draw = () => drawFace(canvas.getContext("2d"));
+      // A blank picture stands in for a camera, so that the owner's own is never opened.
+      const pen = canvas.getContext("2d");
+      const draw = () => pen?.fillRect(0, 0, 640, 360);
       draw();
       // A still picture is only sent on when it is drawn again.
-      setInterval(draw, 1_000);
-      for (const track of canvas.captureStream(1).getVideoTracks()) stream.addTrack(track);
+      setInterval(draw, 1000);
+      for (const track of canvas.captureStream(10).getVideoTracks()) stream.addTrack(track);
     }
     return stream;
   };

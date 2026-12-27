@@ -60,6 +60,11 @@ const SHORT: [RegExp, string][] = [
   [/\betc\./gi, "and so on."],
   [/\bvs\.?(?=\s)/gi, "versus"],
   [/\bjson\b/gi, "jason"],
+  [/\bpnpm\b/gi, "p n p m"],
+  [/\bmacOS\b/g, "mac O S"],
+  [/\bSyncUp/g, "sync up"],
+  [/\.tsx\b/g, " T S X"],
+  [/\bSQLite\b/gi, "S Q lite"],
 ];
 const MONTHS =
   "January February March April May June July August September October November December".split(

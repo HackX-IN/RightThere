@@ -290,7 +290,7 @@ describe("a meeting", () => {
     const { row, talk, finish, name, settled, engine } = await meeting(false, [
       "Ana sends the plan.",
     ]);
-    expect(name()).toBe("Mira - AI notes");
+    expect(name()).toBe("AI notes");
     talk();
     await expect.poll(async () => (await row())?.transcript.length).toBe(1);
     const done = await finish();

@@ -36,6 +36,9 @@ const MODEL_ARGS = [
 const STATUS_TIMEOUT_MS = 20_000;
 const SEARCH_TIMEOUT_MS = 45_000;
 const DEFAULT_IDLE_TIMEOUT_MS = 120_000;
+/** How long a CLI that was started ahead waits for its question. */
+const SPARE_MS = 10 * 60_000;
+const MAX_SPARES = 3;
 const STDERR_TAIL_CHARS = 2_000;
 const TOOL_SERVER = "rightthere";
 
@@ -136,6 +139,58 @@ export class ClaudeCliEngine implements Engine {
     return found;
   }
 
+  /** CLIs started ahead, waiting on their input. One without a question ends by itself. */
+  readonly #spares = new Map<string, Spare>();
+
+  prepare(request: Omit<EngineRequest, "prompt">): void {
+    const key = spareKey(request);
+    const cli = this.#findCli();
+    if (!cli || !key || this.#spares.has(key) || this.#spares.size >= MAX_SPARES) return;
+    const ready = this.#startAhead(cli, { ...request, prompt: "" });
+    const timer = setTimeout(() => void this.#drop(key), SPARE_MS);
+    timer.unref();
+    this.#spares.set(key, { ready, timer });
+    ready.catch(() => void this.#drop(key));
+  }
+
+  async #startAhead(cli: CliCommand, request: EngineRequest) {
+    const folder = await mkdtemp(join(tmpdir(), "rightthere-claude-"));
+    const systemFile = join(folder, "system.md");
+    const cwd = join(folder, "work");
+    await mkdir(cwd);
+    const system = request.revealAccountEmail ? request.system : request.system + EMAIL_RULE;
+    await writeFile(systemFile, system, { mode: 0o600 });
+    const child = startCli(cli, claudeArgs(request, systemFile), { cwd, env: this.#env() });
+    // Listened to from now on: an error that nobody hears would end the whole server.
+    child.once("error", () => {});
+    child.stdin.on("error", () => {});
+    return { folder, child };
+  }
+
+  async #drop(key: string): Promise<void> {
+    const spare = this.#spares.get(key);
+    this.#spares.delete(key);
+    clearTimeout(spare?.timer);
+    const ready = await spare?.ready.catch(() => undefined);
+    if (!ready) return;
+    await stopCli(ready.child);
+    await removeFolder(ready.folder);
+  }
+
+  /** The CLI that was started for this, if it is still waiting. */
+  async #take(request: EngineRequest) {
+    const key = spareKey(request);
+    const spare = key ? this.#spares.get(key) : undefined;
+    if (!key || !spare) return undefined;
+    this.#spares.delete(key);
+    clearTimeout(spare.timer);
+    const ready = await spare.ready.catch(() => undefined);
+    if (!ready) return undefined;
+    if (ready.child.exitCode === null && ready.child.signalCode === null) return ready;
+    await removeFolder(ready.folder);
+    return undefined;
+  }
+
   async *run(request: EngineRequest, signal?: AbortSignal): AsyncGenerator<EngineEvent> {
     signal?.throwIfAborted();
     const cli = this.#findCli();
@@ -143,17 +198,20 @@ export class ClaudeCliEngine implements Engine {
 
     // The system prompt can hold private memory, so it goes in a private file, not in arguments
     // that other programs can list. The CLI works in an empty folder, away from any project.
-    const folder = await mkdtemp(join(tmpdir(), "rightthere-claude-"));
-    let child: ReturnType<typeof startCli> | undefined;
+    const spare = await this.#take(request);
+    const folder = spare?.folder ?? (await mkdtemp(join(tmpdir(), "rightthere-claude-")));
+    let child: ReturnType<typeof startCli> | undefined = spare?.child;
     let idleTimer: NodeJS.Timeout | undefined;
     let toolServer: ToolServer | undefined;
     let onAbort: (() => void) | undefined;
     try {
       const systemFile = join(folder, "system.md");
       const cwd = join(folder, "work");
-      await mkdir(cwd);
-      const system = request.revealAccountEmail ? request.system : request.system + EMAIL_RULE;
-      await writeFile(systemFile, system, { mode: 0o600 });
+      if (!spare) {
+        await mkdir(cwd);
+        const system = request.revealAccountEmail ? request.system : request.system + EMAIL_RULE;
+        await writeFile(systemFile, system, { mode: 0o600 });
+      }
       signal?.throwIfAborted();
       // Looked up on every run, because the owner can switch accounts. It runs beside the reply, and
       // no text is released before it has answered.
@@ -192,10 +250,9 @@ export class ClaudeCliEngine implements Engine {
         });
       }
 
-      const running = startCli(cli, claudeArgs(request, systemFile, mcpFile), {
-        cwd,
-        env: this.#env(),
-      });
+      const running =
+        spare?.child ??
+        startCli(cli, claudeArgs(request, systemFile, mcpFile), { cwd, env: this.#env() });
       child = running;
       let timedOut = false;
       const restartIdleTimer = () => {
@@ -260,10 +317,7 @@ export class ClaudeCliEngine implements Engine {
       if (onAbort) signal?.removeEventListener("abort", onAbort);
       toolServer?.close();
       if (child) await stopCli(child);
-      // Windows can hold the working folder briefly after the process ends.
-      await rm(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }).catch(
-        () => {},
-      );
+      await removeFolder(folder);
     }
   }
 
@@ -367,6 +421,22 @@ function readSearch(stdout: string): FoundOnWeb | undefined {
   }
   return undefined;
 }
+
+type Spare = {
+  ready: Promise<{ folder: string; child: ReturnType<typeof startCli> }>;
+  timer: NodeJS.Timeout;
+};
+
+/** Only a plain question fits a CLI started ahead: tools and files change how it is started. */
+function spareKey({ model, effort, system, tools, files, revealAccountEmail }: SpareRequest) {
+  if (tools?.specs.length || files?.length) return undefined;
+  return JSON.stringify([model, effort, revealAccountEmail, system]);
+}
+type SpareRequest = Omit<EngineRequest, "prompt">;
+
+/** Windows can hold the working folder briefly after the process ends. */
+const removeFolder = (folder: string) =>
+  rm(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }).catch(() => {});
 
 /** Files only fit in a JSON message. Without them the prompt goes in as it is. */
 function claudeInput({ files, prompt }: EngineRequest): string {

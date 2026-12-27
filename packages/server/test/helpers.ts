@@ -91,7 +91,10 @@ export function start(
     askApps?: AskApps;
     quietMs?: number;
     onlyBotsMs?: number;
+    settleMs?: number;
     telegramFile?: TelegramFile;
+    tell?: MeetingParts["tell"];
+    skippedMs?: number;
   } = {},
 ) {
   const db = openDatabase(path);
@@ -151,6 +154,9 @@ export function start(
       ...(parts.accounts && { accounts: parts.accounts as unknown as MeetingAccounts }),
       ...(parts.quietMs === undefined ? {} : { quietMs: parts.quietMs }),
       ...(parts.onlyBotsMs !== undefined && { onlyBotsMs: parts.onlyBotsMs }),
+      settleMs: parts.settleMs ?? 0,
+      ...(parts.tell && { tell: parts.tell }),
+      ...(parts.skippedMs !== undefined && { skippedMs: parts.skippedMs }),
     }),
     dataDir,
     reports: [] as string[],

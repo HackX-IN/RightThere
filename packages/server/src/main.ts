@@ -113,6 +113,7 @@ const meetings = new Meetings({
   voices,
   listening,
   accounts,
+  tell: (botId, text) => telegram.tell(botId, text),
   projects: (botId) => projects.notes(botId),
   show: (botId, page) => browser.visit(botId, page),
   // The desktop app keeps the computer awake meanwhile, or the meeting would be lost to sleep.

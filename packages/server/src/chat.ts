@@ -203,6 +203,12 @@ export class Chat {
     return this.#think(bot, system, prompt, signal, spoken);
   }
 
+  /** A spoken question with these instructions is likely soon, so the model is readied. */
+  prepare(botId: string, system: string): void {
+    const bot = this.#db.select().from(bots).where(eq(bots.id, botId)).get();
+    if (bot) this.#engines[bot.engine]?.prepare?.({ model: bot.model, system, effort: "low" });
+  }
+
   /** Work that is no message. What it used still counts. */
   async #think(
     bot: Bot,
@@ -713,10 +719,32 @@ export class Chat {
       .from(approvals)
       .where(and(eq(approvals.threadId, threadId), eq(approvals.status, "waiting")))
       .get();
-    if (open || !claimsToHaveAsked(text, this.#toolbox.actedSinceAsked(threadId, bot.id))) return;
+    if (open) return;
+    const asked = claimsToHaveAsked(text, this.#toolbox.actedSinceAsked(threadId, bot.id));
+    if (!asked && !this.#saysJoinedWithoutJoining(message, text)) return;
     this.#nudged.add(this.#queue(threadId, bot, message.hop, message.via));
     this.#events.changed(threadId);
     this.#startNext();
+  }
+
+  /** A meeting link was given, the reply says it is going, and it never called the tool. */
+  #saysJoinedWithoutJoining({ id, threadId }: Message, text: string): boolean {
+    if (!claimsToJoin(text)) return false;
+    const inThread = and(eq(messages.threadId, threadId), eq(messages.author, "owner"));
+    const given = this.#db
+      .select({ text: messages.text })
+      .from(messages)
+      .where(inThread)
+      .orderBy(desc(messages.id))
+      .limit(1)
+      .get()?.text;
+    if (!given || !/meet\.google\.com\/|\/syncup\b/i.test(given)) return false;
+    const reply = this.#db
+      .select({ steps: messages.steps })
+      .from(messages)
+      .where(eq(messages.id, id))
+      .get();
+    return !reply?.steps.some(({ tool }) => tool === "join");
   }
 
   /** Replies that bots caused since the last one that the owner asked for. */
@@ -811,7 +839,11 @@ export class Chat {
       skills: { name: string; description: string; body?: string }[];
     },
   ) {
-    const { summary, history } = this.#history(message.threadId, message.id, bot.id);
+    // A meeting's notes come from its transcript. What the chat said before would leak into them.
+    const { summary, history } =
+      message.via === "meeting"
+        ? { summary: "", history: [] }
+        : this.#history(message.threadId, message.id, bot.id);
     const shown = newest(history);
     const hasFiles = shown.some(({ files }) => files.length > 0);
     const accepts = hasFiles ? await this.#acceptedBy(bot, signal) : undefined;
@@ -1200,6 +1232,10 @@ const MAY_I = /\b(?:should|shall) i (?:go ahead|proceed|continue)\b/i;
 /** "Shall I go on?" counts only in the middle of a task. Before one, it is a fair question. */
 export const claimsToHaveAsked = (text: string, midTask: boolean) =>
   ASKED_ALREADY.test(text.replaceAll("’", "'")) || (midTask && MAY_I.test(text));
+
+const JOINING =
+  /\b(?:i(?:'m| am)(?: now)? (?:on my way|joining|heading|going) |i(?:'ve| have)(?: now)? joined\b|joining (?:it |the meeting )?now\b)/i;
+export const claimsToJoin = (text: string) => JOINING.test(text.replaceAll("’", "'"));
 
 const OUTCOMES: Record<Approval["status"], string> = {
   waiting: "is waiting for the owner. It has not been done.",

@@ -5,8 +5,8 @@ import { NotStartedError } from "./tool-source.ts";
 import type { Sound } from "./voices.ts";
 
 const IDLE_MS = 10 * 60_000;
-/** More steps sound smoother and take longer. Eight makes speech five times faster than real time. */
-const STEPS = 8;
+/** More steps sound clearer and take longer to make, and somebody is waiting to hear it. */
+const STEPS = 10;
 const SOURCE =
   "https://huggingface.co/csukuangfj2/sherpa-onnx-supertonic-3-tts-int8-2026-05-11/resolve/cca5a0e6c96e1d2c720986bf7e75fcc81dee3ae4";
 
@@ -161,7 +161,7 @@ export class Mouth {
       text: lang === "en" ? pronounce(text) : text,
       // Electron refuses memory that the engine owns.
       enableExternalBuffer: false,
-      generationConfig: { sid: speaker, speed: 1.08, numSteps: STEPS, extra: { lang } },
+      generationConfig: { sid: speaker, speed: 1.04, numSteps: STEPS, extra: { lang } },
     });
     const pcm = Buffer.alloc(samples.length * 2);
     for (let i = 0; i < samples.length; i++) {

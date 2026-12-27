@@ -6,6 +6,11 @@ export interface Engine {
   models(signal?: AbortSignal): Promise<ModelInfo[]>;
   /** Streams one reply. Aborting the signal stops the work and rejects with the abort reason. */
   run(request: EngineRequest, signal?: AbortSignal): AsyncIterable<EngineEvent>;
+  /**
+   * Gets ready for a `run` with the same model, effort and system prompt that is likely to come
+   * soon, so that its first words come sooner. Costs nothing when none comes.
+   */
+  prepare?(request: Omit<EngineRequest, "prompt">): void;
   /** Searches the web on the owner's plan. Left out where the provider has no such thing. */
   search?(query: string, signal?: AbortSignal): Promise<FoundOnWeb>;
 }

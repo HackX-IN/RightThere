@@ -181,6 +181,17 @@ describe("ClaudeCliEngine", () => {
     await expect.poll(() => isAlive(pid)).toBe(false);
   });
 
+  it("uses the CLI that was started ahead, and only for the same instructions", async () => {
+    const engine = new ClaudeCliEngine({ cli, env: { ...process.env } });
+    const plain = { model: "sonnet", system: "Private memory", effort: "low" };
+    engine.prepare(plain);
+    engine.prepare(plain);
+    const first = await collect(engine.run({ ...plain, prompt: "hello" }));
+    const second = await collect(engine.run({ ...plain, system: "Other", prompt: "hello" }));
+    expect(first.text).toBe(second.text);
+    expect(first.text).not.toBe("");
+  });
+
   it("times out a silent CLI", async () => {
     await expect(collect(run("hang", { idleTimeoutMs: 1500 }))).rejects.toMatchObject({
       code: "timeout",

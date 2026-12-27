@@ -19,6 +19,31 @@ Snapshot of the work. Rewrite it with the `handoff` skill; do not append to it.
   turned away by that meeting, with its access set to Open too, and a bare test browser with a window and
   without one got the same page, so several bots and leaving when only
   bots are left are not tried for real.
+- 27 December, committed; the latest meeting fixes are **not heard in a real meeting**: after the owner's test, a bot alone
+  with one person answers without its name, keeps what is asked while it talks, waits for the end of
+  a sentence, acknowledges after 1.5 s, talks shorter, moves its mouth in the picture, pronounces more
+  words with 12 voice steps, and joins a link the owner gave without asking (decision 60).
+- 27 December: in a real meeting a bot with a Gemini voice said nothing, because the failure was
+  swallowed. A paid voice that fails or takes over 5 s now gives way to the local one, and the meeting
+  says why. Not yet seen which of the two Gemini did.
+- 27 December: with a local voice Jet did talk in a real Meet. It refused a general question and
+  repeated a misheard word; the prompt was changed for both, not heard since.
+- 27 December: replies wait less (mic check, filler line, pauses, a CLI started ahead). Meetings show
+  no drawn face or bot name, and follow-ups go to Telegram. Neither is tried in a real meeting yet.
+- 27 December: a bot makes a short sound after 0.7 s, gives up on an answer after 15 s and asks to
+  hear it again. A CLI started ahead brought first words from 1.67 s to 1.39 s (one run, Haiku).
+- 27 December: second real meeting went well (status, general question, notes taken). Then fixed:
+  near-repeats answered twice, notes that denied what was promised in the call, silent Telegram
+  failures. Whether the follow-up reached the owner's phone is not yet confirmed.
+- 27 December: the owner heard hiccups, repeats, too many sounds and no stopping when talked over.
+  Now: stops on interim captions, drops repeated caption ends, waits longer before answering, a
+  thinking line at most once a minute, no split at commas, and the model has written steps and rules
+  (`MANNER` in meetings.ts) with SKIP for what needs no answer; greetings, thanks and reactions are the
+  model's own, and the only set line left is the one for a failed answer. Not heard in a meeting yet.
+- 27 December, third real meeting: much better. Then: an answer not yet heard restarts when the same
+  person goes on, and rules against narrating and over-asking. Not heard since.
+- 27 December, fourth real meeting: Telegram follow-up recorded as sent. Then fixed: silence after a
+  half-said task, a claimed cut-off, notes taking in the chat's history, no goodbye. Not heard since.
 - 27 December: Telegram voice notes both ways (decision 56, `ogg-opus.ts`, `opusscript`), pushed.
   Tested against a made-up Telegram: send a real note from a phone.
 - 27 December, on `main` and installed: the prompt now asks for designed html pages, not documents;

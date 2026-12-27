@@ -542,7 +542,11 @@ export class Telegram {
         this.#markSent(connection.id, chatId, name);
       }
       if (reply.via === "telegram" && done.has(`voice:${reply.threadId}`)) {
-        await this.#speak(connection.id, token, chatId, reply, done);
+        const name = `message:${reply.id}:voice`;
+        if (!done.has(name)) {
+          await this.#speak(token, chatId, reply.botId ?? "", reply.text);
+          this.#markSent(connection.id, chatId, name);
+        }
       }
       this.#markSent(connection.id, chatId, item);
     }
@@ -551,12 +555,34 @@ export class Telegram {
     }
   }
 
-  /** The same reply in the bot's voice. The text is already there, so a failure loses nothing. */
-  async #speak(id: string, token: string, chatId: number, reply: ReplyRow, done: Set<string>) {
-    const name = `message:${reply.id}:voice`;
-    const words = speakable(reply.text);
-    const voice = this.#bot(reply.botId ?? "")?.voice ?? { kind: "system", name: "" };
-    if (done.has(name) || !words || words.length > MAX_SPOKEN) return;
+  /**
+   * A message of its own to the owner, as text and in the bot's voice: through the bot's own
+   * Telegram bot, else the shared one. Sent once, and dropped if Telegram cannot be reached.
+   */
+  async tell(botId: string, text: string): Promise<void> {
+    const all = this.#connections();
+    const connection = all.find((one) => one.botId === botId) ?? all.find((one) => !one.botId);
+    if (!connection) return;
+    const token = this.#token(connection.id);
+    const chats = this.#db
+      .select()
+      .from(telegramChats)
+      .where(eq(telegramChats.telegramBotId, connection.id))
+      .all();
+    for (const { chatId } of chats) {
+      if (!this.isAllowed(chatId)) continue;
+      for (const part of split(text)) await this.#send(token, chatId, part);
+      await this.#speak(token, chatId, botId, text);
+      // Kept, so that it can be seen afterwards that it went out.
+      this.#markSent(connection.id, chatId, `follow-up:${Date.now()}`);
+    }
+  }
+
+  /** The same text in the bot's voice. The text is already there, so a failure loses nothing. */
+  async #speak(token: string, chatId: number, botId: string, text: string) {
+    const words = speakable(text);
+    const voice = this.#bot(botId)?.voice ?? { kind: "system", name: "" };
+    if (!words || words.length > MAX_SPOKEN) return;
     if (!this.#voices.canSpeak(voice)) return;
     let note: Buffer;
     try {
@@ -577,7 +603,6 @@ export class Telegram {
       // Some people do not let anybody send them voice notes.
       if (!isRefused(error)) throw error;
     }
-    this.#markSent(id, chatId, name);
   }
 
   async #deliverApproval(
