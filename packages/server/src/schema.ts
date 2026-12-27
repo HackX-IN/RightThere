@@ -82,9 +82,11 @@ export const messages = sqliteTable(
     status: text({ enum: ["queued", "running", "done", "failed", "stopped"] }).notNull(),
     error: text(),
     /** What started it. A reply goes back the same way. */
-    via: text({ enum: ["app", "schedule", "telegram", "call", "meeting"] })
+    via: text({ enum: ["app", "schedule", "trigger", "telegram", "call", "meeting"] })
       .notNull()
       .default("app"),
+    /** What a trigger brought: an email or a webhook's body. It is not the owner's words. */
+    event: text(),
     /** How many bots in a row have replied without the owner. */
     hop: integer().notNull().default(0),
     attempts: integer().notNull().default(0),
@@ -395,6 +397,46 @@ export const scheduleRuns = sqliteTable(
   (table) => [
     index("schedule_runs_schedule").on(table.scheduleId, table.id),
     index("schedule_runs_message").on(table.messageId),
+  ],
+);
+
+/** Work that something outside starts: a new email, or a call to the trigger's own address. */
+export const triggers = sqliteTable("triggers", {
+  id: id(),
+  botId: text()
+    .notNull()
+    .references(() => bots.id, { onDelete: "cascade" }),
+  /** Its own chat, so that outside text does not mix into the owner's. */
+  threadId: text().references(() => threads.id, { onDelete: "set null" }),
+  title: text().notNull(),
+  task: text().notNull(),
+  kind: text({ enum: ["webhook", "email"] }).notNull(),
+  /** A webhook's key is shown once. Only its hash is kept. */
+  secretHash: text(),
+  /** Email: the Composio account, and a Gmail search that the mail must match. */
+  account: text(),
+  query: text().notNull().default(""),
+  /** Email: what was there already. Null until the first look, which starts nothing. */
+  seen: text({ mode: "json" }).$type<string[]>(),
+  /** Why the last look failed. */
+  problem: text(),
+  on: integer({ mode: "boolean" }).notNull().default(true),
+  createdAt: createdAt(),
+});
+
+export const triggerRuns = sqliteTable(
+  "trigger_runs",
+  {
+    id: integer().primaryKey({ autoIncrement: true }),
+    triggerId: text()
+      .notNull()
+      .references(() => triggers.id, { onDelete: "cascade" }),
+    at: createdAt(),
+    messageId: integer().references(() => messages.id, { onDelete: "set null" }),
+  },
+  (table) => [
+    index("trigger_runs_trigger").on(table.triggerId, table.id),
+    index("trigger_runs_message").on(table.messageId),
   ],
 );
 

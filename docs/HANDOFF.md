@@ -4,6 +4,10 @@ Snapshot of the work. Rewrite it with the `handoff` skill; do not append to it.
 
 ## Now
 
+- 27 December, on `main` and installed: triggers (decision 54, `triggers.ts`, migration 0014,
+  Settings > Triggers). Gmail is polled through Composio; a webhook is `POST /hooks/<id>/<key>`.
+  Lint, types, 578 tests and 48 browser journeys pass. Gmail's answer was read against a made-up
+  one: **try an email trigger with real mail**. The screen was not seen in the installed app. Windows untried.
 - 27 December, on `main` and installed: the prompt now asks for designed html pages, not documents;
   ready skills "Landing page design" and "Product launch"; a bot's skills are listed by name and
   opened when a task fits once they pass 1,500 characters (was 8,000). Lint, types, 570 tests and

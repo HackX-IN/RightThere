@@ -374,7 +374,11 @@ export class Toolbox {
           tool: name,
           fingerprint: tool.fingerprint,
           input: checked,
-          expiresAt: Date.now() + (asked?.via === "schedule" ? SCHEDULED_APPROVAL_MS : APPROVAL_MS),
+          expiresAt:
+            Date.now() +
+            (asked?.via === "schedule" || asked?.via === "trigger"
+              ? SCHEDULED_APPROVAL_MS
+              : APPROVAL_MS),
         })
         .run();
       this.#log({ ...audit, decision: "asked", by: "rule", result: "none" });
@@ -399,6 +403,13 @@ export class Toolbox {
       .from(messages)
       .where(eq(messages.id, caller.messageId))
       .get()?.via;
+    // What set off a trigger came from outside, so only looking runs on its own.
+    if (via === "trigger") {
+      return (
+        autoKind(source, tool, input, onlyLooks({ source: source.name, tool: tool.name })) ===
+        "look"
+      );
+    }
     // In a meeting other people speak, and nobody is watching the chat.
     if (via !== "app" && via !== "telegram" && via !== "schedule") return false;
     const looks = onlyLooks({ source: source.name, tool: tool.name });
@@ -583,6 +594,42 @@ export class Toolbox {
    * Reads something because the owner opened a page that shows it. No bot can reach this, and a tool
    * that changes anything is refused here whatever its rule is.
    */
+  /** Looks for mail for one of the owner's triggers. It only reads, through that bot's Composio. */
+  async findEmails(
+    botId: string,
+    account: string | null,
+    query: string,
+    signal?: AbortSignal,
+  ): Promise<{ source: string; status: "done" | "failed" | "unknown"; result: string }> {
+    const entry = this.#toolsOf(botId).find(
+      ({ source, tool }) =>
+        isComposio(source) && /multi_execute/i.test(tool.name) && tool.rule !== "off",
+    );
+    if (!entry) throw new ToolboxError("Give this bot Composio in its settings first.");
+    const { source, tool } = entry;
+    const one = {
+      tool_slug: "GMAIL_FETCH_EMAILS",
+      arguments: { query, max_results: 20, verbose: false, include_payload: false },
+      ...(account && { account }),
+    };
+    const input = withAccounts(
+      tool.name,
+      { tools: [one], sync_response_to_workbench: false },
+      this.usualAccounts(),
+    );
+    const answer = await this.#run(source.id, tool, input, botId, signal);
+    return { source: source.name, ...answer };
+  }
+
+  /** Writes down that a trigger read mail, so that the activity page shows it. */
+  noteEmailRead(bot: string, source: string): void {
+    this.#log({
+      ...{ bot, source, tool: "GMAIL_FETCH_EMAILS" },
+      decision: "allowed",
+      ...{ by: "a trigger you made", result: "done" },
+    });
+  }
+
   /** What the owner does to their accounts on Composio's page: list, add or remove. */
   async composio(
     sourceId: string,

@@ -30,6 +30,8 @@ import {
   threads,
   toolSources,
   tools,
+  triggerRuns,
+  triggers,
 } from "./schema.ts";
 import { open, seal, type Vault } from "./vault.ts";
 
@@ -59,6 +61,8 @@ const TABLES = {
   auditLog,
   schedules,
   scheduleRuns,
+  triggers,
+  triggerRuns,
   telegramBots,
   telegramUsers,
   telegramChats,

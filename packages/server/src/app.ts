@@ -63,6 +63,8 @@ export interface AppOptions {
   report?: (line: string) => void;
 }
 
+const MAX_HOOK_BYTES = 64 * 1024;
+
 export function createApp(options: AppOptions): Hono {
   const { services, hosts, origins, report } = options;
   const expected = digest(options.token);
@@ -92,6 +94,13 @@ export function createApp(options: AppOptions): Hono {
     const token = /^Bearer (.+)$/.exec(c.req.header("authorization") ?? "")?.[1] ?? "";
     if (!timingSafeEqual(digest(token), expected)) return c.body(null, 401);
     await next();
+  });
+  // Programs call these, never web pages. The key in the address stands in for the access token.
+  app.post("/hooks/:id/:key", bodyLimit({ maxSize: MAX_HOOK_BYTES }), async (c) => {
+    if (c.req.header("origin")) return c.body(null, 403);
+    const { id, key } = c.req.param();
+    const status = services.triggers.fire(id, key, await c.req.text());
+    return c.body(null, status);
   });
   app.use(bodyLimit({ maxSize: MAX_BODY_BYTES }));
   app.use("/rpc/*", async (c, next) => {

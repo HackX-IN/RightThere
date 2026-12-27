@@ -29,7 +29,13 @@ import { approvalRoutes, auditRoutes, toolRoutes } from "./tool-router.ts";
 import { visible } from "./visible.ts";
 import { readVoice, writeDown } from "./voice-message.ts";
 import { meetingRoutes, voiceRoutes } from "./voice-router.ts";
-import { browserRoutes, diagnosticsRoutes, scheduleRoutes, telegramRoutes } from "./work-router.ts";
+import {
+  browserRoutes,
+  diagnosticsRoutes,
+  scheduleRoutes,
+  telegramRoutes,
+  triggerRoutes,
+} from "./work-router.ts";
 
 const PAGE = 50;
 const FOUND = 8;
@@ -629,6 +635,7 @@ export const router = {
   tools: toolRoutes,
   approvals: approvalRoutes,
   schedules: scheduleRoutes,
+  triggers: triggerRoutes,
   telegram: telegramRoutes,
   voice: voiceRoutes,
   owner: ownerRoutes,

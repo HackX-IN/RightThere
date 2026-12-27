@@ -137,7 +137,9 @@ class Teller {
       message.via === "schedule"
         ? (schedules.find((row) => row.botId === message.botId && row.task === asked?.text)
             ?.title ?? "Scheduled task")
-        : undefined;
+        : message.via === "trigger"
+          ? "Trigger"
+          : undefined;
     const meeting =
       message.via === "meeting"
         ? meetings.find(({ threadId }) => threadId === thread.id)

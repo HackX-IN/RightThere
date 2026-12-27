@@ -12,7 +12,7 @@ Linux computer of Phase 6.
    Local: Electron utility process on 127.0.0.1 | Remote: Docker on the owner's server
    +--------------------------------------------------------------+
    | router > per-thread queue > run loop > policy gate > tools   |
-   | memory | schedules | voice | meetings | telegram             |
+   | memory | schedules | triggers | voice | meetings | telegram  |
    | SQLite | encrypted vault | audit log | diagnostics           |
    +--------------------------------------------------------------+
         |                    |                     |

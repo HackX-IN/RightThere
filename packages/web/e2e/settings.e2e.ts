@@ -178,3 +178,38 @@ it("a document is added to a bot's library and removed again", async () => {
   await panel.getByRole("button", { name: "Remove", exact: true }).click();
   await expect.poll(() => panel.getByText("facts.md").count()).toBe(0);
 });
+
+it("the owner makes a webhook trigger, sees its address once, and a call starts the bot", async () => {
+  const { page, api, app } = await openApp({
+    reply: async function* () {
+      yield "The build broke.";
+    },
+  });
+  const settings = await openSettings(page, "Triggers");
+  await settings.getByRole("button", { name: "New trigger" }).click();
+  await page.getByRole("textbox", { name: "Name" }).fill("Builds");
+  await page.getByRole("textbox", { name: "What to do" }).fill("Tell me what broke.");
+  await page.getByRole("combobox", { name: "When" }).click();
+  await page.getByRole("option", { name: "A program calls a web address" }).click();
+  await page.getByRole("button", { name: "Save" }).click();
+
+  const address = await settings.locator("code").textContent();
+  await settings.getByRole("button", { name: "Done" }).click();
+  expect(await settings.locator("code").count()).toBe(0);
+  const answer = await app.request(new URL(address ?? "").pathname, {
+    method: "POST",
+    body: "Build 7 failed",
+    headers: { host: new URL(address ?? "").host },
+  });
+  expect(answer.status).toBe(202);
+  const [trigger] = await api.triggers.list();
+  await expect
+    .poll(async () => (await api.triggers.runs({ id: trigger?.id ?? "" }))[0]?.status)
+    .toBe("done");
+
+  await settings.getByRole("button", { name: /^Builds/ }).click();
+  await page.getByRole("button", { name: "Open" }).click();
+  await log(page).getByText("The build broke.").waitFor();
+  await log(page).getByText("What arrived").click();
+  await log(page).getByText("Build 7 failed").waitFor();
+});

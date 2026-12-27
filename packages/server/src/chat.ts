@@ -138,12 +138,22 @@ export class Chat {
   }
 
   /** Lets one bot work on a task the owner set earlier. Returns the number of its reply. */
-  startTask(threadId: string, botId: string, text: string, via: Message["via"]): number {
+  startTask(
+    threadId: string,
+    botId: string,
+    text: string,
+    via: Message["via"],
+    /** What a trigger brought. It is kept apart from the owner's words. */
+    event?: string,
+  ): number {
     const bot = this.#members(threadId).find((member) => member.id === botId);
     if (!bot) throw new ChatError("This bot is no longer in the chat.");
     const reply = this.#db.transaction((tx) => {
       tx.insert(messages)
-        .values({ threadId, author: "owner", authorName: "Owner", text, status: "done", via })
+        .values({
+          ...{ threadId, author: "owner", authorName: "Owner", status: "done" },
+          ...{ text, via, event },
+        })
         .run();
       tx.update(threads).set({ updatedAt: Date.now() }).where(eq(threads.id, threadId)).run();
       return this.#queue(threadId, bot, 0, via);
@@ -619,7 +629,8 @@ export class Chat {
             .values({ threadId, messageId: message.id, kind, title, content })
             .run();
         }
-        if (block.type === "remember") {
+        // What came from outside must not become something the bot knows.
+        if (block.type === "remember" && message.via !== "trigger") {
           const memory = block.text.slice(0, MAX_MEMORY_CHARS);
           if (!memory || known.has(sameFact(memory))) continue;
           if (known.size >= MAX_MEMORIES) {
@@ -662,7 +673,7 @@ export class Chat {
   #askAgainIfNothingWasAsked(message: Message, bot: Bot, text: string): void {
     const { threadId, id } = message;
     // A scheduled task has nobody waiting to type "go", so it gets no extra turn.
-    if (this.#nudged.delete(id) || message.via === "schedule") return;
+    if (this.#nudged.delete(id) || message.via === "schedule" || message.via === "trigger") return;
     const open = this.#db
       .select({ id: approvals.id })
       .from(approvals)
@@ -912,6 +923,7 @@ export class Chat {
             ? ["[A voice message, written down by the computer. A word may be wrong.]"]
             : []),
           ...(row.text ? [row.text] : []),
+          ...(row.event ? [outside("trigger", row.event)] : []),
           ...made
             .filter((artifact) => artifact.messageId === row.id)
             .map(({ kind, title, content, edited }) =>

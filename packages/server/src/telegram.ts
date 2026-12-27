@@ -428,7 +428,7 @@ export class Telegram {
       .where(
         and(
           eq(messages.author, "bot"),
-          inArray(messages.via, ["telegram", "schedule"]),
+          inArray(messages.via, ["telegram", "schedule", "trigger"]),
           notInArray(messages.status, ["queued", "running"]),
           gte(messages.createdAt, since),
         ),
@@ -456,7 +456,7 @@ export class Telegram {
       const parts = split(
         replyText(
           reply,
-          !connection.botId || reply.via === "schedule",
+          !connection.botId || reply.via === "schedule" || reply.via === "trigger",
           made.filter(({ messageId }) => messageId === reply.id),
         ),
       );
@@ -526,7 +526,8 @@ export class Telegram {
 
   /** A reply goes back to where the question came from, the result of a schedule to its bot. */
   #belongs(connection: Connection, reply: ReplyRow, done: Set<string>): boolean {
-    if (reply.via !== "schedule") return done.has(`thread:${reply.threadId}`);
+    if (reply.via !== "schedule" && reply.via !== "trigger")
+      return done.has(`thread:${reply.threadId}`);
     if (connection.botId) return connection.botId === reply.botId;
     const own = this.#connections().some(({ botId }) => botId && botId === reply.botId);
     const first = this.#connections().find(({ botId }) => !botId);

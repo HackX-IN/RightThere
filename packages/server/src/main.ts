@@ -37,6 +37,7 @@ import { refuse } from "./socket.ts";
 import { Telegram } from "./telegram.ts";
 import { addBuiltins, sourceOpener, ToolSettings } from "./tool-settings.ts";
 import { Toolbox } from "./toolbox.ts";
+import { Triggers } from "./triggers.ts";
 import { loadVaultKey, Vault } from "./vault.ts";
 import { Voices } from "./voices.ts";
 
@@ -93,6 +94,7 @@ const toolSettings = new ToolSettings(db, vault, toolbox, signIns, dataDir);
 await toolSettings.retireDirect();
 const chat = new Chat(db, engines, events, toolbox);
 const schedules = new Schedules(db, chat, events);
+const triggers = new Triggers(db, chat, events, toolbox, () => origins[2] ?? origins[0] ?? "");
 const telegram = new Telegram({ db, vault, chat, toolbox, events });
 const ears = new Ears(join(dataDir, "models", "hearing"), () => events.changed());
 const mouth = new Mouth(join(dataDir, "models", "supertonic-3"), () => events.changed());
@@ -142,6 +144,7 @@ const app = createApp({
     toolbox,
     toolSettings,
     schedules,
+    triggers,
     telegram,
     ears,
     voices,
@@ -190,6 +193,7 @@ browser
   .catch(() => report("Browser data of a deleted bot could not be removed."));
 chat.resume();
 schedules.start();
+triggers.start();
 const stopCopies = copyDaily(db, dataFile, report);
 telegram.start();
 meetings.start();
@@ -201,6 +205,7 @@ async function close(): Promise<void> {
   if (closing) return;
   closing = true;
   schedules.stop();
+  triggers.stop();
   telegram.close();
   browserViews.close();
   await stopCopies();

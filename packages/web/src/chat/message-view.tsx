@@ -44,6 +44,7 @@ const LONG = 420;
 /** How the owner's message came in. */
 const VIA = {
   schedule: "Schedule",
+  trigger: "Trigger",
   telegram: "Telegram",
   call: "Call",
   meeting: "Meeting",
@@ -160,6 +161,17 @@ export const MessageView = memo(function MessageView({
           {working || free || last ? null : <CopyButton message={message} />}
           {working || free || last || own ? null : <SpeakButton message={message} />}
         </div>
+      ) : null}
+      {own && message.event ? (
+        <details className="mt-1 max-w-[min(35rem,80%)] text-body-sm text-ink-secondary">
+          <summary className="cursor-pointer text-end">What arrived</summary>
+          <pre
+            dir="auto"
+            className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap rounded-lg bg-ink/[0.06] px-3 py-2 text-start font-sans wrap-anywhere"
+          >
+            {message.event}
+          </pre>
+        </details>
       ) : null}
       {working && !text && !waiting ? (
         <div role="status" className="flex items-center gap-2.5 py-1">

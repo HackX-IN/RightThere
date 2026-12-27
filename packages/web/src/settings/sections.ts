@@ -16,6 +16,7 @@ import {
   Stethoscope,
   Video,
   Volume2,
+  Zap,
 } from "lucide-react";
 
 export type SettingsSection =
@@ -27,6 +28,7 @@ export type SettingsSection =
   | "voice"
   | "meetings"
   | "schedules"
+  | "triggers"
   | "telegram"
   | "memory"
   | "vault"
@@ -37,7 +39,10 @@ export type SettingsSection =
 
 export const SETTINGS_GROUPS: { title: string; sections: SettingsSection[] }[] = [
   { title: "You", sections: ["general", "usage", "shortcuts"] },
-  { title: "Bots", sections: ["models", "tools", "voice", "meetings", "schedules", "telegram"] },
+  {
+    title: "Bots",
+    sections: ["models", "tools", "voice", "meetings", "schedules", "triggers", "telegram"],
+  },
   { title: "What they know", sections: ["memory", "vault", "backup"] },
   { title: "Trust and help", sections: ["activity", "diagnostics", "about"] },
 ];
@@ -85,6 +90,11 @@ export const SECTIONS: Record<
     label: "Schedules",
     icon: CalendarClock,
     description: "Work your bots start by themselves.",
+  },
+  triggers: {
+    label: "Triggers",
+    icon: Zap,
+    description: "Work that starts when something happens.",
   },
   telegram: {
     label: "Telegram",

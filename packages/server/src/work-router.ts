@@ -7,6 +7,7 @@ import { base, id } from "./rpc.ts";
 import { scheduleFields } from "./schedules.ts";
 import { bots, messages, toolSources } from "./schema.ts";
 import { NotStartedError } from "./tool-source.ts";
+import { triggerFields } from "./triggers.ts";
 
 export const scheduleRoutes = {
   list: base.handler(({ context: { schedules } }) => schedules.list()),
@@ -30,6 +31,27 @@ export const scheduleRoutes = {
   remove: base
     .input(z.object({ id }))
     .handler(({ context: { schedules }, input }) => schedules.remove(input.id)),
+};
+
+export const triggerRoutes = {
+  list: base.handler(({ context: { triggers } }) => triggers.list()),
+  runs: base
+    .input(z.object({ id }))
+    .handler(({ context: { triggers }, input }) => triggers.runs(input.id)),
+  /** A webhook's address is in the answer, and nowhere afterwards. */
+  add: base.input(triggerFields).handler(({ context: { triggers }, input }) => triggers.add(input)),
+  update: base
+    .input(triggerFields.and(z.object({ id })))
+    .handler(({ context: { triggers }, input }) => triggers.update(input.id, input)),
+  setOn: base
+    .input(z.object({ id, on: z.boolean() }))
+    .handler(({ context: { triggers }, input }) => triggers.setOn(input.id, input.on)),
+  newAddress: base
+    .input(z.object({ id }))
+    .handler(({ context: { triggers }, input }) => triggers.newAddress(input.id)),
+  remove: base
+    .input(z.object({ id }))
+    .handler(({ context: { triggers }, input }) => triggers.remove(input.id)),
 };
 
 export const browserRoutes = {

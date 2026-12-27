@@ -38,6 +38,7 @@ import { Shortcuts } from "./shortcuts.tsx";
 import { Subpage, SubpageHost } from "./subpage.tsx";
 import { TelegramSettings } from "./telegram.tsx";
 import { ToolSettings } from "./tools.tsx";
+import { TriggerSettings } from "./triggers.tsx";
 import { Usage } from "./usage.tsx";
 import { VoiceSettings } from "./voice.tsx";
 
@@ -62,6 +63,7 @@ const CONTENT: Record<SettingsSection, (props: PageProps) => ReactNode> = {
     <MeetingSettings onVoice={() => onSection("voice")} onOpen={onOpen} onStage={onMeeting} />
   ),
   schedules: ({ onOpen }) => <ScheduleSettings onOpen={onOpen} />,
+  triggers: ({ onOpen }) => <TriggerSettings onOpen={onOpen} />,
   telegram: () => <TelegramSettings />,
   memory: () => <MemoryOverview />,
   vault: () => <VaultSettings />,

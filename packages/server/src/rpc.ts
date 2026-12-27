@@ -17,6 +17,7 @@ import type { Telegram } from "./telegram.ts";
 import type { ToolSettings } from "./tool-settings.ts";
 import { NotStartedError } from "./tool-source.ts";
 import { type Toolbox, ToolboxError } from "./toolbox.ts";
+import type { Triggers } from "./triggers.ts";
 import type { Vault } from "./vault.ts";
 import type { Voices } from "./voices.ts";
 
@@ -29,6 +30,7 @@ export interface Services {
   toolbox: Toolbox;
   toolSettings: ToolSettings;
   schedules: Schedules;
+  triggers: Triggers;
   telegram: Telegram;
   ears: Ears;
   voices: Voices;

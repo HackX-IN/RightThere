@@ -23,6 +23,7 @@ import type { TelegramCall } from "../src/telegram-api.ts";
 import { sourceOpener, ToolSettings } from "../src/tool-settings.ts";
 import type { ToolSource } from "../src/tool-source.ts";
 import { type SourceRow, Toolbox } from "../src/toolbox.ts";
+import { Triggers } from "../src/triggers.ts";
 import { Vault } from "../src/vault.ts";
 import { Voices } from "../src/voices.ts";
 
@@ -124,6 +125,7 @@ export function start(
     toolbox,
     toolSettings,
     schedules: new Schedules(db, chat, events),
+    triggers: new Triggers(db, chat, events, toolbox, () => `http://${HOST}`),
     telegram,
     ears,
     mouth,
