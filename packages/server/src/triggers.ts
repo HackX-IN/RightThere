@@ -4,7 +4,7 @@ import { z } from "zod";
 import type { Chat } from "./chat.ts";
 import type { Db } from "./db.ts";
 import type { Events } from "./events.ts";
-import { bots, messages, triggerRuns, triggers } from "./schema.ts";
+import { approvals, bots, messages, triggerRuns, triggers } from "./schema.ts";
 import { type Toolbox, ToolboxError } from "./toolbox.ts";
 
 const CHECK_MS = 5 * 60_000;
@@ -16,11 +16,18 @@ const MAX_EVENT_CHARS = 16_000;
 const MAX_PREVIEW_CHARS = 600;
 const MAX_MAILS = 10;
 const MAX_SEEN = 200;
+/** Bots after the first one. */
+const MAX_STEPS = 4;
 
 const fields = z.object({
   botId: z.uuid(),
   title: z.string().trim().min(1).max(80),
   task: z.string().trim().min(1).max(4000),
+  only: z.string().trim().max(200).default(""),
+  steps: z
+    .array(z.object({ botId: z.uuid(), task: z.string().trim().min(1).max(4000) }))
+    .max(MAX_STEPS)
+    .default([]),
 });
 export const triggerFields = z.discriminatedUnion("kind", [
   fields.extend({ kind: z.literal("webhook") }),
@@ -86,6 +93,22 @@ export function readMails(text: string): Mail[] {
   return [...mails.values()];
 }
 
+/** Whether what arrived holds one of the words, or none are asked for. */
+export function matches(text: string, only: string): boolean {
+  const words = only
+    .toLowerCase()
+    .split(",")
+    .map((word) => word.trim())
+    .filter(Boolean);
+  const all = text.toLowerCase();
+  return words.length === 0 || words.some((word) => all.includes(word));
+}
+
+/** The bots of a flow, each once. */
+const membersOf = ({ botId, steps }: { botId: string; steps: { botId: string }[] }) => [
+  ...new Set([botId, ...steps.map((step) => step.botId)]),
+];
+
 const hash = (key: string) => createHash("sha256").update(key).digest();
 
 export class Triggers {
@@ -105,6 +128,13 @@ export class Triggers {
     this.#events = events;
     this.#toolbox = toolbox;
     this.#origin = origin;
+    chat.whenDone((messageId) => {
+      try {
+        this.#goOn(messageId);
+      } catch {
+        // A flow that cannot go on must not fail the reply that just ended.
+      }
+    });
   }
 
   start(): void {
@@ -141,6 +171,7 @@ export class Triggers {
 
   add(input: Fields): { id: string; address: string | null } {
     if (this.#rows().length >= MAX_TRIGGERS) throw new ToolboxError("There are too many triggers.");
+    this.#requireBots(input);
     const key = input.kind === "webhook" ? randomBytes(24).toString("base64url") : null;
     const { id } = this.#db
       .insert(triggers)
@@ -155,6 +186,8 @@ export class Triggers {
   update(id: string, input: Fields): void {
     const old = this.#require(id);
     if (old.kind !== input.kind) throw new ToolboxError("A trigger keeps its kind.");
+    this.#requireBots(input);
+    const others = String(membersOf(input)) !== String(membersOf(old));
     // Another search or account finds other mail, which is not new.
     const other =
       input.kind === "email" && (input.query !== old.query || input.account !== old.account);
@@ -162,9 +195,12 @@ export class Triggers {
       botId: input.botId,
       title: input.title,
       task: input.task,
+      only: input.only,
+      steps: input.steps,
       ...(input.kind === "email" && { account: input.account, query: input.query }),
       ...((other || input.botId !== old.botId) && { seen: null, problem: null }),
-      ...(input.botId !== old.botId && { threadId: null }),
+      // Its chat holds the bots of the flow, so other bots need another chat.
+      ...(others && { threadId: null }),
     });
     this.#events.changed();
     if (input.kind === "email") void this.check();
@@ -196,7 +232,8 @@ export class Triggers {
     const row = this.#db.select().from(triggers).where(eq(triggers.id, id)).get();
     const known = Buffer.from(row?.secretHash ?? "", "hex");
     if (!row?.on || known.length !== 32 || !timingSafeEqual(hash(key), known)) return 404;
-    if (!this.#free(row.id)) return 429;
+    if (!matches(body, row.only)) return 202;
+    if (!this.#free(row)) return 429;
     this.#run(row, body.slice(0, MAX_EVENT_CHARS) || "(The call had no content.)");
     return 202;
   }
@@ -239,9 +276,14 @@ export class Triggers {
     if (now.botId !== row.botId) return;
     this.#tell(now, null);
     const seen = new Set(now.seen ?? []);
-    const fresh = now.seen ? mails.filter(({ id }) => !seen.has(id)) : [];
+    const fresh = now.seen
+      ? mails.filter(
+          (mail) =>
+            !seen.has(mail.id) && matches(`${mail.from} ${mail.subject} ${mail.preview}`, now.only),
+        )
+      : [];
     // While a run is open or the day is full, mail stays new and is picked up later.
-    if (fresh.length > 0 && !this.#free(now.id)) return;
+    if (fresh.length > 0 && !this.#free(now)) return;
     const all = [...new Set([...(now.seen ?? []), ...mails.map(({ id }) => id)])];
     this.#db.transaction(() => {
       this.#save(now.id, { seen: all.slice(-MAX_SEEN) });
@@ -256,8 +298,59 @@ export class Triggers {
     });
   }
 
+  /** Gives the next bot of a flow its turn, once the one before has said its last word. */
+  #goOn(messageId: number): void {
+    const reply = this.#db.select().from(messages).where(eq(messages.id, messageId)).get();
+    if (reply?.via !== "trigger" || reply.status !== "done") return;
+    const row = this.#db.select().from(triggers).where(eq(triggers.threadId, reply.threadId)).get();
+    if (!row?.on) return;
+    const run = this.#latest(row.id);
+    if (!run?.messageId || reply.id < run.messageId) return;
+    const current = run.step === 0 ? row : row.steps[run.step - 1];
+    const next = row.steps[run.step];
+    if (!next || reply.botId !== current?.botId || this.#waits(reply.threadId)) return;
+    try {
+      const id = this.#chat.startTask(reply.threadId, next.botId, next.task, "trigger");
+      this.#db
+        .update(triggerRuns)
+        .set({ step: run.step + 1, messageId: id })
+        .where(eq(triggerRuns.id, run.id))
+        .run();
+    } catch {
+      this.#tell(row, "A bot of this flow is gone. Open it and choose another.");
+    }
+  }
+
+  #latest(triggerId: string) {
+    return this.#db
+      .select()
+      .from(triggerRuns)
+      .where(eq(triggerRuns.triggerId, triggerId))
+      .orderBy(desc(triggerRuns.id))
+      .limit(1)
+      .get();
+  }
+
+  /** Whether something in the chat still waits for the owner's yes. */
+  #waits(threadId: string): boolean {
+    return Boolean(
+      this.#db
+        .select({ id: approvals.id })
+        .from(approvals)
+        .where(and(eq(approvals.threadId, threadId), eq(approvals.status, "waiting")))
+        .limit(1)
+        .get(),
+    );
+  }
+
   /** Whether a run may start: none is open, and the day's share is not used up. */
-  #free(triggerId: string): boolean {
+  #free(row: Row): boolean {
+    const triggerId = row.id;
+    // A flow that waits for the owner in the middle is still open.
+    const last = this.#latest(triggerId);
+    if (last && row.threadId && last.step < row.steps.length && this.#waits(row.threadId)) {
+      return false;
+    }
     const open = this.#db
       .select({ id: messages.id })
       .from(triggerRuns)
@@ -277,7 +370,8 @@ export class Triggers {
   }
 
   #run(row: Row, event: string): void {
-    const threadId = row.threadId ?? this.#chat.newThread(row.botId, row.title);
+    const [first = row.botId, ...others] = membersOf(row);
+    const threadId = row.threadId ?? this.#chat.newThread(first, row.title, others);
     this.#save(row.id, { threadId });
     const messageId = this.#chat.startTask(threadId, row.botId, row.task, "trigger", event);
     this.#db.insert(triggerRuns).values({ triggerId: row.id, messageId }).run();
@@ -300,6 +394,14 @@ export class Triggers {
 
   #address(id: string, key: string): string {
     return `${this.#origin()}/hooks/${id}/${key}`;
+  }
+
+  #requireBots(input: Fields): void {
+    for (const id of membersOf(input)) {
+      if (!this.#db.select().from(bots).where(eq(bots.id, id)).get()) {
+        throw new ToolboxError("This bot was deleted.");
+      }
+    }
   }
 
   #require(id: string): Row {

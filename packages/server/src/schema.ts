@@ -416,6 +416,10 @@ export const triggers = sqliteTable("triggers", {
   /** Email: the Composio account, and a Gmail search that the mail must match. */
   account: text(),
   query: text().notNull().default(""),
+  /** Words, one of which what arrived must hold. Empty: everything goes on. */
+  only: text().notNull().default(""),
+  /** The bots that go on after the first, each with what to do. */
+  steps: text({ mode: "json" }).$type<{ botId: string; task: string }[]>().notNull().default([]),
   /** Email: what was there already. Null until the first look, which starts nothing. */
   seen: text({ mode: "json" }).$type<string[]>(),
   /** Why the last look failed. */
@@ -432,6 +436,8 @@ export const triggerRuns = sqliteTable(
       .notNull()
       .references(() => triggers.id, { onDelete: "cascade" }),
     at: createdAt(),
+    /** Which step of the flow it is at. */
+    step: integer().notNull().default(0),
     messageId: integer().references(() => messages.id, { onDelete: "set null" }),
   },
   (table) => [

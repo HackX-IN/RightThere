@@ -163,14 +163,23 @@ export class Chat {
     return reply;
   }
 
-  newThread(botId: string, title: string): string {
+  #finished: ((messageId: number) => void) | undefined;
+
+  /** Hears of every reply that is complete. */
+  whenDone(listener: (messageId: number) => void): void {
+    this.#finished = listener;
+  }
+
+  newThread(botId: string, title: string, others: string[] = []): string {
     return this.#db.transaction((tx) => {
       const thread = tx
         .insert(threads)
-        .values({ title, kind: "direct" })
+        .values({ title, kind: others.length > 0 ? "group" : "direct" })
         .returning({ id: threads.id })
         .get();
-      tx.insert(threadBots).values({ threadId: thread.id, botId, position: 0 }).run();
+      [botId, ...others].forEach((member, position) => {
+        tx.insert(threadBots).values({ threadId: thread.id, botId: member, position }).run();
+      });
       return thread.id;
     });
   }
@@ -595,6 +604,7 @@ export class Chat {
         throw new ChatError("The model gave an empty answer. Try again.");
       }
       this.#finish(message, bot, reply, blocks);
+      this.#finished?.(id);
       if (tools.specs.length > 0) this.#askAgainIfNothingWasAsked(message, bot, reply);
       this.#summarizeLater(threadId, bot);
     } catch (error) {
@@ -650,6 +660,8 @@ export class Chat {
         tx.update(messages).set({ memories: noted }).where(eq(messages.id, message.id)).run();
       }
 
+      // A trigger's flow says who goes next, not what a reply names.
+      if (message.via === "trigger") return;
       if (message.hop + 1 >= MAX_HOPS || this.#isRepeat(message, text)) return;
       const others = this.#members(threadId).filter((member) => member.id !== bot.id);
       const waiting = tx

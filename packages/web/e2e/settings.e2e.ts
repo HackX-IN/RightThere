@@ -179,7 +179,7 @@ it("a document is added to a bot's library and removed again", async () => {
   await expect.poll(() => panel.getByText("facts.md").count()).toBe(0);
 });
 
-it("the owner makes a webhook trigger, sees its address once, and a call starts the bot", async () => {
+it("the owner draws a flow, sees its address once, and a call runs the bots in turn", async () => {
   const { page, api, app } = await openApp({
     reply: async function* () {
       yield "The build broke.";
@@ -188,9 +188,15 @@ it("the owner makes a webhook trigger, sees its address once, and a call starts 
   const settings = await openSettings(page, "Triggers");
   await settings.getByRole("button", { name: "New trigger" }).click();
   await page.getByRole("textbox", { name: "Name" }).fill("Builds");
-  await page.getByRole("textbox", { name: "What to do" }).fill("Tell me what broke.");
-  await page.getByRole("combobox", { name: "When" }).click();
+  await page.getByRole("combobox", { name: "What starts it" }).click();
   await page.getByRole("option", { name: "A program calls a web address" }).click();
+  // Saving too early opens the node that still needs something.
+  await page.getByRole("button", { name: "Save" }).click();
+  await page.getByRole("textbox", { name: "What to do" }).fill("Tell me what broke.");
+  await page.getByRole("button", { name: "Condition" }).click();
+  await page.getByRole("textbox", { name: "It mentions one of these words" }).fill("failed");
+  await page.getByRole("button", { name: "Next bot" }).click();
+  await page.getByRole("textbox", { name: "What to do" }).fill("Now suggest a fix.");
   await page.getByRole("button", { name: "Save" }).click();
 
   const address = await settings.locator("code").textContent();
@@ -208,8 +214,9 @@ it("the owner makes a webhook trigger, sees its address once, and a call starts 
     .toBe("done");
 
   await settings.getByRole("button", { name: /^Builds/ }).click();
-  await page.getByRole("button", { name: "Open" }).click();
-  await log(page).getByText("The build broke.").waitFor();
+  await page.getByRole("listitem").getByRole("button", { name: "Open" }).click();
+  await log(page).getByText("Now suggest a fix.").waitFor();
+  await log(page).getByText("The build broke.").first().waitFor();
   await log(page).getByText("What arrived").click();
   await log(page).getByText("Build 7 failed").waitFor();
 });

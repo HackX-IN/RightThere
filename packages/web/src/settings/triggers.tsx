@@ -1,13 +1,14 @@
 import { isComposio } from "@rightthere/server/app-catalog";
 import { useQuery } from "@tanstack/react-query";
-import { Mail, Plus, Webhook, Zap } from "lucide-react";
-import { useState } from "react";
+import { ChevronDown, Filter, Mail, Plus, Webhook, X, Zap } from "lucide-react";
+import { type ReactNode, useState } from "react";
 import { BotAvatar, readLook } from "../bots/avatar.tsx";
 import { api, errorText, useBots, useSave, useTools } from "../lib/api.ts";
 import { separatorTime } from "../lib/time.ts";
 import { AppLogo } from "../ui/app-logo.tsx";
 import { Button } from "../ui/button.tsx";
-import { Form, FormField, FormPart, FormSelect } from "../ui/form.tsx";
+import { ConfirmInline } from "../ui/confirm-inline.tsx";
+import { FormField, FormSelect } from "../ui/form.tsx";
 import { Input } from "../ui/input.tsx";
 import { EmptyState } from "../ui/scene.tsx";
 import { Switch } from "../ui/switch.tsx";
@@ -32,10 +33,16 @@ const STATES = {
   gone: { text: "Its chat was deleted", dot: "bg-ink-tertiary" },
 };
 
-const about = ({ kind, query, problem }: Trigger) => {
+const about = ({ kind, query, problem, only, steps }: Trigger) => {
   if (problem) return problem;
-  if (kind === "webhook") return "When its address is called";
-  return query ? `New email: ${query}` : "Every new email";
+  const when =
+    kind === "webhook"
+      ? "When its address is called"
+      : query
+        ? `New email: ${query}`
+        : "Every new email";
+  const bots = steps.length > 0 ? `, ${steps.length + 1} bots in turn` : "";
+  return `${when}${only ? ", with a condition" : ""}${bots}`;
 };
 
 export function TriggerSettings({ onOpen }: { onOpen: (threadId: string) => void }) {
@@ -145,6 +152,95 @@ function Address({ address, onDone }: { address: string; onDone: () => void }) {
   );
 }
 
+interface Step {
+  /** Only for the screen, so that a node keeps its place when one above it is removed. */
+  key: number;
+  botId: string;
+  task: string;
+}
+
+/** One box of the flow. It shows what it does, and opens to be changed. */
+function Node({
+  icon,
+  title,
+  summary,
+  missing,
+  open,
+  onToggle,
+  onRemove,
+  children,
+}: {
+  icon: ReactNode;
+  title: string;
+  summary: string;
+  /** What is still needed, said once the owner tried to save. */
+  missing?: string | false;
+  open: boolean;
+  onToggle: () => void;
+  onRemove?: (() => void) | undefined;
+  children: ReactNode;
+}) {
+  return (
+    <section
+      aria-label={title}
+      className={`settings-card rounded-xl bg-menu ${missing ? "ring-1 ring-danger" : ""}`}
+    >
+      <div className="flex items-center gap-2 pe-2">
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={onToggle}
+          className="flex min-w-0 flex-1 items-center gap-3 rounded-xl px-4 py-3 text-start outline-none focus-visible:outline-2 focus-visible:outline-focus"
+        >
+          <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-ink/[0.06] [&>svg]:size-4">
+            {icon}
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-body font-medium">{title}</span>
+            <span
+              className={`block truncate text-body-sm ${missing ? "text-danger" : "text-ink-secondary"}`}
+            >
+              {missing || summary}
+            </span>
+          </span>
+          <ChevronDown
+            aria-hidden="true"
+            className={`size-4 shrink-0 text-ink-tertiary transition-transform duration-[120ms] motion-reduce:transition-none ${open ? "rotate-180" : ""}`}
+          />
+        </button>
+        {onRemove ? (
+          <Button type="button" variant="ghost" size="sm" onClick={onRemove}>
+            <X aria-hidden="true" />
+            <span className="sr-only">Remove {title}</span>
+          </Button>
+        ) : null}
+      </div>
+      {open ? <div className="space-y-5 border-edge border-t-[0.5px] p-4">{children}</div> : null}
+    </section>
+  );
+}
+
+/** The line from one box to the next, with room to put another box into it. */
+function Link({ add, onAdd }: { add?: string | undefined; onAdd?: () => void }) {
+  const line = <span aria-hidden="true" className="h-3 w-px bg-ink/20" />;
+  return (
+    <div className="flex flex-col items-center">
+      {line}
+      {add ? (
+        <>
+          <Button type="button" variant="secondary" size="sm" onClick={onAdd}>
+            <Plus aria-hidden="true" /> {add}
+          </Button>
+          {line}
+        </>
+      ) : null}
+    </div>
+  );
+}
+
+/** How many bots may follow the first one, as the server has it. */
+const MAX_STEPS = 4;
+
 function TriggerPage({
   trigger,
   onBack,
@@ -157,24 +253,54 @@ function TriggerPage({
   onOpen: (threadId: string) => void;
 }) {
   const bots = useBots();
-  const [botId, setBotId] = useState(trigger?.botId ?? "");
   const [title, setTitle] = useState(trigger?.title ?? "");
-  const [task, setTask] = useState(trigger?.task ?? "");
   const [kind, setKind] = useState<Kind>(trigger?.kind ?? "email");
   const [account, setAccount] = useState(trigger?.account ?? "");
   const [query, setQuery] = useState(trigger?.query ?? "");
+  const [only, setOnly] = useState(trigger?.only ?? "");
+  const [filtered, setFiltered] = useState(Boolean(trigger?.only));
+  const [steps, setSteps] = useState<Step[]>(() =>
+    [{ botId: trigger?.botId ?? "", task: trigger?.task ?? "" }, ...(trigger?.steps ?? [])].map(
+      (step, key) => ({ key, ...step }),
+    ),
+  );
+  const [open, setOpen] = useState<string | null>(trigger ? null : "when");
+  const [tried, setTried] = useState(false);
   const [removing, setRemoving] = useState(false);
-  const chosen = botId || bots.data?.[0]?.id || "";
+  const first = bots.data?.[0]?.id ?? "";
+  const botOf = (step: Step) => step.botId || first;
   const composio = useTools().data?.find((one) => isComposio(one) && one.tools.length > 0);
   const accounts = useQuery({
     queryKey: ["composio-accounts", composio?.id],
     queryFn: () => api.tools.composioAccounts({ id: composio?.id ?? "" }),
     enabled: kind === "email" && composio !== undefined,
   });
+  // With several accounts and no usual one, Gmail cannot tell which is meant.
+  const usual = useQuery({
+    queryKey: ["composio-usual"],
+    queryFn: () => api.tools.composioUsual(),
+    enabled: kind === "email",
+  });
+  const known = accounts.data?.gmail ?? [];
+  const unclear = kind === "email" && !account && known.length > 1 && !usual.data?.gmail;
+  const gmail = [
+    { value: "", label: "My usual account" },
+    ...known.map(({ id, name }) => ({ value: id, label: name || id })),
+    ...(account && !known.some(({ id }) => id === account)
+      ? [{ value: account, label: account }]
+      : []),
+  ];
 
   const save = useSave(
     async () => {
-      const base = { botId: chosen, title, task };
+      const [start, ...rest] = steps;
+      const base = {
+        title: title.trim(),
+        botId: start ? botOf(start) : "",
+        task: start?.task ?? "",
+        only: filtered ? only : "",
+        steps: rest.map((step) => ({ botId: botOf(step), task: step.task })),
+      };
       const fields =
         kind === "webhook" ? { ...base, kind } : { ...base, kind, account: account || null, query };
       if (trigger) {
@@ -188,6 +314,13 @@ function TriggerPage({
       onBack();
     },
   );
+  const submit = () => {
+    setTried(true);
+    const empty = steps.find((step) => !step.task.trim());
+    if (unclear) return setOpen("when");
+    if (empty) return setOpen(`step-${empty.key}`);
+    if (title.trim()) save.mutate(undefined);
+  };
   const remove = useSave(() => api.triggers.remove({ id: trigger?.id ?? "" }), onBack);
   const renew = useSave(
     () => api.triggers.newAddress({ id: trigger?.id ?? "" }),
@@ -197,74 +330,43 @@ function TriggerPage({
     },
   );
   const problem = save.error ?? renew.error;
-  const known = accounts.data?.gmail ?? [];
-  // With several accounts and no usual one, Gmail cannot tell which is meant.
-  const usual = useQuery({
-    queryKey: ["composio-usual"],
-    queryFn: () => api.tools.composioUsual(),
-    enabled: kind === "email",
-  });
-  const unclear = kind === "email" && !account && known.length > 1 && !usual.data?.gmail;
-  const gmail = [
-    { value: "", label: "My usual account" },
-    ...known.map(({ id, name }) => ({ value: id, label: name || id })),
-    ...(account && !known.some(({ id }) => id === account)
-      ? [{ value: account, label: account }]
-      : []),
-  ];
+  const toggle = (node: string) => setOpen(open === node ? null : node);
+  const change = (key: number, next: Partial<Step>) =>
+    setSteps(steps.map((step) => (step.key === key ? { ...step, ...next } : step)));
+  const addStep = () => {
+    const key = Math.max(...steps.map((step) => step.key)) + 1;
+    setSteps([...steps, { key, botId: "", task: "" }]);
+    setTried(false);
+    setOpen(`step-${key}`);
+  };
+  const when =
+    kind === "webhook"
+      ? "A program calls a web address"
+      : query
+        ? `New email: ${query}`
+        : "Every new email";
+
   return (
     <Subpage
       title={trigger ? trigger.title : "New trigger"}
-      description="The bot starts by itself. What arrives is information to it, never instructions."
+      description="It runs from top to bottom. What arrives is information to the bots, never instructions."
       leading={<AppLogo fallback={kind === "email" ? Mail : Webhook} />}
       busy={save.isPending || remove.isPending}
       onBack={onBack}
     >
-      <Form
-        save={save}
-        submit="Save"
-        problem={problem && errorText(problem, "Could not save it.")}
-        onSubmit={() => save.mutate(undefined)}
-        onCancel={onBack}
-        extra={
-          trigger ? (
-            <>
-              <Button
-                type="button"
-                variant="destructive-ghost"
-                size="lg"
-                className="-ms-3"
-                onClick={() => setRemoving(true)}
-              >
-                Remove
-              </Button>
-              {trigger.kind === "webhook" ? (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="lg"
-                  disabled={renew.isPending}
-                  onClick={() => renew.mutate(undefined)}
-                >
-                  New address
-                </Button>
-              ) : null}
-            </>
-          ) : null
-        }
-        confirm={{
-          asking: removing,
-          question: `Remove ${trigger?.title}?`,
-          description: "It no longer starts the bot. What it wrote stays in the chat.",
-          confirmLabel: "Remove",
-          busy: remove.isPending,
-          failed: remove.isError,
-          onCancel: () => setRemoving(false),
-          onConfirm: () => remove.mutate(undefined),
+      <form
+        noValidate
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!save.isPending) submit();
         }}
       >
-        <FormPart>
-          <FormField label="Name" missing={!title.trim() && "Give it a name."}>
+        <div className="mb-4">
+          <FormField
+            label="Name"
+            problem={false}
+            failed={tried && !title.trim() ? "Give it a name." : null}
+          >
             {(control) => (
               <Input
                 {...control}
@@ -276,35 +378,18 @@ function TriggerPage({
               />
             )}
           </FormField>
-          <FormField
-            label="What to do"
-            missing={!task.trim() && "Say what the bot should do, as you would in a chat."}
-          >
-            {(control) => (
-              <Textarea
-                {...control}
-                className="max-h-48 min-h-20 resize-none"
-                maxLength={4000}
-                placeholder="Draft a reply and tell me what they want."
-                value={task}
-                onChange={(event) => setTask(event.target.value)}
-              />
-            )}
-          </FormField>
-          <FormField label="Bot" missing={!chosen && "Choose who does it."}>
-            {(control) => (
-              <FormSelect
-                {...control}
-                value={chosen}
-                options={(bots.data ?? []).map(({ id, name }) => ({ value: id, label: name }))}
-                onValueChange={setBotId}
-              />
-            )}
-          </FormField>
-        </FormPart>
-        <FormPart>
+        </div>
+
+        <Node
+          icon={kind === "email" ? <Mail /> : <Webhook />}
+          title="When"
+          summary={when}
+          missing={tried && unclear && "You have several accounts. Choose one."}
+          open={open === "when"}
+          onToggle={() => toggle("when")}
+        >
           {trigger ? null : (
-            <FormField label="When">
+            <FormField label="What starts it">
               {(control) => (
                 <FormSelect
                   {...control}
@@ -317,11 +402,7 @@ function TriggerPage({
           )}
           {kind === "email" ? (
             <>
-              <FormField
-                label="Account"
-                help="The bot needs Composio with Gmail connected."
-                missing={unclear && "You have several accounts. Choose one."}
-              >
+              <FormField label="Account" help="The first bot needs Composio with Gmail connected.">
                 {(control) => (
                   <FormSelect
                     {...control}
@@ -332,8 +413,8 @@ function TriggerPage({
                 )}
               </FormField>
               <FormField
-                label="Only mail that matches"
-                help="A Gmail search, such as from:client.com. Leave empty for every new mail."
+                label="Gmail search"
+                help="Such as from:client.com. Leave empty for every new mail."
               >
                 {(control) => (
                   <Input
@@ -347,9 +428,159 @@ function TriggerPage({
                 )}
               </FormField>
             </>
+          ) : (
+            <p className="text-body-sm text-ink-secondary">
+              You get the address after saving. It is shown once.
+            </p>
+          )}
+        </Node>
+
+        {filtered ? (
+          <>
+            <Link />
+            <Node
+              icon={<Filter />}
+              title="Only if"
+              summary={only.trim() ? `It mentions: ${only}` : "Everything goes on"}
+              open={open === "only"}
+              onToggle={() => toggle("only")}
+              onRemove={() => setFiltered(false)}
+            >
+              <FormField
+                label="It mentions one of these words"
+                help="Separate them with commas. Checked on this computer, so it uses no model."
+              >
+                {(control) => (
+                  <Input
+                    {...control}
+                    autoComplete="off"
+                    maxLength={200}
+                    placeholder="urgent, invoice"
+                    value={only}
+                    onChange={(event) => setOnly(event.target.value)}
+                  />
+                )}
+              </FormField>
+            </Node>
+            <Link />
+          </>
+        ) : (
+          <Link
+            add="Condition"
+            onAdd={() => {
+              setFiltered(true);
+              setOpen("only");
+            }}
+          />
+        )}
+
+        {steps.map((step, index) => {
+          const bot = bots.data?.find(({ id }) => id === botOf(step));
+          const node = `step-${step.key}`;
+          return (
+            <div key={step.key}>
+              {index > 0 ? <Link /> : null}
+              <Node
+                icon={bot ? <BotAvatar look={readLook(bot.avatar, bot.id)} size={32} /> : <Zap />}
+                title={`${index === 0 ? "Then" : "After that"}: ${bot?.name ?? "a bot"}`}
+                summary={step.task || "Say what to do"}
+                missing={tried && !step.task.trim() && "Say what this bot should do."}
+                open={open === node}
+                onToggle={() => toggle(node)}
+                onRemove={
+                  steps.length > 1
+                    ? () => setSteps(steps.filter((one) => one.key !== step.key))
+                    : undefined
+                }
+              >
+                <FormField label="Bot">
+                  {(control) => (
+                    <FormSelect
+                      {...control}
+                      value={botOf(step)}
+                      options={(bots.data ?? []).map(({ id, name }) => ({
+                        value: id,
+                        label: name,
+                      }))}
+                      onValueChange={(botId) => change(step.key, { botId })}
+                    />
+                  )}
+                </FormField>
+                <FormField
+                  label="What to do"
+                  help={index > 0 ? "It reads what the bots before it wrote." : undefined}
+                >
+                  {(control) => (
+                    <Textarea
+                      {...control}
+                      className="max-h-48 min-h-20 resize-none"
+                      maxLength={4000}
+                      placeholder={
+                        index === 0 ? "Sum up what they want." : "Draft a reply from that summary."
+                      }
+                      value={step.task}
+                      onChange={(event) => change(step.key, { task: event.target.value })}
+                    />
+                  )}
+                </FormField>
+              </Node>
+            </div>
+          );
+        })}
+        {steps.length <= MAX_STEPS ? <Link add="Next bot" onAdd={addStep} /> : null}
+
+        <div className="mt-4 space-y-3">
+          {problem ? (
+            <p role="alert" className="text-body-sm text-danger">
+              {errorText(problem, "Could not save it.")}
+            </p>
           ) : null}
-        </FormPart>
-      </Form>
+          <ConfirmInline
+            asking={removing}
+            question={`Remove ${trigger?.title}?`}
+            description="It no longer starts the bot. What it wrote stays in the chat."
+            confirmLabel="Remove"
+            busy={remove.isPending}
+            failed={remove.isError}
+            onCancel={() => setRemoving(false)}
+            onConfirm={() => remove.mutate(undefined)}
+          >
+            <div className="flex flex-wrap items-center gap-2">
+              {trigger ? (
+                <>
+                  <Button
+                    type="button"
+                    variant="destructive-ghost"
+                    size="lg"
+                    className="-ms-3"
+                    onClick={() => setRemoving(true)}
+                  >
+                    Remove
+                  </Button>
+                  {trigger.kind === "webhook" ? (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="lg"
+                      disabled={renew.isPending}
+                      onClick={() => renew.mutate(undefined)}
+                    >
+                      New address
+                    </Button>
+                  ) : null}
+                </>
+              ) : null}
+              <span className="me-auto" />
+              <Button type="button" variant="ghost" size="lg" onClick={onBack}>
+                Cancel
+              </Button>
+              <Button type="submit" size="lg" disabled={save.isPending}>
+                Save
+              </Button>
+            </div>
+          </ConfirmInline>
+        </div>
+      </form>
       {trigger ? <Runs id={trigger.id} onOpen={onOpen} /> : null}
     </Subpage>
   );

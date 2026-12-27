@@ -225,3 +225,79 @@ describe("email triggers", () => {
     expect(() => readMails("nothing")).toThrow("could not be read");
   });
 });
+
+describe("flows", () => {
+  it("gives the next bot its turn after the first, in one chat", async () => {
+    let calls = 0;
+    const world = start(async function* () {
+      yield calls++ === 0 ? "@Sam look. Summary done." : "Draft done.";
+    });
+    const botId = await world.addBot("Mira");
+    const second = await world.addBot("Sam");
+    const { id, address } = await world.api.triggers.add({
+      ...{ ...webhook, botId },
+      steps: [{ botId: second, task: "Draft an answer." }],
+    });
+    await call(world, path(address), "Order 7 is late.");
+    await expect.poll(async () => (await world.api.triggers.runs({ id }))[0]?.status).toBe("done");
+    const threadId = (await world.api.triggers.runs({ id }))[0]?.threadId ?? "";
+    await expect.poll(async () => (await world.settled(threadId)).length).toBe(4);
+    const said = (await world.settled(threadId)).map(({ authorName, text }) => [authorName, text]);
+    // Naming Sam in a reply does not call Sam a second time.
+    expect(said).toEqual([
+      ["Owner", "Tell me about this."],
+      ["Mira", "@Sam look. Summary done."],
+      ["Owner", "Draft an answer."],
+      ["Sam", "Draft done."],
+    ]);
+    expect(world.engine.requests[1]?.prompt).toContain("Order 7 is late.");
+  });
+
+  it("goes on only when what arrived holds one of the words", async () => {
+    const world = start(async function* () {
+      yield "Seen.";
+    });
+    const botId = await world.addBot("Mira");
+    const { id, address } = await world.api.triggers.add({
+      ...{ ...webhook, botId },
+      only: "urgent, failed",
+    });
+    expect((await call(world, path(address), "All good.")).status).toBe(202);
+    expect(await world.api.triggers.runs({ id })).toEqual([]);
+    await call(world, path(address), "Build FAILED.");
+    expect(await world.api.triggers.runs({ id })).toHaveLength(1);
+  });
+
+  it.each([
+    ["approve", true],
+    ["decline", false],
+  ] as const)("waits for the owner in the middle of a flow: %s", async (answer, goesOn) => {
+    const world = mailWorld();
+    const botId = await world.addMailBot();
+    const second = await world.addBot("Sam");
+    world.engine.script = async function* (request) {
+      const [tool] = request.tools?.specs ?? [];
+      if (tool && world.engine.requests.length === 1) {
+        await request.tools?.call(tool.name, {
+          tools: [{ tool_slug: "GOOGLECALENDAR_CREATE_EVENT", arguments: {} }],
+        });
+      }
+      yield "Done.";
+    };
+    const { id, address } = await world.api.triggers.add({
+      ...{ ...webhook, botId },
+      steps: [{ botId: second, task: "Then this." }],
+    });
+    await call(world, path(address), "Go.");
+    const threadId = (await world.api.triggers.runs({ id }))[0]?.threadId ?? "";
+    const first = await world.settled(threadId);
+    expect(first).toHaveLength(2);
+    expect((await call(world, path(address), "Again.")).status).toBe(429);
+    const [action] = first.flatMap((one) => one.actions);
+    expect(first.map(({ text }) => text)).not.toContain("Then this.");
+    await world.api.approvals[answer]({ id: action?.id ?? "" });
+    await expect.poll(async () => (await world.settled(threadId)).length).toBe(goesOn ? 5 : 3);
+    const said = (await world.settled(threadId)).map(({ text }) => text);
+    expect(said.includes("Then this.")).toBe(goesOn);
+  });
+});
