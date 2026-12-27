@@ -1,27 +1,58 @@
 # RightThere
 
-**I'm there, for anything.**
+**I'm there, for anything.** A free, open-source personal AI teammate for macOS and Windows.
 
-A free, open-source personal AI teammate for macOS and Windows. Version 0.9.0, a beta. No installer is
-published yet.
+[![CI](https://github.com/HackX-IN/RightThere/actions/workflows/ci.yml/badge.svg)](https://github.com/HackX-IN/RightThere/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/HackX-IN/RightThere)](https://github.com/HackX-IN/RightThere/releases/latest)
+[![Licence](https://img.shields.io/badge/licence-Apache--2.0-blue)](LICENSE)
 
-Bots that chat, remember and work on your computer: connectors, a browser of their own, schedules,
-triggers, project folders they know, Telegram with voice notes, and Google Meet or ClickUp calls they
-can attend for you (one bot per meeting for now). Anything that sends, deletes or
-changes something asks you first.
+[Website](https://hackx-in.github.io/RightThere/) ·
+[Download](https://github.com/HackX-IN/RightThere/releases/latest) ·
+[Guide](https://hackx-in.github.io/RightThere/docs.html) ·
+[Changelog](CHANGELOG.md)
 
-- [What we are building](docs/product.md)
-- [Architecture](docs/architecture.md)
+![RightThere with its bots on the left and an email waiting for the owner's approval](website/assets/app.webp)
+
+## What your bots do
+
+- Chat, remember how you work, and work together in group chats.
+- Use your apps through your own Composio account, MCP servers, web APIs and programs.
+- Browse in a browser of their own, and run Python and JavaScript in a sandbox.
+- Keep schedules, start on new email or a webhook, and know your project folders.
+- Answer on Telegram with voice notes, and attend Google Meet or ClickUp calls.
+- **Ask you first** before they send, delete or change anything.
+
+They run on your Claude Code or Codex sign-in, an API key, or a local model. Everything stays on your
+computer, or on your own server.
+
+## Install
+
+Get the installer for Windows (64-bit) or macOS (Apple Silicon) from the
+[latest release](https://github.com/HackX-IN/RightThere/releases/latest). It is a beta and the
+installers are not signed, so your system warns you:
+
+- **Windows:** "More info", then "Run anyway".
+- **macOS:** open it once, then allow it under System Settings, Privacy & Security.
+
+## Develop
+
+Install Node 24 and pnpm.
+
+```
+pnpm install
+pnpm check                                   # lint, types, tests
+pnpm e2e                                     # main journeys in a real browser
+pnpm --filter @rightthere/web build
+pnpm desktop                                 # open the app from the source
+pnpm package                                 # make an installer
+node website/make.ts                         # build the website into website/dist
+```
+
+## Documents
+
+- [Product](docs/product.md) and [architecture](docs/architecture.md)
 - [Security](docs/security.md), and [how to report a problem](SECURITY.md)
 - [Host it yourself](docs/hosting.md)
-- [Release checklist](docs/release.md) and [changes](CHANGELOG.md)
 - [Contributing](CONTRIBUTING.md) and [code of conduct](CODE_OF_CONDUCT.md)
-
-To develop: install Node 24 and pnpm, then run `pnpm install` and `pnpm check`.
-To open the desktop app from the source: `pnpm --filter @rightthere/web build`, then `pnpm desktop`.
-To make an installer: `pnpm package`. On Windows it ends up in `packages/desktop/dist/installer`; on a
-Mac it makes a `.dmg` in `packages/desktop/dist`.
-
-The website is in `website/`. `node website/make.ts` writes it to `website/dist`.
 
 Licensed under [Apache-2.0](LICENSE). See [NOTICE](NOTICE) for adapted work.

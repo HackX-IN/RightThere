@@ -1,4 +1,4 @@
-# Builds the installers to try and then attach to a release by hand. It publishes nothing.
+# Builds the installers. Started by hand it only builds them; a version tag also publishes a release.
 name: Installers
 on:
   workflow_dispatch:
@@ -46,3 +46,37 @@ jobs:
             ${{ matrix.files }}
             checksums.txt
           if-no-files-found: error
+  # Only for a tag, and the only job that may write to the repository.
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          path: artifacts
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          test "$version" = "$(node -p "require('./packages/desktop/package.json').version")"
+          mkdir files
+          find artifacts -name '*-setup.exe' -exec cp {} files/ \;
+          find artifacts -name '*.dmg' -exec cp {} files/ \;
+          test "$(ls files | wc -l)" -eq 2
+          cp "docs/release-notes-$version.md" notes.md
+          {
+            echo
+            echo '```'
+            (cd files && sha256sum *)
+            echo '```'
+          } >> notes.md
+          gh release create "$GITHUB_REF_NAME" files/* --verify-tag --latest \
+            --title "RightThere $version, beta" --notes-file notes.md

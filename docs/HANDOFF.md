@@ -4,10 +4,9 @@ Snapshot of the work. Rewrite it with the `handoff` skill; do not append to it.
 
 ## Now
 
-- 27 December: the owner confirmed the Anthropic question (decision 12) and will make this repository
-  public themselves, with its history; one repository only. The clean copy in `D:\RightThere-public` is
-  not used. No key patterns found in the history's folders. After it is public: turn on private
-  vulnerability reporting, tag `v0.9.0`, make the release.
+- 27 December: the repository is public. `v0.9.0` is released by the Installers workflow on its tag,
+  and `website/` goes to GitHub Pages by the Website workflow. Not tried by me: the installers from
+  that release on a clean PC, and the Mac `.dmg`.
 - 27 December: website built in `website/` (six pages, Rakazo's layout with our own words, art and
   screenshots from made-up data) and a release notes draft in `docs/release-notes-0.9.0.md`. Seen at
   1280, 900 and 390 wide, light and dark. Nothing is published: the owner chose to build only, and

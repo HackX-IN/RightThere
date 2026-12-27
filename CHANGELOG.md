@@ -4,7 +4,7 @@ The version is `X.Y.Z`. Before 1.0.0, a new `Y` may change how things work.
 
 ## 0.9.0, beta
 
-The first version meant for other people. No installer is published yet.
+The first version meant for other people. Released on 27 December 2026.
 
 - Meetings: replies come sooner, the bot shows no drawn face or name, and follow-ups reach Telegram.
 - Several bots with their own role, memory, skills, library, model and voice; group chats.

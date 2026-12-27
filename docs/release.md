@@ -1,6 +1,6 @@
 # Release checklist
 
-Nothing has been released yet. Go through this in order. Stop at the first step that fails.
+Go through this in order for each version. Stop at the first step that fails.
 
 ## Before
 
@@ -30,23 +30,19 @@ Nothing has been released yet. Go through this in order. Stop at the first step 
 
 - [ ] Follow `docs/hosting.md` on an empty server, using only what it says.
 
-## Website
-
-- [ ] `node website/make.ts`, then open `website/dist/index.html`. Six pages, no server needed.
-- [ ] Its download buttons point at the latest GitHub release, so publish the release first.
-- [ ] Put `website/dist` on the chosen host. GitHub Pages needs the repository public on a free plan.
-- [ ] Take "No installer is published yet" out of `CHANGELOG.md` and `README.md`, and rebuild.
-
 ## Publish
 
-The **Installers** workflow builds the Windows and macOS files with checksums, by hand from the
-Actions tab or when a tag is pushed. It publishes nothing.
-
-- [ ] Tag the commit `vX.Y.Z`, the same three numbers as the version in
-      `packages/desktop/package.json`. Any other form of tag is ignored by the update check.
-- [ ] Make a GitHub release of that tag in `HackX-IN/RightThere` and attach the installers. It must
-      not be a draft or a pre-release: the app asks only for the latest full release.
-- [ ] The repository must be public. While it is private the check gets 404 and shows nothing.
-      If the repository moves, change `REPOSITORY` in `packages/desktop/src/updates.ts`.
-- [ ] Start from `docs/release-notes-0.9.0.md`. Checksums of every file are in the release notes.
+- [ ] Write `docs/release-notes-<version>.md` and the entry in `CHANGELOG.md`.
 - [ ] The owner says yes. Publishing is their decision each time.
+- [ ] Tag the commit `vX.Y.Z`, the same three numbers as the version in
+      `packages/desktop/package.json`, and push the tag. The **Installers** workflow builds the Windows
+      and macOS files and publishes the release with them, the notes and their checksums. Started by
+      hand from the Actions tab it only builds.
+- [ ] It must stay a full release, not a draft or a pre-release: the app asks only for the latest one.
+- [ ] If the repository moves, change `REPOSITORY` in `packages/desktop/src/updates.ts` and `REPO` in
+      `website/make.ts`.
+
+## Website
+
+The **Website** workflow builds `website/` and puts it on GitHub Pages when `main` changes what the
+pages show. To see it first: `node website/make.ts`, then open `website/dist/index.html`.
