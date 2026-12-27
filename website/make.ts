@@ -132,8 +132,8 @@ const layout = (file: string, title: string, body: string) => `<!doctype html>
   <a class="brand" href="index.html"><img src="icon.svg" alt="" width="34" height="34">RightThere</a>
   <nav aria-label="Main">${nav(file)}</nav>
   <div class="actions">
-    <a class="button small" href="${REPO}">${logo("github")}GitHub</a>
-    <a class="button small primary" href="download.html">${icon("Download")}Download</a>
+    <a class="button small" href="${REPO}" aria-label="GitHub">${logo("github")}<span>GitHub</span></a>
+    <a class="button small primary" href="download.html" aria-label="Download">${icon("Download")}<span>Download</span></a>
   </div>
 </header>
 <main id="main" class="wrap">

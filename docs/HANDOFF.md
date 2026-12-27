@@ -10,6 +10,9 @@ Snapshot of the work. Rewrite it with the `handoff` skill; do not append to it.
 - 27 December: website (six pages, Rakazo's layout with our own words, art and screenshots of
   made-up data) seen at 1280, 900 and 390 wide, light and dark. Safari and Firefox not tried. The
   repository's About box and private vulnerability reporting are set.
+- 27 December: website phone layout (`website/`, not committed, so the live site lacks it): name and
+  buttons on one row, Download gone from the phone menu, centred home headings, two app cards per row.
+  `pnpm check` passes (615 tests); 14 sizes checked in headless Chromium, not on a real phone.
 - 27 December: Memory, Backup and Usage redesigned (chart with a tooltip and arrow keys), and long
   settings pages fade at the bottom. Seen in the preview, dark and light. Built from `42c897e` and
   installed on Windows (data counts unchanged, server answers); not looked at in the installed window.

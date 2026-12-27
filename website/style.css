@@ -769,6 +769,68 @@ html {
     border: 1px solid var(--line);
   }
 }
+/* Phones: the name and both buttons share one row. */
+@media (max-width: 520px) {
+  header {
+    padding-block: 14px;
+    row-gap: 6px;
+  }
+  .actions {
+    gap: 8px;
+  }
+  .actions .button {
+    width: 44px;
+    height: 44px;
+    padding: 0;
+  }
+  .actions .button.primary {
+    width: auto;
+    padding-inline: 14px;
+  }
+  .actions .button:not(.primary) span,
+  .actions .primary > svg,
+  /* The button above already says it. */
+    header
+    nav
+    a[href="download.html"] {
+    display: none;
+  }
+}
+/* One column on a phone: headings share one centre line. */
+@media (max-width: 520px) {
+  .intro > h2,
+  .intro > p,
+  .split > div > h2,
+  .split > div > p {
+    text-align: center;
+    margin-inline: auto;
+  }
+  h1,
+  h2,
+  .center p,
+  .intro > p {
+    text-wrap: balance;
+  }
+  /* The headline wraps by itself; its forced break leaves short lines here. */
+  .hero h1 br {
+    display: none;
+  }
+  .grid.apps {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 359px) {
+  .actions .button.primary {
+    width: 44px;
+    padding: 0;
+  }
+  .actions .primary > svg {
+    display: block;
+  }
+  .actions .primary span {
+    display: none;
+  }
+}
 /* Fingers need more room than a pointer. */
 @media (pointer: coarse) {
   header nav a,
@@ -785,4 +847,7 @@ html {
   .actions .button {
     height: 44px;
   }
+}
+.nowrap {
+  white-space: nowrap;
 }
