@@ -8,7 +8,14 @@ import {
   telegramNotice,
 } from "../src/notices/compose.ts";
 import { changes } from "../src/notices/watch.ts";
-import { actionItems, actionTarget, actionWords, gist, short } from "../src/notices/words.ts";
+import {
+  actionItems,
+  actionTarget,
+  actionWords,
+  gist,
+  short,
+  stepDetail,
+} from "../src/notices/words.ts";
 import type { Meeting } from "../src/settings/meetings.tsx";
 
 const mira = { id: "m", name: "Mira", avatar: "fox:#ff8534", engine: "claude" } as Bot;
@@ -288,4 +295,14 @@ describe("notices", () => {
       }),
     ).toMatchObject({ target: { settings: "telegram" }, bad: true });
   });
+});
+
+it("says what a step is about, and never Composio's session number", () => {
+  const step = (source: string, input: Record<string, unknown>, result = "") =>
+    stepDetail({ source, input, result });
+  expect(step("composio", { session_id: "onto", tools: [] })).toBe("");
+  expect(step("browser", { query: "node lts\nmore" })).toBe("node lts");
+  expect(step("browser", { ref: "3" }, "Address: https://www.example.com/a ok")).toBe(
+    "example.com/a",
+  );
 });

@@ -138,6 +138,22 @@ const VERBS =
 const NO_ARTICLE = /s$|^(access|code|data|feedback|mail|money|text)$/;
 
 /** "send_email" becomes "send an email". */
+/** The first words of what a step is about, such as a search or an address. */
+export function stepDetail(step: {
+  source: string;
+  input: Record<string, unknown>;
+  result: string;
+}): string {
+  const { source, input, result } = step;
+  // The bot names a link by its mark on the page, which says nothing to a person.
+  const [, address] = (source === "browser" && /^Address: (\S+)/.exec(result)) || [];
+  if (address) return address.replace(/^https?:\/\/(www\.)?/, "");
+  // Composio's first text is its own session number. The step's title already names the app.
+  if (source === "composio" || "ref" in input) return "";
+  const text = Object.values(input).find((value) => typeof value === "string" && value.trim());
+  return typeof text === "string" ? (text.trim().split("\n")[0] ?? "") : "";
+}
+
 /** What Composio is asked to run, in words, instead of the name of the tool that runs it. */
 export function composioWords(tool: string, input: Record<string, unknown>): string | undefined {
   const actions = composioActions(tool, input);

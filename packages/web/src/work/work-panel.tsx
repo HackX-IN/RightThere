@@ -13,6 +13,7 @@ import { useState } from "react";
 import { readLook } from "../bots/avatar.tsx";
 import { deed, Input } from "../chat/actions.tsx";
 import type { Bot } from "../lib/api.ts";
+import { stepDetail } from "../notices/words.ts";
 import { PanelHeader } from "../shell/panel-header.tsx";
 import { Button } from "../ui/button.tsx";
 import { EmptyState } from "../ui/scene.tsx";
@@ -34,20 +35,10 @@ const STATES = {
   unknown: { text: "May have happened", dot: "bg-warning" },
 };
 
-/** The first words of what the step is about, such as a search or an address. */
-function about({ source, input, result }: WorkStep): string {
-  // The bot names a link by its mark on the page, which says nothing to a person.
-  const [, address] = (source === "browser" && /^Address: (\S+)/.exec(result)) || [];
-  if (address) return address.replace(/^https?:\/\/(www\.)?/, "");
-  if ("ref" in input) return "";
-  const text = Object.values(input).find((value) => typeof value === "string" && value.trim());
-  return typeof text === "string" ? (text.trim().split("\n")[0] ?? "") : "";
-}
-
 function Step({ step, named }: { step: WorkStep; named: boolean }) {
   const Icon = ICONS[step.source] ?? Plug;
   const state = STATES[step.status];
-  const detail = about(step);
+  const detail = stepDetail(step);
   const isCode = step.source === "code";
   return (
     <details open={isCode && step.status === "running" ? true : undefined} className="group/step">
@@ -58,7 +49,7 @@ function Step({ step, named }: { step: WorkStep; named: boolean }) {
         <span className="min-w-0 flex-1">
           <span className="block truncate text-body-sm font-medium text-ink first-letter:uppercase">
             {named ? `${step.bot}: ` : ""}
-            {deed(step.source, step.tool)}
+            {deed(step.source, step.tool, step.input)}
           </span>
           {detail ? (
             <span className="block truncate text-label text-ink-secondary" dir="auto">
