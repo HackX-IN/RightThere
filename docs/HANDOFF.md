@@ -7,12 +7,9 @@ Snapshot of the work. Rewrite it with the `handoff` skill; do not append to it.
 - 27 December: the repository is public. `v0.9.0` is released by the Installers workflow on its tag,
   and `website/` goes to GitHub Pages by the Website workflow. Not tried by me: the installers from
   that release on a clean PC, and the Mac `.dmg`.
-- 27 December: website built in `website/` (six pages, Rakazo's layout with our own words, art and
-  screenshots from made-up data) and a release notes draft in `docs/release-notes-0.9.0.md`. Seen at
-  1280, 900 and 390 wide, light and dark. Nothing is published: the owner chose to build only, and
-  has not chosen between a public repo and a clean public copy. Then the app's icons and service
-  marks, and motion (off for reduced motion), were added; `website/make.ts` draws the art with the
-  app's components at build time. Not committed.
+- 27 December: website (six pages, Rakazo's layout with our own words, art and screenshots of
+  made-up data) seen at 1280, 900 and 390 wide, light and dark. Safari and Firefox not tried. The
+  repository's About box and private vulnerability reporting are set.
 - 27 December: Memory, Backup and Usage redesigned (chart with a tooltip and arrow keys), and long
   settings pages fade at the bottom. Seen in the preview, dark and light. Built from `42c897e` and
   installed on Windows (data counts unchanged, server answers); not looked at in the installed window.
@@ -24,9 +21,9 @@ Snapshot of the work. Rewrite it with the `handoff` skill; do not append to it.
   refused file blocked a chat; a restarted MCP server stayed broken; long tool results could overflow a
   model; a bad Telegram file held up later messages; a started-ahead CLI left its prompt in the temp
   folder. Unit tests and journeys pass on Windows. The Mac side of these changes is not run.
-- Left open before publishing: `pnpm audit` flags `image-size`
-  and an old `esbuild`, both build tools only; Codex still reads the owner's global `AGENTS.md`;
-  actions are pinned by tag; a retried Telegram reply is not sent again; commits carry a personal email.
+- Left open after the release: `pnpm audit` flags `image-size` and an old `esbuild`, both build tools
+  only; Codex still reads the owner's global `AGENTS.md`; actions are pinned by tag; a retried Telegram
+  reply is not sent again; Dependabot alerts are off; the installers are unsigned.
 - 27 December, Windows: two fixes in `chat.ts`. A reply that had already asked got
   an extra turn (and a second answer) when the owner approved before it finished; "once you approve
   that step" with no card now gets the retry. Lint, types, 607 tests and 49 browser journeys pass, and the
@@ -99,8 +96,8 @@ Snapshot of the work. Rewrite it with the `handoff` skill; do not append to it.
 
 **Phases 1 to 5 are built**, and on 26 December 2026 the owner added ClickUp meetings, separate bot
 sign-ins and Composio as the only source of apps (decisions 48 to 53). The newest build is installed on the
-owner's PC with their data kept. Private repository: https://github.com/HackX-IN/RightThere. Nothing is
-released.
+owner's PC with their data kept. Public repository: https://github.com/HackX-IN/RightThere, release
+`v0.9.0`, website https://hackx-in.github.io/RightThere/.
 
 - From source: `pnpm --filter @rightthere/web build`, then `pnpm desktop`. Installer: `pnpm package`.
 - Screens with made-up data: `node packages/server/test/preview.ts 8799` (`--empty` for the first run).
@@ -164,7 +161,7 @@ released.
 3. Old direct connections are removed at the first start of this build; the calendar list is gone.
 4. Listening along (Settings and the + menu) was to be removed once bots attend real meetings. They do in
    Meet and ClickUp, but it is the only way for Zoom: ask before removing.
-5. Then `docs/release.md`: signing, and the commits carry the owner's private email address.
+5. Signing the installers (`docs/release.md`).
 
 Zoom is not offered: it refused the bot, saying automated bots are not allowed. Do not work around that.
 
