@@ -18,6 +18,7 @@ interface Room {
   hear: (samples: Float32Array) => void;
   open: boolean;
   left: boolean;
+  people?: number;
 }
 
 /** Stand-ins for the browser windows: what each bot hears and says is in the test's hands. */
@@ -34,6 +35,7 @@ async function three(speaks = true) {
     return {
       noticeSent: true,
       isOpen: async () => room.open,
+      people: async () => room.people ?? 9,
       speak: async () => {
         spoken.push(bot);
         await hold;
@@ -60,6 +62,7 @@ async function three(speaks = true) {
   const world = start(script, undefined, undefined, undefined, undefined, undefined, {
     hearing,
     join,
+    onlyBotsMs: 200,
     voices,
     quietMs: 0,
   });
@@ -181,6 +184,12 @@ describe("three bots in one meeting", () => {
     expect(await rows()).toEqual([]);
   });
 
+  it("leaves when only the bots are still there", async () => {
+    const { room } = await three(false);
+    for (const name of ["Mira", "Nova", "Otto"]) room(name).people = 3;
+    await expect.poll(() => room("Mira").left && room("Otto").left, { timeout: 4000 }).toBe(true);
+  });
+
   it("takes no fourth bot and no bot twice", async () => {
     const { api, plan, addBot, ids } = await three(false);
     const fourth = await addBot("Pia");
@@ -206,6 +215,7 @@ describe("a bot that attends for the owner", () => {
     let say: (speaker: string, text: string) => void = () => {};
     const words: string[] = [];
     let transcribed = 0;
+    const spoken: string[] = [];
     const join: JoinMeeting = async ({ onHeard, onSaid }) => {
       hear = onHeard;
       say = onSaid ?? say;
@@ -237,7 +247,10 @@ describe("a bot that attends for the owner", () => {
         },
         voices: {
           canSpeak: () => true,
-          speak: async () => ({ pcm: Buffer.alloc(2), rate: 24_000 }),
+          speak: async (_voice: unknown, text: string) => {
+            spoken.push(text);
+            return { pcm: Buffer.alloc(2), rate: 24_000 };
+          },
         },
       },
     );
@@ -265,6 +278,7 @@ describe("a bot that attends for the owner", () => {
     return Object.assign(
       world.engine.requests.map(({ system }) => system),
       {
+        spoken,
         ask: async (speaker: string, text: string) => {
           const before = world.engine.requests.length;
           say(speaker, text);
@@ -293,6 +307,15 @@ describe("a bot that attends for the owner", () => {
     expect(await ask("Ben", "What did it cost?")).toBe(0);
     expect(await ask("Ana", "Thanks, that is clear.")).toBe(0);
     expect(await ask("Ana", "Can you tell me more about it?")).toBe(1);
+  });
+
+  it("greets and thanks back at once, without asking a model", async () => {
+    const { ask, spoken } = await one("The report is done.", true);
+    expect(await ask("Ana", "Good morning everyone")).toBe(0);
+    expect(await ask("Ben", "Hi all")).toBe(0);
+    expect(await ask("Ana", "Thank you")).toBe(0);
+    expect(spoken.filter((line) => /Ana|welcome|Happy|Any time/.test(line)).length).toBe(2);
+    expect(spoken.some((line) => line.includes("Ben"))).toBe(false);
   });
 
   it("without a brief does not answer for the owner", async () => {

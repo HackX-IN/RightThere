@@ -12,6 +12,7 @@ import type { Events } from "./events.ts";
 import { FileError } from "./files.ts";
 import type { Meetings } from "./meetings.ts";
 import type { Mouth } from "./mouth.ts";
+import type { Projects } from "./projects.ts";
 import type { Schedules } from "./schedules.ts";
 import type { Telegram } from "./telegram.ts";
 import type { ToolSettings } from "./tool-settings.ts";
@@ -31,6 +32,7 @@ export interface Services {
   toolSettings: ToolSettings;
   schedules: Schedules;
   triggers: Triggers;
+  projects: Projects;
   telegram: Telegram;
   ears: Ears;
   voices: Voices;

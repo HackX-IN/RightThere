@@ -1,0 +1,48 @@
+# Builds the installers to try and then attach to a release by hand. It publishes nothing.
+name: Installers
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            files: packages/desktop/dist/installer/*
+          - os: macos-latest
+            files: packages/desktop/dist/*.dmg
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm package
+        env:
+          ICON_URL: https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}/packages/desktop/icons/icon.ico
+      - name: Checksums
+        shell: bash
+        run: |
+          for file in ${{ matrix.files }}; do
+            if [ -f "$file" ]; then openssl dgst -sha256 -r "$file"; fi
+          done | tee checksums.txt
+      - uses: actions/upload-artifact@v7
+        with:
+          name: RightThere-${{ matrix.os }}
+          path: |
+            ${{ matrix.files }}
+            checksums.txt
+          if-no-files-found: error

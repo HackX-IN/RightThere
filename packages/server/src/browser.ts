@@ -207,6 +207,7 @@ export class BrowserTools implements ToolSource {
   readonly changes = new EventEmitter().setMaxListeners(100);
   readonly #held = new Map<string, number>();
   readonly #open = new Map<string, Promise<BrowserContext>>();
+  readonly #visiting = new Map<string, Page>();
   readonly #idle = new Map<string, NodeJS.Timeout>();
   /** The tab that each bot is on. */
   readonly #front = new Map<string, Page>();
@@ -638,8 +639,17 @@ export class BrowserTools implements ToolSource {
     this.#closing.set(botId, closing);
   }
 
+  /** Shows a page that something else drives for the bot, such as a meeting, in its place. */
+  visit(botId: string, page: Page | undefined): void {
+    if (page) this.#visiting.set(botId, page);
+    else this.#visiting.delete(botId);
+    this.changes.emit("page", botId);
+  }
+
   /** The page that a bot is on. Nothing is opened for it. */
   async showing(botId: string): Promise<Page | undefined> {
+    const visiting = this.#visiting.get(botId);
+    if (visiting && !visiting.isClosed()) return visiting;
     const context = await this.#open.get(botId)?.catch(() => undefined);
     return context && this.#shown(botId, context);
   }

@@ -15,6 +15,7 @@ import type { JoinMeeting } from "../src/meet.ts";
 import type { MeetingAccounts } from "../src/meeting-account.ts";
 import { type MeetingParts, Meetings } from "../src/meetings.ts";
 import { Mouth } from "../src/mouth.ts";
+import { Projects } from "../src/projects.ts";
 import type { router } from "../src/router.ts";
 import { Schedules } from "../src/schedules.ts";
 import { SignIns } from "../src/sign-in.ts";
@@ -89,6 +90,7 @@ export function start(
     addBuiltins?: () => Promise<void>;
     askApps?: AskApps;
     quietMs?: number;
+    onlyBotsMs?: number;
     telegramFile?: TelegramFile;
   } = {},
 ) {
@@ -121,6 +123,8 @@ export function start(
     ears: parts.hearing ?? ears,
     voices: parts.voices ?? voices,
   };
+  const projects = new Projects(db, events, dataDir);
+  chat.useProjects((botId) => projects.notes(botId));
   const noRoom: JoinMeeting = () => Promise.reject(new Error("No browser in tests."));
   const listening = new Listening();
   const apps = new Apps(parts.askApps, async () => {});
@@ -136,6 +140,7 @@ export function start(
     schedules: new Schedules(db, chat, events),
     triggers: new Triggers(db, chat, events, toolbox, () => `http://${HOST}`),
     telegram,
+    projects,
     ears,
     mouth,
     voices,
@@ -145,6 +150,7 @@ export function start(
       join: parts.join ?? noRoom,
       ...(parts.accounts && { accounts: parts.accounts as unknown as MeetingAccounts }),
       ...(parts.quietMs === undefined ? {} : { quietMs: parts.quietMs }),
+      ...(parts.onlyBotsMs !== undefined && { onlyBotsMs: parts.onlyBotsMs }),
     }),
     dataDir,
     reports: [] as string[],

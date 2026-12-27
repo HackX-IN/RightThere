@@ -6,6 +6,7 @@ import {
   ChartNoAxesColumn,
   Cpu,
   Database,
+  FolderGit2,
   History,
   Info,
   Keyboard,
@@ -30,6 +31,7 @@ export type SettingsSection =
   | "schedules"
   | "triggers"
   | "telegram"
+  | "projects"
   | "memory"
   | "vault"
   | "backup"
@@ -43,7 +45,7 @@ export const SETTINGS_GROUPS: { title: string; sections: SettingsSection[] }[] =
     title: "Bots",
     sections: ["models", "tools", "voice", "meetings", "schedules", "triggers", "telegram"],
   },
-  { title: "What they know", sections: ["memory", "vault", "backup"] },
+  { title: "What they know", sections: ["projects", "memory", "vault", "backup"] },
   { title: "Trust and help", sections: ["activity", "diagnostics", "about"] },
 ];
 
@@ -100,6 +102,11 @@ export const SECTIONS: Record<
     label: "Telegram",
     icon: Send,
     description: "Talk to your bots from your phone.",
+  },
+  projects: {
+    label: "Projects",
+    icon: FolderGit2,
+    description: "The work your bots know about.",
   },
   memory: {
     label: "Memory",

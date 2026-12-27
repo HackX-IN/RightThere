@@ -32,6 +32,7 @@ import { meetingRoutes, voiceRoutes } from "./voice-router.ts";
 import {
   browserRoutes,
   diagnosticsRoutes,
+  projectRoutes,
   scheduleRoutes,
   telegramRoutes,
   triggerRoutes,
@@ -636,6 +637,7 @@ export const router = {
   approvals: approvalRoutes,
   schedules: scheduleRoutes,
   triggers: triggerRoutes,
+  projects: projectRoutes,
   telegram: telegramRoutes,
   voice: voiceRoutes,
   owner: ownerRoutes,

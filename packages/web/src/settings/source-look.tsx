@@ -6,6 +6,7 @@ import {
   Blocks,
   CalendarClock,
   Code2,
+  FolderGit2,
   Globe,
   type LucideIcon,
   MousePointerClick,
@@ -44,6 +45,11 @@ export const BUILTIN: Record<string, { label: string; about: string; icon: Lucid
     label: "Schedules",
     about: "Lets a bot plan its own work when you ask for it.",
     icon: CalendarClock,
+  },
+  projects: {
+    label: "Projects",
+    about: "Lets a bot learn a folder you give it in a chat. It asks you every time.",
+    icon: FolderGit2,
   },
   meetings: {
     label: "Meetings",

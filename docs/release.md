@@ -7,7 +7,8 @@ Nothing has been released yet. Go through this in order. Stop at the first step 
 - [ ] CI is green on Windows, macOS and Ubuntu for the commit to release.
 - [ ] The real tests in `docs/HANDOFF.md` under "Waiting on the owner" are done.
 - [ ] `pnpm audit --prod` finds nothing, and no new licence needs a line in `NOTICE`.
-- [ ] The version in `packages/desktop/package.json` is new.
+- [ ] The version is new and the same in every `package.json`, and `CHANGELOG.md` says what changed.
+- [ ] Commits carry the address the owner wants to be public.
 - [ ] Turn on private vulnerability reporting in the repository, which `SECURITY.md` points to.
 
 ## Windows
@@ -21,7 +22,7 @@ Nothing has been released yet. Go through this in order. Stop at the first step 
 
 ## macOS
 
-- [ ] `pnpm package` on a Mac. This has never been run.
+- [ ] `pnpm package` on a Mac, then install from the `.dmg` it makes.
 - [ ] Open it, allow the microphone, and send a voice message.
 - [ ] Without Apple signing, people must allow the app by hand in System Settings. Say so.
 
@@ -30,6 +31,9 @@ Nothing has been released yet. Go through this in order. Stop at the first step 
 - [ ] Follow `docs/hosting.md` on an empty server, using only what it says.
 
 ## Publish
+
+The **Installers** workflow builds the Windows and macOS files with checksums, by hand from the
+Actions tab or when a tag is pushed. It publishes nothing.
 
 - [ ] Tag the commit `vX.Y.Z`, the same three numbers as the version in
       `packages/desktop/package.json`. Any other form of tag is ignored by the update check.

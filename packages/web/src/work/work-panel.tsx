@@ -1,6 +1,7 @@
 import {
   CalendarClock,
   ChevronDown,
+  FolderGit2,
   Globe,
   type LucideIcon,
   MousePointerClick,
@@ -24,6 +25,7 @@ const ICONS: Record<string, LucideIcon> = {
   apps: MousePointerClick,
   schedules: CalendarClock,
   meetings: Video,
+  projects: FolderGit2,
 };
 const STATES = {
   running: { text: "Working on it", dot: "bg-blue animate-pulse" },

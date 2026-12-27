@@ -57,3 +57,10 @@ against the plan: tell the owner and stop. Never switch to paid billing by itsel
 `packages/server/src/providers.ts` lists the engines: Claude Code and Codex through their own programs,
 Anthropic through its SDK, and OpenAI, Gemini, OpenRouter and local servers through the chat
 completions API they share.
+
+## Project folders
+
+`projects.ts` keeps the folders the owner chose and which bots know each. `project-map.ts` makes a
+map of at most 4000 characters from git's file list and log, the README and manifests. It is made
+again when the commit changed, looked at once a minute at most, and goes into the system prompt as
+outside text, and into meetings only for a bot that attends for the owner.

@@ -28,6 +28,7 @@ import { meetJoiner } from "./meet.ts";
 import { meetingAccounts } from "./meeting-account.ts";
 import { Meetings, meetingTools } from "./meetings.ts";
 import { Mouth } from "./mouth.ts";
+import { Projects, projectTools } from "./projects.ts";
 import { createEngines } from "./providers.ts";
 import { Schedules, scheduleTools } from "./schedules.ts";
 import { bots } from "./schema.ts";
@@ -88,12 +89,15 @@ const builtins = {
   code: new CodeRunner(),
   ...(apps && { apps }),
   meetings: meetingTools(() => meetings),
+  projects: projectTools(() => projects),
 };
 const toolbox = new Toolbox(db, events, sourceOpener(vault, signIns, dataDir, builtins));
 const toolSettings = new ToolSettings(db, vault, toolbox, signIns, dataDir);
 await toolSettings.retireDirect();
 const chat = new Chat(db, engines, events, toolbox);
 const schedules = new Schedules(db, chat, events);
+const projects = new Projects(db, events, dataDir);
+chat.useProjects((botId) => projects.notes(botId));
 const triggers = new Triggers(db, chat, events, toolbox, () => origins[2] ?? origins[0] ?? "");
 const ears = new Ears(join(dataDir, "models", "hearing"), () => events.changed());
 const mouth = new Mouth(join(dataDir, "models", "supertonic-3"), () => events.changed());
@@ -109,6 +113,8 @@ const meetings = new Meetings({
   voices,
   listening,
   accounts,
+  projects: (botId) => projects.notes(botId),
+  show: (botId, page) => browser.visit(botId, page),
   // The desktop app keeps the computer awake meanwhile, or the meeting would be lost to sleep.
   busy: (on) => process.parentPort?.postMessage({ type: "busy", on }),
   join: meetJoiner(undefined, accounts),
@@ -146,6 +152,7 @@ const app = createApp({
     schedules,
     triggers,
     telegram,
+    projects,
     ears,
     voices,
     mouth,

@@ -220,3 +220,22 @@ it("the owner draws a flow, sees its address once, and a call runs the bots in t
   await log(page).getByText("What arrived").click();
   await log(page).getByText("Build 7 failed").waitFor();
 });
+
+it("the owner adds a project folder, sees what bots will see, and removes it", async () => {
+  const { page } = await openApp({
+    reply: async function* () {
+      yield "Fine.";
+    },
+  });
+  const settings = await openSettings(page, "Projects");
+  await settings.getByRole("button", { name: "Add project" }).click();
+  await page.getByRole("textbox", { name: "Folder" }).fill(`${process.cwd()}/packages/server`);
+  await page.getByRole("textbox", { name: "Name" }).fill("This repo");
+  await page.getByRole("button", { name: "Save" }).click();
+  await settings.getByRole("button", { name: /This repo/ }).click();
+  await page.getByText("What your bots see").waitFor();
+  await page.getByText("flowchart TD").waitFor();
+  await page.getByRole("button", { name: "Remove" }).click();
+  await page.getByRole("button", { name: "Remove", exact: true }).click();
+  await settings.getByText("No projects yet").waitFor();
+});

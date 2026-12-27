@@ -161,7 +161,7 @@ export class Mouth {
       text: lang === "en" ? pronounce(text) : text,
       // Electron refuses memory that the engine owns.
       enableExternalBuffer: false,
-      generationConfig: { sid: speaker, speed: 1, numSteps: STEPS, extra: { lang } },
+      generationConfig: { sid: speaker, speed: 1.08, numSteps: STEPS, extra: { lang } },
     });
     const pcm = Buffer.alloc(samples.length * 2);
     for (let i = 0; i < samples.length; i++) {

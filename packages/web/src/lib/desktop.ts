@@ -23,6 +23,8 @@ export interface Desktop {
   openServer: (address: string, key: string) => Promise<string | null>;
   openThisComputer: () => Promise<null>;
   saveKey: (key: string) => Promise<null>;
+  /** A folder picked in the system's own window. Missing in an older app. */
+  chooseFolder?: () => Promise<string | null>;
   /** Reads what the owner chose for the app, after changing it when something is given. */
   choices: (change?: Partial<Omit<Choices, "canLogin">>) => Promise<Choices>;
   /** The app's version and a newer one if there is one. "open" also shows its release page. */

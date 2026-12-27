@@ -99,7 +99,7 @@ Mark each line **Pass**, **Fail** or **Skip**, and write what you saw for every 
 | G3  | Say the bot's name with a question, then a follow-up without it    | It answers both aloud                                           |        |
 | G4  | Repeat G2 and G3 with a SyncUp's "Copy Link"                       | As G2 and G3                                                    |        |
 | G5  | Press Leave; then leave the bot alone in another call              | It goes at once; alone it goes after 90 seconds; no ghost stays |        |
-| G6  | Three bots in one Meet; say one bot's name                         | Only that one answers                                           |        |
+| G6  | Send a second bot to the same Meet                                 | Meet turns it away and the app says why (one bot, decision 59)  |        |
 | G7  | "Listen to a meeting" from the + menu; speak for two minutes       | A transcript while it runs, then notes with action items        |        |
 | G8  | Sign out of ClickUp only                                           | Google stays signed in                                          |        |
 

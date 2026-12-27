@@ -176,7 +176,7 @@ export class MeetingAccount {
     const chromium = await browserEngine();
     return chromium.launchPersistentContext(this.#profile.folder, {
       channel: "chrome",
-      headless: false,
+      headless: true,
       locale: "en-US",
       acceptDownloads: false,
       args,

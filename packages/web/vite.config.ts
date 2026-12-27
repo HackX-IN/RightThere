@@ -36,6 +36,7 @@ export default defineConfig({
   define: {
     __VERSION__: JSON.stringify(JSON.parse(readFileSync("package.json", "utf8")).version),
     __BUILD__: JSON.stringify(commit()),
+    __BUILT_AT__: JSON.stringify(Date.now()),
     __NOTICE__: JSON.stringify(readFileSync("../../NOTICE", "utf8")),
   },
   plugins: [react(), tailwindcss(), compress],

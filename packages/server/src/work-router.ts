@@ -3,6 +3,7 @@ import { release } from "node:os";
 import { join } from "node:path";
 import { count, eq } from "drizzle-orm";
 import { z } from "zod";
+import { projectFields } from "./projects.ts";
 import { base, id } from "./rpc.ts";
 import { scheduleFields } from "./schedules.ts";
 import { bots, messages, toolSources } from "./schema.ts";
@@ -52,6 +53,22 @@ export const triggerRoutes = {
   remove: base
     .input(z.object({ id }))
     .handler(({ context: { triggers }, input }) => triggers.remove(input.id)),
+};
+
+export const projectRoutes = {
+  list: base.handler(({ context: { projects } }) => projects.list()),
+  add: base
+    .input(projectFields)
+    .handler(async ({ context: { projects }, input }) => ({ id: await projects.add(input) })),
+  update: base
+    .input(projectFields.and(z.object({ id })))
+    .handler(({ context: { projects }, input }) => projects.update(input.id, input)),
+  refresh: base
+    .input(z.object({ id }))
+    .handler(({ context: { projects }, input }) => projects.refresh(input.id)),
+  remove: base
+    .input(z.object({ id }))
+    .handler(({ context: { projects }, input }) => projects.remove(input.id)),
 };
 
 export const browserRoutes = {

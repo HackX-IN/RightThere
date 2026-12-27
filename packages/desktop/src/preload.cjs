@@ -10,4 +10,5 @@ contextBridge.exposeInMainWorld("desktop", {
   choices: (change) => ipcRenderer.invoke("choices", change),
   saveKey: (key) => ipcRenderer.invoke("save-key", key),
   update: (open) => ipcRenderer.invoke("update", open),
+  chooseFolder: () => ipcRenderer.invoke("choose-folder"),
 });

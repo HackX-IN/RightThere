@@ -514,3 +514,17 @@ export const meetings = sqliteTable("meetings", {
     .default([]),
   createdAt: createdAt(),
 });
+
+/** A folder of the owner's work. Its bots read the map, never the folder. */
+export const projects = sqliteTable("projects", {
+  id: id(),
+  name: text().notNull(),
+  path: text().notNull(),
+  botIds: text("bot_ids", { mode: "json" }).$type<string[]>().notNull().default([]),
+  map: text().notNull().default(""),
+  /** The commit the map was made at. */
+  head: text().notNull().default(""),
+  builtAt: integer("built_at").notNull().default(0),
+  problem: text().notNull().default(""),
+  createdAt: createdAt(),
+});

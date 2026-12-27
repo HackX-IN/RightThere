@@ -25,6 +25,7 @@ import { Diagnostics } from "./diagnostics.tsx";
 import { EngineRows } from "./engines.tsx";
 import { General } from "./general.tsx";
 import { MeetingSettings } from "./meetings.tsx";
+import { ProjectSettings } from "./projects.tsx";
 import {
   SETTINGS_CONTENT_WIDTH,
   SettingsCard,
@@ -64,6 +65,7 @@ const CONTENT: Record<SettingsSection, (props: PageProps) => ReactNode> = {
   ),
   schedules: ({ onOpen }) => <ScheduleSettings onOpen={onOpen} />,
   triggers: ({ onOpen }) => <TriggerSettings onOpen={onOpen} />,
+  projects: () => <ProjectSettings />,
   telegram: () => <TelegramSettings />,
   memory: () => <MemoryOverview />,
   vault: () => <VaultSettings />,

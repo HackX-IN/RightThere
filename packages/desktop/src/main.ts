@@ -227,6 +227,13 @@ async function start(): Promise<void> {
     return { version: app.getVersion(), newer };
   });
 
+  // Only for this computer: a server has folders of its own.
+  handle("choose-folder", async () => {
+    if (!window || (await loadRemote())) return null;
+    const picked = await dialog.showOpenDialog(window, { properties: ["openDirectory"] });
+    return picked.filePaths[0] ?? null;
+  });
+
   handle("choices", (_from, input) => {
     if (input !== undefined) choices.save(changedChoices.parse(input));
     showTray();

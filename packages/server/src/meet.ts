@@ -12,6 +12,10 @@ const ADMIT_MS = 10 * 60_000;
 export interface MeetingRoom {
   noticeSent: boolean;
   isOpen(): Promise<boolean>;
+  /** How many are in the call, the bot among them, as far as the page shows. */
+  people?(): Promise<number>;
+  /** The meeting itself, for the app to show. */
+  page?: Page;
   /** Resolves when the sound is over. */
   speak(sound: Sound): Promise<void>;
   leave(): Promise<void>;
@@ -112,6 +116,9 @@ const SITES: Record<MeetingSite, Site> = {
       await join.click({ timeout: LOAD_MS });
     },
     leaveButton: (page) => page.getByRole("button", { name: /leave call/i }),
+    // The waiting room has the call's own button and sound, and only these words tell it apart.
+    waiting:
+      /please wait until a meeting host|wait(ing)? for (the|a) host|asking to be let in|someone (in the call )?(will|should) let you in/i,
     refused: /denied your request|can't join this/i,
     async writeNotice(page, notice) {
       await page.getByRole("button", { name: /chat with everyone/i }).click({ timeout: 8000 });
@@ -181,7 +188,7 @@ async function switchOn(page: Page, id: string): Promise<void> {
 }
 
 /**
- * Joins a meeting in a browser window of its own: signed out, or with the bot's own account. It says that it is an AI and does not hide that it is automated: if the site or the host
+ * Joins a meeting in a browser of its own, without a window: signed out, or with the bot's own account. It says that it is an AI and does not hide that it is automated: if the site or the host
  * refuses, that is the result.
  */
 export function meetJoiner(
@@ -329,6 +336,16 @@ export function meetJoiner(
           }
         },
         problem: () => problem,
+        page,
+        people: () =>
+          page.evaluate(
+            (selector) => {
+              const tiles = [...document.querySelectorAll(selector)];
+              return new Set(tiles.map((tile) => tile.getAttribute("data-participant-id") ?? tile))
+                .size;
+            },
+            link.site === "meet" ? "[data-participant-id]" : '[data-test="syncup-video-tile"]',
+          ),
         speak: async ({ pcm, rate }) => {
           // A host can mute anybody. Without this the bot would talk to nobody.
           await site.unmute(page);
@@ -435,7 +452,7 @@ function watchCaptions(site: "meet" | "clickup"): void {
       // already ends like a sentence needs less waiting.
       const words = text.split(/\s+/);
       // A name alone is the start of something: the question usually follows in a moment.
-      const still = words.length - state.sent <= 2 ? 2_000 : /[.?!]$/.test(text) ? 800 : 1_300;
+      const still = words.length - state.sent <= 2 ? 1_500 : /[.?!]$/.test(text) ? 500 : 1_000;
       if (Date.now() - state.since < still || words.length === state.sent) continue;
       if (words.length > state.sent) hooks.__botSaid(speaker, words.slice(state.sent).join(" "));
       state.sent = words.length;
@@ -481,15 +498,13 @@ const BROWSER_ARGS = [
   "--use-fake-device-for-media-stream",
   "--autoplay-policy=no-user-gesture-required",
   "--mute-audio",
-  // The app shows the meeting. Its window is needed, because Meet want a real one,
-  // but not in the owner's way.
-  "--window-position=-32000,-32000",
   "--disable-backgrounding-occluded-windows",
   "--disable-renderer-backgrounding",
   "--disable-background-timer-throttling",
 ];
 
-const launch = () => launchBrowser({ headless: false, args: BROWSER_ARGS });
+// No window of its own: the app shows the meeting in the bot's browser panel.
+const launch = () => launchBrowser({ headless: true, args: BROWSER_ARGS });
 
 const shows = async (page: Page, text: RegExp) =>
   (await page.getByText(text).filter({ visible: true }).count()) > 0;

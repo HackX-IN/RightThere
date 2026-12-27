@@ -164,6 +164,12 @@ export class Chat {
   }
 
   #finished: ((messageId: number) => void) | undefined;
+  #projects: ((botId: string) => Promise<string>) | undefined;
+
+  /** Where the maps of the owner's project folders come from. */
+  useProjects(notes: (botId: string) => Promise<string>): void {
+    this.#projects = notes;
+  }
 
   /** Hears of every reply that is complete. */
   whenDone(listener: (messageId: number) => void): void {
@@ -185,19 +191,34 @@ export class Chat {
   }
 
   /** One answer without a chat. The bot gets no tools and none of what it remembers. */
-  async quick(botId: string, system: string, prompt: string, signal: AbortSignal): Promise<string> {
+  async quick(
+    botId: string,
+    system: string,
+    prompt: string,
+    signal: AbortSignal,
+    spoken?: (text: string) => void,
+  ): Promise<string> {
     const bot = this.#db.select().from(bots).where(eq(bots.id, botId)).get();
     if (!bot || !this.#engines[bot.engine]) throw new ChatError("This bot cannot answer now.");
-    return this.#think(bot, system, prompt, signal);
+    return this.#think(bot, system, prompt, signal, spoken);
   }
 
   /** Work that is no message. What it used still counts. */
-  async #think(bot: Bot, system: string, prompt: string, signal: AbortSignal): Promise<string> {
+  async #think(
+    bot: Bot,
+    system: string,
+    prompt: string,
+    signal: AbortSignal,
+    spoken?: (text: string) => void,
+  ): Promise<string> {
     let text = "";
-    const request = { model: bot.model, system, prompt };
+    // Somebody is waiting to hear a spoken answer, so it is not thought about for long.
+    const request = { model: bot.model, system, prompt, ...(spoken && { effort: "low" }) };
     for await (const event of this.#engines[bot.engine]?.run(request, signal) ?? []) {
-      if (event.type === "text") text += event.text;
-      else {
+      if (event.type === "text") {
+        text += event.text;
+        spoken?.(event.text);
+      } else {
         const { inputTokens, outputTokens } = event;
         this.#db
           .insert(extraUsage)
@@ -640,7 +661,8 @@ export class Chat {
             .run();
         }
         // What came from outside must not become something the bot knows.
-        if (block.type === "remember" && message.via !== "trigger") {
+        // Neither a trigger nor a meeting's words are the owner's, so nothing of them is kept.
+        if (block.type === "remember" && !["trigger", "meeting"].includes(message.via)) {
           const memory = block.text.slice(0, MAX_MEMORY_CHARS);
           if (!memory || known.has(sameFact(memory))) continue;
           if (known.size >= MAX_MEMORIES) {
@@ -804,6 +826,7 @@ export class Chat {
       memories: known,
       memoryFull: known.length >= MAX_MEMORIES,
       summary,
+      projects: (await this.#projects?.(bot.id).catch(() => "")) ?? "",
       messages: named,
       hasFiles,
       owner: readOwner(this.#db),

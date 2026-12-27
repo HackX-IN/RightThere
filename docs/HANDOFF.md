@@ -7,6 +7,18 @@ Snapshot of the work. Rewrite it with the `handoff` skill; do not append to it.
 - 27 December, installed: triggers (decisions 54 and 55, `triggers.ts`, migrations 0014 and 0015,
   Settings > Triggers). The first version and its fixes are pushed; tried in the app with a webhook
   and with real Gmail. The step flow (condition, bots in turn) is pushed; no chain has run with real bots yet.
+- 27 December, pushed: version 0.9.0 with a build time in Settings > About; Projects
+  (decision 57, `projects.ts`, `project-map.ts`, migration 0016, Settings > Projects, or a folder path
+  given in a chat); meeting manners
+  (decision 58); contributing, code of conduct, changelog, issue forms and
+  an Installers workflow that has never run. `pnpm package` on this Mac made the app and the `.dmg`.
+- 27 December: meetings run without a window and show in the bot's browser panel;
+  spoken answers start at the first finished sentence; a livelier manner; several bots leave a minute
+  after nobody but them is left; Meet's waiting room is told apart from the call. One bot with the
+  signed-in Google account was tried in a real Meet and worked. A second bot as a signed-out guest was
+  turned away by that meeting, with its access set to Open too, and a bare test browser with a window and
+  without one got the same page, so several bots and leaving when only
+  bots are left are not tried for real.
 - 27 December: Telegram voice notes both ways (decision 56, `ogg-opus.ts`, `opusscript`), pushed.
   Tested against a made-up Telegram: send a real note from a phone.
 - 27 December, on `main` and installed: the prompt now asks for designed html pages, not documents;
