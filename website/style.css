@@ -739,3 +739,50 @@ html {
     }
   }
 }
+
+/* Narrow screens. These come last, so that they win over the rules above. */
+@media (min-width: 701px) {
+  .grid.three {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}
+@media (max-width: 800px) {
+  header nav {
+    flex-wrap: wrap;
+    row-gap: 4px;
+    overflow: visible;
+  }
+  footer > div:first-child {
+    grid-column: 1 / -1;
+  }
+  /* The docs menu becomes a few rows of chips, so the page itself starts near the top. */
+  .docs aside {
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 32px;
+  }
+  .docs aside h2 {
+    display: none;
+  }
+  .docs aside a {
+    border: 1px solid var(--line);
+  }
+}
+/* Fingers need more room than a pointer. */
+@media (pointer: coarse) {
+  header nav a,
+  footer a,
+  .docs aside a,
+  .command {
+    display: inline-flex;
+    align-items: center;
+    min-height: 40px;
+  }
+  footer div {
+    gap: 0;
+  }
+  .actions .button {
+    height: 44px;
+  }
+}
