@@ -28,6 +28,7 @@ const icons = join(import.meta.dirname, "../icons");
 const COPIED = [
   "@napi-rs/keyring",
   "better-sqlite3",
+  "opusscript",
   "playwright-core",
   "pyodide",
   "sherpa-onnx-node",

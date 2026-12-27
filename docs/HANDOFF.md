@@ -7,6 +7,8 @@ Snapshot of the work. Rewrite it with the `handoff` skill; do not append to it.
 - 27 December, installed: triggers (decisions 54 and 55, `triggers.ts`, migrations 0014 and 0015,
   Settings > Triggers). The first version and its fixes are pushed; tried in the app with a webhook
   and with real Gmail. The step flow (condition, bots in turn) is pushed; no chain has run with real bots yet.
+- 27 December: Telegram voice notes both ways (decision 56, `ogg-opus.ts`, `opusscript`), pushed.
+  Tested against a made-up Telegram: send a real note from a phone.
 - 27 December, on `main` and installed: the prompt now asks for designed html pages, not documents;
   ready skills "Landing page design" and "Product launch"; a bot's skills are listed by name and
   opened when a task fits once they pass 1,500 characters (was 8,000). Lint, types, 570 tests and

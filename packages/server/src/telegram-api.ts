@@ -33,6 +33,38 @@ const answer = z.object({
   parameters: z.object({ retry_after: z.number().optional() }).optional(),
 });
 
+export type TelegramFile = (token: string, path: string, signal?: AbortSignal) => Promise<Buffer>;
+
+/** https://core.telegram.org/bots/api#getfile */
+export const fetchTelegramFile: TelegramFile = async (token, path, signal) => {
+  const limits = [AbortSignal.timeout(CALL_MS), ...(signal ? [signal] : [])];
+  try {
+    const response = await fetch(`https://api.telegram.org/file/bot${token}/${path}`, {
+      redirect: "error",
+      signal: AbortSignal.any(limits),
+    });
+    if (!response.ok || Number(response.headers.get("content-length")) > MAX_ANSWER_BYTES) {
+      throw new Error();
+    }
+    return Buffer.from(await response.arrayBuffer());
+  } catch {
+    throw new TelegramError(0, "Telegram could not be reached.");
+  }
+};
+
+/** A file has to go as a form. Everything else goes as JSON. */
+function encode(body: Record<string, unknown>): RequestInit {
+  if (!Object.values(body).some((value) => value instanceof Blob)) {
+    return { headers: { "content-type": "application/json" }, body: JSON.stringify(body) };
+  }
+  const form = new FormData();
+  for (const [name, value] of Object.entries(body)) {
+    if (value instanceof Blob) form.set(name, value, "voice.ogg");
+    else form.set(name, String(value));
+  }
+  return { body: form };
+}
+
 /** https://core.telegram.org/bots/api#making-requests */
 export const callTelegram: TelegramCall = async (token, method, body, signal) => {
   const wait = method === "getUpdates" ? POLL_SECONDS * 1000 + CALL_MS : CALL_MS;
@@ -41,8 +73,7 @@ export const callTelegram: TelegramCall = async (token, method, body, signal) =>
   try {
     const response = await fetch(`https://api.telegram.org/bot${token}/${method}`, {
       method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(body),
+      ...encode(body),
       redirect: "error",
       signal: AbortSignal.any(limits),
     });
@@ -78,6 +109,7 @@ const chat = z.object({ id: z.int(), type: z.string() });
 export const me = z.object({ username: z.string() });
 export const webhook = z.object({ url: z.string().default("") });
 export const sent = z.object({ message_id: z.int() });
+export const found = z.object({ file_path: z.string().regex(/^[\w./-]+$/) });
 /** Only the parts that are used. Everything else that Telegram sends is dropped here. */
 export const update = z.object({
   update_id: z.int(),
@@ -88,6 +120,9 @@ export const update = z.object({
       chat,
       text: z.string().optional(),
       forward_origin: z.unknown().optional(),
+      voice: z
+        .object({ file_id: z.string(), duration: z.int(), file_size: z.int().optional() })
+        .optional(),
     })
     .optional(),
   callback_query: z

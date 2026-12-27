@@ -95,10 +95,10 @@ await toolSettings.retireDirect();
 const chat = new Chat(db, engines, events, toolbox);
 const schedules = new Schedules(db, chat, events);
 const triggers = new Triggers(db, chat, events, toolbox, () => origins[2] ?? origins[0] ?? "");
-const telegram = new Telegram({ db, vault, chat, toolbox, events });
 const ears = new Ears(join(dataDir, "models", "hearing"), () => events.changed());
 const mouth = new Mouth(join(dataDir, "models", "supertonic-3"), () => events.changed());
 const voices = new Voices(vault, fetch, mouth);
+const telegram = new Telegram({ db, vault, chat, toolbox, events, ears, voices });
 const listening = new Listening();
 const accounts = meetingAccounts(dataDir);
 const meetings = new Meetings({

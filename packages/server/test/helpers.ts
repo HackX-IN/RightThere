@@ -19,7 +19,7 @@ import type { router } from "../src/router.ts";
 import { Schedules } from "../src/schedules.ts";
 import { SignIns } from "../src/sign-in.ts";
 import { Telegram } from "../src/telegram.ts";
-import type { TelegramCall } from "../src/telegram-api.ts";
+import type { TelegramCall, TelegramFile } from "../src/telegram-api.ts";
 import { sourceOpener, ToolSettings } from "../src/tool-settings.ts";
 import type { ToolSource } from "../src/tool-source.ts";
 import { type SourceRow, Toolbox } from "../src/toolbox.ts";
@@ -89,6 +89,7 @@ export function start(
     addBuiltins?: () => Promise<void>;
     askApps?: AskApps;
     quietMs?: number;
+    telegramFile?: TelegramFile;
   } = {},
 ) {
   const db = openDatabase(path);
@@ -100,10 +101,18 @@ export function start(
   const toolbox = new Toolbox(db, events, open ?? sourceOpener(vault, signIns, dataDir));
   const toolSettings = new ToolSettings(db, vault, toolbox, signIns, dataDir);
   const chat = new Chat(db, engines, events, toolbox);
-  const telegram = new Telegram({ db, vault, chat, toolbox, events }, callTelegram);
   const ears = new Ears(join(dataDir, "models"));
   const mouth = new Mouth(join(dataDir, "voice"));
   const voices = new Voices(vault, () => Promise.reject(new Error("No network in tests.")), mouth);
+  const telegram = new Telegram(
+    {
+      ...{ db, vault, chat, toolbox, events },
+      ears: parts.hearing ?? ears,
+      voices: parts.voices ?? voices,
+    },
+    callTelegram,
+    parts.telegramFile,
+  );
   const shared = {
     db,
     chat,

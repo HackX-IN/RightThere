@@ -45,6 +45,9 @@ their owners and only show which service is meant.
 sherpa-onnx (https://github.com/k2-fsa/sherpa-onnx), Apache-2.0, runs the speech and voice models on
 your computer with ONNX Runtime (https://github.com/microsoft/onnxruntime), MIT.
 
+opusscript (https://github.com/abalabahaha/opusscript), MIT, with libopus (https://opus-codec.org),
+BSD 3-Clause, reads and writes the sound of Telegram voice notes.
+
 DiceBear (https://github.com/dicebear/dicebear), MIT, draws avatars on your computer. The drawings:
 "Thumbs" and "Pixel Art" by DiceBear, "Lorelei" by Lisa Wischofsky, "Notionists" by Zoish and
 "Open Peeps" by Pablo Stanley, CC0 1.0; "Fun Emoji Set" by Davis Uche, "Custom Avatar" by Ashley Seo

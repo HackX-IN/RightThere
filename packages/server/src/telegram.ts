@@ -2,8 +2,11 @@ import { and, asc, eq, gte, inArray, notInArray } from "drizzle-orm";
 import { z } from "zod";
 import { type Chat, ChatError } from "./chat.ts";
 import type { Db } from "./db.ts";
+import type { Hearing } from "./ears.ts";
 import type { Events } from "./events.ts";
+import { FileError } from "./files.ts";
 import { findMentions } from "./mentions.ts";
+import { readOggOpus, writeOggOpus } from "./ogg-opus.ts";
 import { outside } from "./outside.ts";
 import { ownerZone } from "./owner.ts";
 import {
@@ -17,11 +20,14 @@ import {
 } from "./schema.ts";
 import {
   callTelegram,
+  fetchTelegramFile,
+  found,
   me,
   POLL_SECONDS,
   sent,
   type TelegramCall,
   TelegramError,
+  type TelegramFile,
   type Update,
   update,
   webhook,
@@ -29,6 +35,8 @@ import {
 import { type Approval, type Toolbox, ToolboxError } from "./toolbox.ts";
 import type { Vault } from "./vault.ts";
 import { visible, visibleText } from "./visible.ts";
+import { VOICE_TYPE, writeDown } from "./voice-message.ts";
+import { pieces, speakable, type Voices, writeWav } from "./voices.ts";
 
 /** Telegram allows 4096. */
 const MAX_TEXT = 4000;
@@ -40,6 +48,9 @@ const DELIVER_MS = 2 * 86_400_000;
 const MAX_STRANGERS = 5;
 /** After a quiet week Telegram counts on from a random number, which can be far lower. */
 const RECOUNT = 1000;
+const MAX_NOTE_SECONDS = 5 * 60;
+/** A longer reply is better read. It comes as text only. */
+const MAX_SPOKEN = 1500;
 const OWNER = "owner, in Telegram";
 const COMMANDS = [
   { command: "bots", description: "Choose who answers" },
@@ -51,6 +62,8 @@ type Connection = typeof telegramBots.$inferSelect;
 type ArtifactRow = typeof artifacts.$inferSelect;
 type ReplyRow = typeof messages.$inferSelect;
 const tokenName = (id: string) => `telegram.${id}.token`;
+/** What a voice note said, or why nobody could tell. */
+type Heard = { text: string } | { problem: string };
 
 /** Lets the owner talk to bots at Telegram. It asks Telegram for news, so no port is opened. */
 export class Telegram {
@@ -60,6 +73,9 @@ export class Telegram {
   readonly #toolbox: Toolbox;
   readonly #events: Events;
   readonly #call: TelegramCall;
+  readonly #file: TelegramFile;
+  readonly #ears: Pick<Hearing, "ready" | "transcribe">;
+  readonly #voices: Pick<Voices, "canSpeak" | "speak">;
   readonly #running = new Map<string, AbortController>();
   readonly #problems = new Map<string, string>();
   /** The people who blocked a connection, so that Settings can say why nothing arrives. */
@@ -72,8 +88,17 @@ export class Telegram {
   readonly #closing = new AbortController();
 
   constructor(
-    services: { db: Db; vault: Vault; chat: Chat; toolbox: Toolbox; events: Events },
+    services: {
+      db: Db;
+      vault: Vault;
+      chat: Chat;
+      toolbox: Toolbox;
+      events: Events;
+      ears: Pick<Hearing, "ready" | "transcribe">;
+      voices: Pick<Voices, "canSpeak" | "speak">;
+    },
     call: TelegramCall = callTelegram,
+    file: TelegramFile = fetchTelegramFile,
   ) {
     this.#db = services.db;
     this.#vault = services.vault;
@@ -81,6 +106,9 @@ export class Telegram {
     this.#toolbox = services.toolbox;
     this.#events = services.events;
     this.#call = call;
+    this.#file = file;
+    this.#ears = services.ears;
+    this.#voices = services.voices;
   }
 
   start(): void {
@@ -201,7 +229,7 @@ export class Telegram {
     while (!signal.aborted) {
       try {
         const token = this.#token(id);
-        const found = await this.#call(
+        const news = await this.#call(
           token,
           "getUpdates",
           {
@@ -212,7 +240,12 @@ export class Telegram {
           signal,
         );
         if (signal.aborted) return;
-        for (const item of z.array(z.unknown()).parse(found)) this.#receive(id, token, item);
+        for (const item of z.array(z.unknown()).parse(news)) {
+          // Heard before it counts as seen, so that a note is not lost when the app closes.
+          const heard = await this.#hear(token, item, signal);
+          if (signal.aborted) return;
+          this.#receive(id, token, item, heard);
+        }
         failures = 0;
         this.#setProblem(id, "");
       } catch (error) {
@@ -225,8 +258,41 @@ export class Telegram {
     }
   }
 
+  /** Writes down a voice note of an allowed person. Nothing is fetched for anybody else. */
+  async #hear(token: string, item: unknown, signal: AbortSignal): Promise<Heard | undefined> {
+    const message = update.safeParse(item).data?.message;
+    const note = message?.voice;
+    const from = message?.from;
+    if (!note || !from || message.chat.type !== "private" || message.chat.id !== from.id) {
+      return undefined;
+    }
+    if (!this.isAllowed(from.id)) return undefined;
+    if (!this.#ears.ready()) {
+      return { problem: "I cannot hear yet. Download the speech model in Settings > Voice." };
+    }
+    if (note.duration > MAX_NOTE_SECONDS) {
+      return { problem: "A voice note can be at most 5 minutes long." };
+    }
+    try {
+      const where = await this.#call(token, "getFile", { file_id: note.file_id }, signal);
+      const file = await this.#file(token, found.parse(where).file_path, signal);
+      const sound = readOggOpus(file, 16_000, MAX_NOTE_SECONDS + 5);
+      const wav = {
+        name: "Voice message.wav",
+        type: VOICE_TYPE,
+        data: new Uint8Array(writeWav(sound)),
+      } as const;
+      return { text: await writeDown(wav, this.#ears, signal) };
+    } catch (error) {
+      // Telegram could not be reached: the loop asks for the same note again.
+      if (signal.aborted || (error instanceof TelegramError && !isRefused(error))) throw error;
+      const why = error instanceof FileError ? error.message : "I could not hear that voice note.";
+      return { problem: why };
+    }
+  }
+
   /** Saves what came in and that it was seen in one step, so nothing is lost or done twice. */
-  #receive(id: string, token: string, item: unknown): void {
+  #receive(id: string, token: string, item: unknown, heard?: Heard): void {
     const { update_id: number } = z.object({ update_id: z.int() }).parse(item);
     const parsed = update.safeParse(item);
     let after: (() => Promise<unknown>) | undefined;
@@ -242,7 +308,7 @@ export class Telegram {
         const behind = connection ? connection.offset - number : 1;
         if (!connection || (behind > 0 && behind < RECOUNT)) return;
         seen();
-        if (parsed.success) after = this.#handle(connection, token, parsed.data);
+        if (parsed.success) after = this.#handle(connection, token, parsed.data, heard);
       });
     } catch {
       // One message that cannot be handled must not hold up all the later ones.
@@ -256,7 +322,12 @@ export class Telegram {
   }
 
   /** Returns what to tell Telegram afterwards. */
-  #handle(connection: Connection, token: string, { message, callback_query: click }: Update) {
+  #handle(
+    connection: Connection,
+    token: string,
+    { message, callback_query: click }: Update,
+    heard?: Heard,
+  ) {
     const from = message?.from ?? click?.from;
     const chat = message?.chat ?? click?.message?.chat;
     // Only a private chat with somebody on the list. Nobody else gets an answer.
@@ -301,10 +372,11 @@ export class Telegram {
     }
     // Whoever writes to us has not blocked us any more.
     if (message) this.#setBlocked(connection.id, chat.id, false);
-    const text = message?.text?.trim();
-    if (!text) return say("I can only read text here.");
+    if (heard && "problem" in heard) return say(heard.problem);
+    const text = heard?.text ?? message?.text?.trim();
+    if (!text) return say("I can only read text and voice notes here.");
     const everyone = this.#db.select().from(bots).orderBy(asc(bots.createdAt)).all();
-    const command = /^\/(\w+)(?:@\w+)?/.exec(text)?.[1]?.toLowerCase();
+    const command = heard ? undefined : /^\/(\w+)(?:@\w+)?/.exec(text)?.[1]?.toLowerCase();
     if (command === "bots" && !connection.botId) {
       const rows = everyone.map(({ id, name }) => [{ text: name, callback_data: `u:${id}` }]);
       return say("Who should answer?", { reply_markup: { inline_keyboard: rows } });
@@ -334,6 +406,9 @@ export class Telegram {
     try {
       this.#markSent(connection.id, chat.id, `thread:${threadId}`);
       this.#chat.send(threadId, checked, "telegram");
+      // A voice note is answered aloud too, until the next one is typed.
+      if (heard) this.#markSent(connection.id, chat.id, `voice:${threadId}`);
+      else this.#forgetSent(connection.id, chat.id, `voice:${threadId}`);
     } catch (error) {
       if (!(error instanceof ChatError)) throw error;
       return say(error.message);
@@ -466,11 +541,43 @@ export class Telegram {
         await this.#sendOnce(connection.id, token, chatId, part);
         this.#markSent(connection.id, chatId, name);
       }
+      if (reply.via === "telegram" && done.has(`voice:${reply.threadId}`)) {
+        await this.#speak(connection.id, token, chatId, reply, done);
+      }
       this.#markSent(connection.id, chatId, item);
     }
     for (const action of this.#toolbox.forMessages(replies.map(({ id }) => id))) {
       await this.#deliverApproval(connection, token, chatId, action, done);
     }
+  }
+
+  /** The same reply in the bot's voice. The text is already there, so a failure loses nothing. */
+  async #speak(id: string, token: string, chatId: number, reply: ReplyRow, done: Set<string>) {
+    const name = `message:${reply.id}:voice`;
+    const words = speakable(reply.text);
+    const voice = this.#bot(reply.botId ?? "")?.voice ?? { kind: "system", name: "" };
+    if (done.has(name) || !words || words.length > MAX_SPOKEN) return;
+    if (!this.#voices.canSpeak(voice)) return;
+    let note: Buffer;
+    try {
+      const sounds = [];
+      for (const piece of pieces(words)) {
+        sounds.push(await this.#voices.speak(voice, piece, this.#closing.signal));
+      }
+      note = writeOggOpus(sounds);
+    } catch {
+      return;
+    }
+    try {
+      await this.#call(token, "sendVoice", {
+        chat_id: chatId,
+        voice: new Blob([new Uint8Array(note)], { type: "audio/ogg" }),
+      });
+    } catch (error) {
+      // Some people do not let anybody send them voice notes.
+      if (!isRefused(error)) throw error;
+    }
+    this.#markSent(id, chatId, name);
   }
 
   async #deliverApproval(
@@ -607,6 +714,19 @@ export class Telegram {
       .insert(telegramSent)
       .values({ telegramBotId, chatId, item, sentId })
       .onConflictDoNothing()
+      .run();
+  }
+
+  #forgetSent(telegramBotId: string, chatId: number, item: string): void {
+    this.#db
+      .delete(telegramSent)
+      .where(
+        and(
+          eq(telegramSent.telegramBotId, telegramBotId),
+          eq(telegramSent.chatId, chatId),
+          eq(telegramSent.item, item),
+        ),
+      )
       .run();
   }
 

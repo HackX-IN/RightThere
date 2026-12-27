@@ -1,5 +1,6 @@
 import { EngineError } from "@rightthere/llm";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { readOggOpus, writeOggOpus } from "../src/ogg-opus.ts";
 import { split } from "../src/telegram.ts";
 import { type TelegramCall, TelegramError } from "../src/telegram-api.ts";
 import type { ToolSource } from "../src/tool-source.ts";
@@ -17,6 +18,8 @@ class FakeTelegram {
   /** Telegram does this when it has started to count from another number. */
   ignoresOffset = false;
   failNext = "";
+  /** What a method gives back, where the test cares. */
+  answers: Record<string, unknown> = {};
   /** What Telegram refuses for good. */
   refuse: (body: Record<string, unknown>) => TelegramError | undefined = () => undefined;
   #wake = () => {};
@@ -46,6 +49,7 @@ class FakeTelegram {
     }
     const refused = this.refuse(body);
     if (refused) throw refused;
+    if (method in this.answers) return this.answers[method];
     this.sent.push({ method, body });
     return { message_id: 1000 + this.sent.length };
   };
@@ -67,6 +71,14 @@ class FakeTelegram {
     const message = { message_id: messageId, chat: { id: from, type: "private" } };
     this.#push({ callback_query: { id: "c", from: { id: from }, data, message } });
   }
+  say(duration = 2, from = OWNER): void {
+    const chat = { id: from, type: "private" };
+    const voice = { file_id: "note", duration };
+    this.#push({ message: { message_id: 1, from: { id: from, first_name: "X" }, chat, voice } });
+  }
+  notes(): Blob[] {
+    return this.sent.filter(({ method }) => method === "sendVoice").map(({ body }) => body.voice);
+  }
   texts(): string[] {
     return this.sent.filter(({ method }) => method === "sendMessage").map(({ body }) => body.text);
   }
@@ -77,9 +89,14 @@ afterEach(() => close());
 
 const wait = () => new Promise((resolve) => setTimeout(resolve, 60));
 
-async function connect(script: Script, shared = false, open?: () => Promise<ToolSource>) {
+async function connect(
+  script: Script,
+  shared = false,
+  open?: () => Promise<ToolSource>,
+  parts?: Parameters<typeof start>[6],
+) {
   const telegram = new FakeTelegram();
-  const world = start(script, undefined, undefined, open, undefined, telegram.call);
+  const world = start(script, undefined, undefined, open, undefined, telegram.call, parts);
   close = () => world.telegram.close();
   const mira = await world.addBot("Mira");
   const otto = await world.addBot("Otto");
@@ -336,4 +353,85 @@ it("splits long text without losing any", () => {
   const parts = split(text);
   expect(parts.every((part) => part.length <= 4000)).toBe(true);
   expect(parts.join("").replace(/\s/g, "")).toBe(text.replace(/\s/g, ""));
+});
+
+/** A second of a 440 Hz tone, as a voice of 44.1 kHz would make it. */
+function tone(rate = 44_100) {
+  const pcm = Buffer.alloc(rate * 2);
+  for (let at = 0; at < rate; at++) {
+    pcm.writeInt16LE(Math.round(8000 * Math.sin((2 * Math.PI * 440 * at) / rate)), at * 2);
+  }
+  return { pcm, rate };
+}
+
+describe("voice notes", () => {
+  it("keeps the length and the pitch of what it packs and unpacks", () => {
+    const { pcm } = readOggOpus(writeOggOpus([tone(), tone()]), 16_000, 10);
+    expect(pcm.length / 2 / 16_000).toBeCloseTo(2, 1);
+    let crossings = 0;
+    for (let at = 1; at < pcm.length / 2; at++) {
+      if (pcm.readInt16LE(at * 2) >= 0 !== pcm.readInt16LE(at * 2 - 2) >= 0) crossings++;
+    }
+    expect(crossings / 4).toBeGreaterThan(430);
+    expect(crossings / 4).toBeLessThan(450);
+  });
+
+  const audio = () => {
+    const heard: number[] = [];
+    return {
+      heard,
+      parts: {
+        telegramFile: async () => writeOggOpus([tone()]),
+        hearing: {
+          ready: () => true,
+          transcribe: async (samples: Float32Array) => {
+            heard.push(samples.length);
+            return "/stop the build";
+          },
+        },
+        voices: { canSpeak: () => true, speak: async () => tone() },
+      },
+    };
+  };
+
+  it("writes a note down, and answers in text and aloud until the next message is typed", async () => {
+    const { heard, parts } = audio();
+    const world = await connect(
+      async function* () {
+        yield "Done.";
+      },
+      false,
+      undefined,
+      parts,
+    );
+    world.fake.answers.getFile = { file_path: "voice/file_1.oga" };
+    world.fake.say();
+    await expect.poll(() => world.fake.notes().length).toBe(1);
+    expect(heard[0]).toBeGreaterThan(15_000);
+    // What was spoken is never a command.
+    expect(world.engine.requests[0]?.prompt).toContain("/stop the build");
+    expect(world.fake.texts()).toEqual(["Done."]);
+    world.fake.write("And now typed.");
+    await expect.poll(() => world.fake.texts().length).toBe(2);
+    await wait();
+    expect(world.fake.notes()).toHaveLength(1);
+  });
+
+  it("fetches nothing for a stranger, and says why it cannot hear", async () => {
+    const { heard, parts } = audio();
+    const world = await connect(
+      async function* () {
+        yield "Done.";
+      },
+      false,
+      undefined,
+      { ...parts, hearing: { ...parts.hearing, ready: () => false } },
+    );
+    world.fake.say(2, 7);
+    await wait();
+    expect(world.fake.texts()).toEqual([]);
+    world.fake.say();
+    await expect.poll(() => world.fake.texts()).toEqual([expect.stringContaining("speech model")]);
+    expect(heard).toEqual([]);
+  });
 });
