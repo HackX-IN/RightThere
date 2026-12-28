@@ -11,7 +11,7 @@ anything.
 - Approvals for every change to the outside world, and a log of every step.
 - Schedules, and triggers from new email or a webhook.
 - Telegram with approvals and voice notes.
-- Google Meet and ClickUp SyncUps: a bot attends and writes the notes.
+- Google Meet: a bot attends and writes the notes.
 - Desktop app, or your own server with Docker. Encrypted backup.
 
 ## Before you install

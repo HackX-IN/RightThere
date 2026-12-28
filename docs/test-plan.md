@@ -94,14 +94,12 @@ Mark each line **Pass**, **Fail** or **Skip**, and write what you saw for every 
 
 | #   | Do this                                                            | Expect                                                          | Result |
 | --- | ------------------------------------------------------------------ | --------------------------------------------------------------- | ------ |
-| G1  | Settings, Meetings: sign in to Google, then ClickUp                | Both rows say "Signed in"                                       |        |
+| G1  | Settings, Meetings: add the Google account                         | It shows as added                                               |        |
 | G2  | Paste a Meet link in a chat with a brief; allow it; let the bot in | It joins with its picture and posts that it is an AI            |        |
 | G3  | Say the bot's name with a question, then a follow-up without it    | It answers both aloud                                           |        |
-| G4  | Repeat G2 and G3 with a SyncUp's "Copy Link"                       | As G2 and G3                                                    |        |
 | G5  | Press Leave; then leave the bot alone in another call              | It goes at once; alone it goes after 90 seconds; no ghost stays |        |
 | G6  | Send a second bot to the same Meet                                 | Meet turns it away and the app says why (one bot, decision 59)  |        |
 | G7  | "Listen to a meeting" from the + menu; speak for two minutes       | A transcript while it runs, then notes with action items        |        |
-| G8  | Sign out of ClickUp only                                           | Google stays signed in                                          |        |
 
 Speaking in meetings needs the voice model, or a Gemini or ElevenLabs voice. Without one, check notes only.
 

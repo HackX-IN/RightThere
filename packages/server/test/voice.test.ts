@@ -228,7 +228,7 @@ it("accepts the links that a bot can use, and nothing that only looks like one",
     expect(url(wrong), wrong).toBeUndefined();
   }
   expect(readMeetingLink("https://us02web.zoom.us/j/123?pwd=x")).toEqual({
-    problem: expect.stringMatching(/Google Meet and ClickUp SyncUps only/),
+    problem: expect.stringMatching(/Google Meet only/),
   });
 });
 

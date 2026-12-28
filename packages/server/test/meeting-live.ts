@@ -1,14 +1,11 @@
 /**
  * Checks joining, hearing and speaking with the real browser and the real speech model, on a page
  * that stands in for Google Meet. Give the model folder and a 16 kHz WAV file with speech:
- * `node packages/server/test/meeting-live.ts <model folder> <file.wav>`. The ClickUp part, on a
- * stand-in for a SyncUp, checks joining, its captions and leaving.
+ * `node packages/server/test/meeting-live.ts <model folder> <file.wav>`.
  */
 import { readFileSync } from "node:fs";
-import { launchBrowser } from "../src/chrome.ts";
 import { Ears } from "../src/ears.ts";
 import { meetJoiner } from "../src/meet.ts";
-import type { BotAccount } from "../src/meeting-account.ts";
 import { Segmenter } from "../src/segmenter.ts";
 import { readWav } from "../src/voices.ts";
 
@@ -83,52 +80,3 @@ segments.end();
 await Promise.all(work);
 await room.leave();
 console.log("left, open:", await room.isOpen());
-
-const SYNCUP_PAGE = `<!doctype html><title>Stand-in SyncUp</title>
-<button id="join">Join SyncUp</button>
-<div id="room" hidden>
-<div data-test="syncup-video-tile">You</div><div data-test="syncup-video-tile">Sam Lee</div>
-<button data-test="syncups-microphone-toggle-button"><svg><use href="#cu3-icon-microphoneOff"></use></svg>mic</button>
-<button id="cc">Show captions</button><button aria-label="Open SyncUp thread">Thread</button>
-<div class="ql-editor" data-placeholder="Write to Bot test" contenteditable="true"></div>
-<div class="ql-editor" data-placeholder="Reply..." contenteditable="true"></div><div class="_captions_x_1"></div>
-<button data-test="leave-syncup-button__expanded">Leave</button></div><script src="/page.js"></script>`;
-const SYNCUP_SCRIPT = `
-document.getElementById("join").onclick = async () => {
-  await navigator.mediaDevices.getUserMedia({ audio: true });
-  document.getElementById("room").hidden = false;
-};
-const mic = document.querySelector('[data-test="syncups-microphone-toggle-button"]');
-mic.onclick = () => mic.querySelector("use").setAttribute("href", "#cu3-icon-microphone");
-document.getElementById("cc").onclick = (event) => {
-  event.target.textContent = "Hide captions";
-  const box = document.querySelector('[class*="_captions_"]');
-  const line = (html) => box.insertAdjacentHTML("beforeend", "<p>" + html + "</p>");
-  setTimeout(() => { line("<div>Sam Lee:</div><div>Can you hear me?</div>"); line("<div>Are you there?</div>"); }, 500);
-};`;
-const bot = meetJoiner(
-  async (context) => {
-    await context.route("https://app.clickup.com/**", (route) =>
-      new URL(route.request().url()).pathname === "/page.js"
-        ? route.fulfill({ contentType: "text/javascript", body: SYNCUP_SCRIPT })
-        : route.fulfill({ contentType: "text/html", body: SYNCUP_PAGE }),
-    );
-  },
-  {
-    signedIn: (site: string) => site === "clickup",
-    open: async (args: string[]) => (await launchBrowser({ headless: false, args })).newContext(),
-  } as unknown as BotAccount,
-);
-const syncup = await bot({
-  url: "https://app.clickup.com/1/chat/r/abc-1/syncup",
-  name: "Mira - AI assistant",
-  notice: "I am an AI",
-  onHeard: () => {},
-  onSaid: (speaker, text) => console.log(`captioned: ${speaker}: ${text}`),
-  onWaiting: () => console.log("waiting"),
-  signal: AbortSignal.timeout(30_000),
-});
-console.log("in the SyncUp, notice sent:", syncup.noticeSent, "open:", await syncup.isOpen());
-await new Promise((resolve) => setTimeout(resolve, 5000));
-await syncup.leave();
-process.exit(0);

@@ -86,7 +86,7 @@ export function start(
   parts: {
     hearing?: Hearing;
     join?: JoinMeeting;
-    account?: Pick<BotAccount, "signedIn" | "canJoin">;
+    account?: Pick<BotAccount, "signedIn">;
     /** Stands in for the internet that a page trigger looks at. */
     fetch?: Fetch;
     voices?: MeetingParts["voices"];

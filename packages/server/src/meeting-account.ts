@@ -4,36 +4,14 @@ import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { BrowserContext, Page } from "playwright-core";
 import { browserEngine } from "./chrome.ts";
-import type { MeetingSite } from "./meeting-link.ts";
 import { NotStartedError } from "./tool-source.ts";
 
 const CHECK_MS = 45_000;
 const SETTLE_MS = 6_000;
 
-/** Where the owner signs in, and a page that only a signed-in account is left on. */
-const SITES: Record<
-  MeetingSite,
-  { mark: string; signIn: string; home: string; in: (url: URL) => boolean }
-> = {
-  meet: {
-    mark: "signed-in",
-    signIn: "https://accounts.google.com/ServiceLogin?continue=https://myaccount.google.com/",
-    home: "https://myaccount.google.com/",
-    in: (url) => url.host === "myaccount.google.com",
-  },
-  clickup: {
-    mark: "signed-in-clickup",
-    signIn: "https://app.clickup.com/login",
-    home: "https://app.clickup.com/",
-    in: (url) =>
-      url.host === "app.clickup.com" && !/^\/(login|signup|onboarding)/.test(url.pathname),
-  },
-};
-const ALL = Object.keys(SITES) as MeetingSite[];
-/** Left where an app wanted the owner once, so that the settings can say so. */
-const STUCK = "needs-owner-";
-const POPUP_MS = 20_000;
-const CONNECT_MS = 45_000;
+const SIGN_IN = "https://accounts.google.com/ServiceLogin?continue=https://myaccount.google.com/";
+/** A page that only a signed-in account is left on. */
+const HOME = "https://myaccount.google.com/";
 
 const chromePaths = () =>
   process.platform === "darwin"
@@ -43,49 +21,35 @@ const chromePaths = () =>
         .map((root) => join(root, "Google", "Chrome", "Application", "chrome.exe"));
 
 /**
- * The one account that every bot joins meetings with (decision 62). It is a browser profile of its
- * own. The owner signs in to Google once, by hand, in an ordinary Chrome window: RightThere never
- * sees the password. Another app is connected when a bot first needs it, by pressing that app's own
- * "Continue with Google". Nothing is hidden, and an app that refuses is left to the owner.
+ * The one Google account that every bot joins meetings with (decision 62). It is a browser profile of
+ * its own. The owner signs in once, by hand, in an ordinary Chrome window: RightThere never sees the
+ * password, and hides nothing when it joins.
  */
 export class BotAccount {
   readonly #folder: string;
+  /** Is there while the account is signed in, and holds its address. */
+  readonly #mark: string;
   /** The owner has the sign-in window open, or what they did there is being looked at. */
   #signingIn = false;
   /** A bot is in a meeting with it. Chrome lets only one program at a time use a profile. */
   #inUse = false;
 
   constructor(dataDir: string) {
-    // The folder keeps the name it had when it was for Google only, so that it stays signed in.
     this.#folder = join(dataDir, "meet-account");
+    this.#mark = join(this.#folder, "signed-in");
   }
 
-  #mark(site: MeetingSite) {
-    return join(this.#folder, SITES[site].mark);
-  }
-
-  signedIn(site: MeetingSite): boolean {
-    return existsSync(this.#mark(site));
-  }
-
-  #stuck(site: MeetingSite) {
-    return join(this.#folder, STUCK + site);
-  }
-
-  /** Whether a bot may set off for a meeting there: signed in, or worth a try with Google. */
-  canJoin(site: MeetingSite): boolean {
-    return this.signedIn(site) || (this.signedIn("meet") && !existsSync(this.#stuck(site)));
+  signedIn(): boolean {
+    return existsSync(this.#mark);
   }
 
   state() {
-    const google = this.#mark("meet");
+    const added = this.signedIn();
     return {
       signingIn: this.#signingIn,
+      added,
       /** Its address, when Google's page showed one. */
-      name: existsSync(google) ? readFileSync(google, "utf8").slice(0, 200) : "",
-      added: ALL.some((site) => this.signedIn(site)),
-      /** Apps that did not take the account by themselves. */
-      stuck: ALL.filter((site) => existsSync(this.#stuck(site))),
+      name: added ? readFileSync(this.#mark, "utf8").slice(0, 200) : "",
     };
   }
 
@@ -94,7 +58,7 @@ export class BotAccount {
   }
 
   /** Opens Chrome for the owner. What happened is looked at after they close it. */
-  async signIn(site: MeetingSite = "meet"): Promise<void> {
+  async signIn(): Promise<void> {
     if (this.#signingIn) return;
     this.#free();
     const chrome = chromePaths().find(existsSync);
@@ -111,7 +75,7 @@ export class BotAccount {
           `--user-data-dir=${this.#folder}`,
           "--no-first-run",
           "--no-default-browser-check",
-          SITES[site].signIn,
+          SIGN_IN,
         ],
         { stdio: "ignore" },
       );
@@ -125,41 +89,16 @@ export class BotAccount {
     }
   }
 
-  /** The sign-in of one app no longer works. The settings then offer to connect it again. */
-  async forget(site: MeetingSite): Promise<void> {
-    await rm(this.#mark(site), { force: true });
+  /** The sign-in no longer works. The settings then offer to add the account again. */
+  async forget(): Promise<void> {
+    await rm(this.#mark, { force: true });
   }
 
-  /** Signs the account out everywhere, by removing its browser profile. */
+  /** Signs the account out, by removing its browser profile. */
   async remove(): Promise<void> {
     this.#free();
     if (this.#signingIn) throw new NotStartedError("Close the sign-in window first.");
     await rm(this.#folder, { recursive: true, force: true });
-  }
-
-  /**
-   * Signs in to an app with the Google account that is already here. Only a sign-in: an app that
-   * wants a new account, a code or a person gets the owner.
-   */
-  async connect(site: MeetingSite, args: string[], signal: AbortSignal): Promise<void> {
-    const context = await this.open(args);
-    const abort = () => void context.close().catch(() => {});
-    signal.addEventListener("abort", abort, { once: true });
-    try {
-      const { signIn, in: isIn } = SITES[site];
-      const done = await continueWithGoogle(context, signIn, isIn, this.state().name);
-      signal.throwIfAborted();
-      if (!done) {
-        await writeFile(this.#stuck(site), "");
-        throw new NotStartedError(
-          "ClickUp wants you to sign your bot in once. Open Settings, Meetings, and press Sign in.",
-        );
-      }
-      await writeFile(this.#mark(site), "");
-    } finally {
-      signal.removeEventListener("abort", abort);
-      await context.close().catch(() => {});
-    }
   }
 
   /** The bot's own browser, with what it is signed in to. One meeting at a time. */
@@ -190,79 +129,21 @@ export class BotAccount {
     });
   }
 
-  /** Looks at every app, because the owner may have signed in to more than one in the window. */
   async #check(): Promise<void> {
     const context = await this.open(["--window-position=-32000,-32000"]).catch(() => undefined);
     if (!context) return;
     try {
-      await Promise.all(ALL.map((site) => this.#look(context, site)));
+      const page = await context.newPage();
+      await page.goto(HOME, { timeout: CHECK_MS });
+      // A page that sends a stranger to its sign-in does so a moment after it has loaded.
+      await page.waitForTimeout(SETTLE_MS);
+      if (new URL(page.url()).host !== new URL(HOME).host) return await this.forget();
+      await writeFile(this.#mark, await addressOn(page));
+    } catch {
+      // Without an answer nothing is known, so what was known stays.
     } finally {
       await context.close().catch(() => {});
     }
-  }
-
-  async #look(context: BrowserContext, site: MeetingSite): Promise<void> {
-    try {
-      const page = await context.newPage();
-      await page.goto(SITES[site].home, { timeout: CHECK_MS });
-      // A page that sends a stranger to its sign-in does so a moment after it has loaded.
-      await page.waitForTimeout(SETTLE_MS);
-      if (!SITES[site].in(new URL(page.url()))) return await this.forget(site);
-      await writeFile(this.#mark(site), site === "meet" ? await addressOn(page) : "");
-      await rm(this.#stuck(site), { force: true });
-    } catch {
-      // Without an answer nothing is known, so what was known stays.
-    }
-  }
-}
-
-/** Presses the app's own Google button and picks the account in Google's window. */
-export async function continueWithGoogle(
-  context: BrowserContext,
-  address: string,
-  isIn: (url: URL) => boolean,
-  account: string,
-  patience = POPUP_MS,
-): Promise<boolean> {
-  const page = await context.newPage();
-  const inside = () => isIn(new URL(page.url()));
-  await page.goto(address, { timeout: CONNECT_MS }).catch(() => {
-    // Not a refusal, so it is tried again the next time.
-    throw new NotStartedError("The sign-in page of this meeting app could not be opened.");
-  });
-  try {
-    const button = page
-      .frameLocator('iframe[src^="https://accounts.google.com/gsi/button"]')
-      .getByRole("button")
-      .first();
-    const opened = page.waitForEvent("popup", { timeout: patience });
-    opened.catch(() => {});
-    await button.click({ timeout: patience });
-    const popup = await opened;
-    // Only on Google's own pages, and only what a sign-in needs.
-    const until = Date.now() + patience;
-    while (!popup.isClosed() && Date.now() < until && !inside()) {
-      const url = URL.parse(popup.url());
-      if (url?.origin === "https://accounts.google.com") {
-        const mine = popup.locator("[data-identifier]");
-        const named = account
-          ? mine.and(popup.locator(`[data-identifier=${JSON.stringify(account)}]`))
-          : mine;
-        const next = popup.getByRole("button", { name: /^(continue|confirm)$/i });
-        const target = (await named.count()) > 0 ? named : next;
-        await target
-          .first()
-          .click({ timeout: 1_000 })
-          .catch(() => {});
-      }
-      await page.waitForTimeout(300);
-    }
-    await page.waitForURL((url) => isIn(url), { timeout: patience, waitUntil: "commit" });
-    // Somebody who is new is let in for a moment and then sent on to sign up.
-    await page.waitForTimeout(SETTLE_MS);
-    return inside();
-  } catch {
-    return false;
   }
 }
 

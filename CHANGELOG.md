@@ -6,8 +6,8 @@ The version is `X.Y.Z`. Before 1.0.0, a new `Y` may change how things work.
 
 - Triggers also start on a calendar event that is near, a Slack message, a GitHub issue or pull
   request, a web page or feed that changes, and a new file in a folder.
-- One account for all meetings: add a Google account once. Your bot signs in to ClickUp with it by
-  itself.
+- Meetings: the bots share one Google account, which you add once. Joining ClickUp SyncUps is taken
+  out for now; a bot can still listen to one next to you.
 - Triggers start from ready workflows, show each bot at work, and can be tried at once.
 - Files dragged over the window show where they go, how many fit, and which bots get them.
 
@@ -24,7 +24,7 @@ The first version meant for other people. Released on 27 December 2026.
 - Projects: bots know the parts of a folder and what changed in it lately, added in Settings or from a
   chat.
 - Telegram with approvals and voice notes.
-- Meetings: a bot joins Google Meet or a ClickUp SyncUp, talks like a lively colleague, answers from the first
+- Meetings: a bot joins Google Meet, talks like a lively colleague, answers from the first
   sentence and writes the notes. One bot per meeting for now: Google Meet turns signed-out guest bots
   away.
 - A meeting link you give a bot needs no second approval, also in a scheduled task.

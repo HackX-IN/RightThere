@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../lib/api.ts";
 
-/** The one account that the bots join meetings with, and the apps that know it. */
+/** The one account that the bots join meetings with. */
 export function useBotAccount() {
   return useQuery({
     queryKey: ["meeting-account"],

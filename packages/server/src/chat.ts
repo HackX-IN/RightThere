@@ -773,7 +773,7 @@ export class Chat {
       .orderBy(desc(messages.id))
       .limit(1)
       .get()?.text;
-    if (!given || !/meet\.google\.com\/|\/syncup\b/i.test(given)) return false;
+    if (!given || !/meet\.google\.com\//i.test(given)) return false;
     const reply = this.#db
       .select({ steps: messages.steps })
       .from(messages)

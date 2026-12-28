@@ -6,7 +6,7 @@ import { start } from "./helpers.ts";
 const LINK = "https://meet.google.com/abc-defg-hij";
 
 const parts = {
-  account: { signedIn: () => true, canJoin: () => true },
+  account: { signedIn: () => true },
   hearing: { ready: () => true, transcribe: async () => "" },
   join: async () => ({
     noticeSent: true,

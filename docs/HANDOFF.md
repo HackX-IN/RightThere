@@ -4,16 +4,18 @@ Snapshot of the work. Rewrite it with the `handoff` skill; do not append to it.
 
 ## Now
 
-- 28 December: a drop area in the message box while files are dragged; one Google account for
-  every meeting app, with the bot signing in to ClickUp by itself (decision 62, `meeting-account.ts`);
-  triggers on calendar, Slack, GitHub, a page or feed and a folder (decision 63, `trigger-sources.ts`); ready
-  workflows, a live flow and "Try it now" (decision 64, `trigger-flow.tsx`, `trigger-kinds.ts`); the website
-  and README no longer say that bots ask before they "change anything". Seen in the preview, dark at 1280 and
-  light at 900. Pages and feeds were read from the real internet. **Not tried for real:** the bot pressing
-  ClickUp's Google button (checked against made-up copies of both pages; the button was seen on the real
-  page, which also has a reCAPTCHA that may refuse it), reading the account's address, and the calendar,
-  Slack and GitHub look-ups, whose names come from Composio's docs. Mac not run. The product video still
-  says "change anything".
+- **0.9.0 is the version being refined; the owner does not count it as released.** GitHub does show a public
+  release `v0.9.0` of 27 December, without anything below. After the owner's tests its files are to be
+  replaced (ask first). The build that joins Google Meet only is installed on the owner's PC.
+- 28 December: a bot joins Google Meet only. ClickUp SyncUps are taken out (decision 65); the
+  code is in `0c59456`. ClickUp as a connected app stays.
+- 28 December, pushed: a drop area for dragged files; one Google account for meetings (decision 62); triggers
+  on calendar, Slack, GitHub, a page or feed and a folder (decision 63, `trigger-sources.ts`); ready workflows,
+  a live flow and "Try it now" (decision 64). Pages and feeds were read from the real internet. **Not tried
+  for real:** reading the account's address, and the calendar, Slack and GitHub look-ups, whose names come
+  from Composio's docs. Mac not run. The product video still says "change anything" and is not published.
+- Looked at and put off: a bot that talks in Zoom, Teams and Slack through the owner's own app. It needs a
+  virtual microphone that users install themselves; listening works without one.
 - 27 December: the repository is public. `v0.9.0` is released by the Installers workflow on its tag,
   and `website/` goes to GitHub Pages by the Website workflow. Not tried by me: the installers from
   that release on a clean PC, and the Mac `.dmg`.
@@ -122,7 +124,6 @@ owner's PC with their data kept. Public repository: https://github.com/HackX-IN/
 ## Proven with the real service
 
 - **Google Meet:** the bot joined with its own account, heard through captions and answered aloud.
-- **ClickUp SyncUp, from the app:** joined with its face, answered and answered a follow-up, left once alone.
 - Telegram with an approval, microphone notes, a voice message, one Codex chat, paste and drag-and-drop (the owner's tests).
 
 ## Just proven, installed app, 26 December
@@ -158,10 +159,9 @@ owner's PC with their data kept. Public repository: https://github.com/HackX-IN/
   and verifies, but nobody has looked at its window. Check the icon places against the picture there.
 - Several accounts per app through Composio, and disconnecting one: its answers are searched, not parsed
   to a published shape (`composio.ts`).
-- Read aloud on a bot's message, sign-in buttons in the chat (`#setup-meet`, `#setup-clickup`,
+- Read aloud on a bot's message, sign-in buttons in the chat (`#setup-meet`,
   `#connect-gmail`), and the app keeping on when its window is closed by default.
 - The new triggers through Composio (calendar, Slack, GitHub) and adding the bot account in one window.
-- The ClickUp chat notice from the app (it posted from a test script).
 - Leaving a Meet with Leave, a lost network, breakout rooms, a sleeping PC, an expired sign-in.
 - Composio: its sign-in, its tools, and Connect on an app (its answer’s shape is not published).
 - The bot's picture in Meet. Hindi and Tamil captions: they are set to English.
@@ -171,18 +171,17 @@ owner's PC with their data kept. Public repository: https://github.com/HackX-IN/
 
 ## Next
 
-1. One real call in Meet and one SyncUp: sign in, notice posted, Leave button.
+1. One real call in Meet: sign in, notice posted, Leave button.
 2. Faster replies in meetings: they take several seconds.
 3. Old direct connections are removed at the first start of this build; the calendar list is gone.
 4. Listening along (Settings and the + menu) was to be removed once bots attend real meetings. They do in
-   Meet and ClickUp, but it is the only way for Zoom: ask before removing.
+   Meet, but it is the only way for every other app: keep it.
 5. Signing the installers (`docs/release.md`).
 
 Zoom is not offered: it refused the bot, saying automated bots are not allowed. Do not work around that.
 
 ## Waiting on the owner
 
-- Rename the bot account's ClickUp profile so that it says it is an AI assistant.
 - Test leftovers: bots Byte and Tempo, group "Launch team", skill "Explain simply", ClickUp channel
   "Bot test".
 - `~/.rightthere-before-update-*` are copies of the data from before updates, many GB; delete when wanted.
@@ -193,7 +192,7 @@ Zoom is not offered: it refused the bot, saying automated bots are not allowed. 
 - The packaged app must keep `asar: false`: the speech engine cannot load from an archive.
 - pnpm refuses packages younger than a day. Do not add `minimumReleaseAgeExclude`; pin an older version.
 - `strictExecutionOrder` in `packages/web/vite.config.ts` must stay, or the page stays blank.
-- Meet and ClickUp pages are read by their words and `data-test` marks: a redesign there breaks joining.
+- Meet is read by the words on its page: a redesign there breaks joining.
   `node packages/server/test/meeting-live.ts <models> <wav>` checks the stand-ins.
 - The browser journeys "writes a reply again" and "keyboard alone" fail now and then in a full run and pass alone.
 - Claude Code's list of models comes from an undocumented answer; the app falls back to three names.

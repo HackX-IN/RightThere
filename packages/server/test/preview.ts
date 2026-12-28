@@ -148,12 +148,10 @@ const account = {
   added: false,
   signingIn: false,
   signedIn: () => account.added,
-  canJoin: () => account.added,
   state: () => ({
     signingIn: account.signingIn,
     name: account.added ? "sam.assistant@example.com" : "",
     added: account.added,
-    stuck: [],
   }),
   signIn: async () => {
     account.signingIn = true;

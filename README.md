@@ -19,7 +19,7 @@
 - Use your apps through your own Composio account, MCP servers, web APIs and programs.
 - Browse in a browser of their own, and run Python and JavaScript in a sandbox.
 - Keep schedules, start on new email or a webhook, and know your project folders.
-- Answer on Telegram with voice notes, and attend Google Meet or ClickUp calls.
+- Answer on Telegram with voice notes, and attend Google Meet calls.
 - **Ask you first** before they send, delete, buy or publish anything.
 
 They run on your Claude Code or Codex sign-in, an API key, or a local model. Everything stays on your

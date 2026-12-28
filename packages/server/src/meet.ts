@@ -2,7 +2,7 @@ import type { Browser, BrowserContext, Locator, Page } from "playwright-core";
 import { launchBrowser } from "./chrome.ts";
 import { HEARING_RATE } from "./ears.ts";
 import type { BotAccount } from "./meeting-account.ts";
-import { type MeetingSite, readMeetingLink } from "./meeting-link.ts";
+import { readMeetingLink } from "./meeting-link.ts";
 import { NotStartedError } from "./tool-source.ts";
 import type { Sound } from "./voices.ts";
 
@@ -58,13 +58,6 @@ interface PageHooks {
 }
 
 interface Site {
-  /** The site lets nobody in without an account, so the bot needs its own. */
-  needsAccount: boolean;
-  /**
-   * What shows that the bot is inside: the call's own sound, where its waiting room has the same
-   * button as the call, or else the button alone.
-   */
-  proof: "sound" | "button";
   /** Gives the name, if asked, and asks to be let in. */
   /** `asked` runs when the page wants a name, which a signed-in account is never asked for. */
   enter(page: Page, name: string, asked: () => Promise<void>): Promise<void>;
@@ -90,107 +83,43 @@ const REMOVED = /you've been removed|you were removed|removed you from/i;
 /** Long enough for somebody whose connection dropped to come back. */
 const ALONE_MS = 90_000;
 
-const SYNCUP_LEAVE = '[data-test="leave-syncup-button__expanded"]';
-const SYNCUP_CAPTIONS = /^show captions$/i;
-
-const SITES: Record<MeetingSite, Site> = {
-  meet: {
-    needsAccount: false,
-    proof: "sound",
-    noEntry:
-      "The meeting page did not let a guest ask to join. The meeting may only allow signed-in people.",
-    unmute: async (page) => {
-      // Asked before every sentence, so it must not wait for a button that is not there.
-      const off = page.getByRole("button", { name: /turn on microphone|^unmute/i }).first();
-      if ((await off.count()) > 0) await off.click({ timeout: 1000 }).catch(() => {});
-    },
-    captionsOn: async (page) => (await page.getByRole("region", { name: /captions/i }).count()) > 0,
-    captions: readCaptions,
-    alone: (page) => shows(page, ALONE),
-    async enter(page, name, asked) {
-      // A guest types a name first. A signed-in account already has one.
-      const nameBox = page.getByRole("textbox", { name: /your name/i });
-      const join = page.getByRole("button", { name: /ask to join|join now/i });
-      await nameBox.or(join).first().waitFor({ timeout: LOAD_MS });
-      if (await nameBox.count()) {
-        await asked();
-        await nameBox.fill(name, { timeout: LOAD_MS });
-      }
-      // Without video the others see the account's own picture, as for anybody.
-      const camera = page.getByRole("button", { name: /turn off camera/i }).first();
-      if ((await camera.count()) > 0) await camera.click({ timeout: 3000 }).catch(() => {});
-      await join.click({ timeout: LOAD_MS });
-    },
-    leaveButton: (page) => page.getByRole("button", { name: /leave call/i }),
-    // The waiting room has the call's own button and sound, and only these words tell it apart.
-    waiting:
-      /please wait until a meeting host|wait(ing)? for (the|a) host|asking to be let in|someone (in the call )?(will|should) let you in/i,
-    refused: /denied your request|can't join this/i,
-    async writeNotice(page, notice) {
-      await page.getByRole("button", { name: /chat with everyone/i }).click({ timeout: 8000 });
-      const box = page.getByRole("textbox", { name: /send a message/i });
-      await box.fill(notice, { timeout: 5000 });
-      await box.press("Enter");
-    },
+const MEET: Site = {
+  noEntry:
+    "The meeting page did not let a guest ask to join. The meeting may only allow signed-in people.",
+  unmute: async (page) => {
+    // Asked before every sentence, so it must not wait for a button that is not there.
+    const off = page.getByRole("button", { name: /turn on microphone|^unmute/i }).first();
+    if ((await off.count()) > 0) await off.click({ timeout: 1000 }).catch(() => {});
   },
-  clickup: {
-    needsAccount: true,
-    proof: "button",
-    refused: /you don't have (access|permission) to (this|view)/i,
-    noEntry:
-      "ClickUp showed no SyncUp to join. Check that the bot's account was invited to that channel.",
-    async enter(page, _name, asked) {
-      const join = page.getByRole("button", { name: /^join syncup$/i });
-      const login = page.getByRole("button", { name: /^log in$/i });
-      // With the preview switched off in ClickUp there is no button to press.
-      await join.or(page.locator(SYNCUP_LEAVE)).or(login).first().waitFor({ timeout: LOAD_MS });
-      if ((await login.count()) > 0) {
-        await asked();
-        throw new NotStartedError(
-          "The bot's ClickUp sign-in has run out. Sign in again under Settings, Meetings.",
-        );
-      }
-      if ((await join.count()) > 0) await join.first().click({ timeout: LOAD_MS });
-    },
-    leaveButton: (page) => page.locator(SYNCUP_LEAVE),
-    // Its buttons have no words, only a picture that says whether the thing is off.
-    unmute: async (page) => {
-      await switchOn(page, "syncups-microphone-toggle-button");
-    },
-    captionsOn: async (page) =>
-      (await page.getByRole("button", { name: SYNCUP_CAPTIONS }).count()) === 0,
-    async captions(page) {
-      await page
-        .getByRole("button", { name: SYNCUP_CAPTIONS })
-        .click({ timeout: 8000 })
-        .catch(() => {});
-      await page.evaluate(watchCaptions, "clickup" as const).catch(() => {});
-    },
-    // One picture per person, the bot's own among them.
-    alone: async (page) => (await page.locator('[data-test="syncup-video-tile"]').count()) === 1,
-    async writeNotice(page, notice) {
-      await page.getByRole("button", { name: /open syncup thread/i }).click({ timeout: 8000 });
-      // The thread's box comes after the channel's, a moment later: it is the one that says Reply.
-      const box = page
-        .locator('[data-placeholder^="Reply"] .ql-editor, .ql-editor[data-placeholder^="Reply"]')
-        .first();
-      await box.fill(notice, { timeout: 5000 });
-      await box.press("Enter");
-    },
+  captionsOn: async (page) => (await page.getByRole("region", { name: /captions/i }).count()) > 0,
+  captions: readCaptions,
+  alone: (page) => shows(page, ALONE),
+  async enter(page, name, asked) {
+    // A guest types a name first. A signed-in account already has one.
+    const nameBox = page.getByRole("textbox", { name: /your name/i });
+    const join = page.getByRole("button", { name: /ask to join|join now/i });
+    await nameBox.or(join).first().waitFor({ timeout: LOAD_MS });
+    if (await nameBox.count()) {
+      await asked();
+      await nameBox.fill(name, { timeout: LOAD_MS });
+    }
+    // Without video the others see the account's own picture, as for anybody.
+    const camera = page.getByRole("button", { name: /turn off camera/i }).first();
+    if ((await camera.count()) > 0) await camera.click({ timeout: 3000 }).catch(() => {});
+    await join.click({ timeout: LOAD_MS });
+  },
+  leaveButton: (page) => page.getByRole("button", { name: /leave call/i }),
+  // The waiting room has the call's own button and sound, and only these words tell it apart.
+  waiting:
+    /please wait until a meeting host|wait(ing)? for (the|a) host|asking to be let in|someone (in the call )?(will|should) let you in/i,
+  refused: /denied your request|can't join this/i,
+  async writeNotice(page, notice) {
+    await page.getByRole("button", { name: /chat with everyone/i }).click({ timeout: 8000 });
+    const box = page.getByRole("textbox", { name: /send a message/i });
+    await box.fill(notice, { timeout: 5000 });
+    await box.press("Enter");
   },
 };
-
-async function switchOn(page: Page, id: string): Promise<void> {
-  const button = page.locator(`[data-test="${id}"]`).first();
-  const icon = await button
-    .locator("use")
-    .first()
-    .evaluate((use) => use.getAttribute("href") ?? use.getAttribute("xlink:href"), undefined, {
-      timeout: 1000,
-    })
-    .catch(() => null);
-  if (icon?.endsWith("Off")) await button.click({ timeout: 2000 }).catch(() => {});
-}
 
 /**
  * Joins a meeting in a browser of its own, without a window: signed out, or with the bot's own account. It says that it is an AI and does not hide that it is automated: if the site or the host
@@ -206,24 +135,9 @@ export function meetJoiner(
   return async ({ url, name, notice, onHeard, onSaid, onOver, onWaiting, signal }) => {
     const link = readMeetingLink(url);
     if ("problem" in link) throw new NotStartedError(link.problem);
-    const site = SITES[link.site];
-    if (account && !taken && !account.signedIn(link.site) && account.canJoin(link.site)) {
-      taken = true;
-      try {
-        await account.connect(link.site, BROWSER_ARGS, signal);
-      } finally {
-        taken = false;
-      }
-    }
+    const site = MEET;
     // One account can be in one place once, so a second bot comes as a guest.
-    const own = account?.signedIn(link.site) && !taken ? account : undefined;
-    if (site.needsAccount && !own) {
-      throw new NotStartedError(
-        taken
-          ? "The bot's account is already in another meeting."
-          : "This meeting needs your bot's account. Add it under Settings, Meetings.",
-      );
-    }
+    const own = account?.signedIn() && !taken ? account : undefined;
     if (own) taken = true;
     const context = own
       ? await own.open(BROWSER_ARGS).catch((error) => {
@@ -253,8 +167,6 @@ export function meetJoiner(
       let heard = false;
       await context.exposeFunction("__botHeard", (base64: string) => {
         heard = true;
-        // Where sound does arrive next to captions, one of them is enough.
-        if (site.proof === "button") return;
         const bytes = new Uint8Array(Buffer.from(base64, "base64"));
         onHeard(new Float32Array(bytes.buffer));
       });
@@ -274,9 +186,9 @@ export function meetJoiner(
       // Looked for before anything is typed: a signed-in account is never asked for its name.
       await enter(page, site, url, name, async () => {
         if (!own) return;
-        await own.forget(link.site);
+        await own.forget();
         throw new NotStartedError(
-          `The bot's ${link.site === "meet" ? "Google" : "ClickUp"} sign-in has run out. Sign in again under Settings, Meetings.`,
+          "The bot's Google sign-in has run out. Add the account again under Settings, Meetings.",
         );
       });
       onWaiting();
@@ -284,10 +196,7 @@ export function meetJoiner(
       const leaveButton = site.leaveButton(page).first();
       const isWaiting = async () => site.waiting !== undefined && (await shows(page, site.waiting));
       // The waiting room may show the same button, so there sound from the call is the proof.
-      const inside = async () =>
-        (heard || site.proof === "button") &&
-        (await leaveButton.count()) > 0 &&
-        !(await isWaiting());
+      const inside = async () => heard && (await leaveButton.count()) > 0 && !(await isWaiting());
       while (!(await inside())) {
         if (Date.now() > until) throw new NotStartedError("Nobody let the bot in.");
         if (await shows(page, site.refused)) {
@@ -332,13 +241,11 @@ export function meetJoiner(
               return false;
             }
             // Asked into a breakout room, the bot goes where the people are.
-            if (link.site === "meet") {
-              await page
-                .getByRole("button", { name: /join (breakout )?room|join now/i })
-                .first()
-                .click({ timeout: 300 })
-                .catch(() => {});
-            }
+            await page
+              .getByRole("button", { name: /join (breakout )?room|join now/i })
+              .first()
+              .click({ timeout: 300 })
+              .catch(() => {});
             // An empty call stays open for hours, so the bot goes when everybody else has.
             aloneSince = (await site.alone(page)) ? aloneSince || Date.now() : 0;
             if (aloneSince && Date.now() - aloneSince > ALONE_MS) return false;
@@ -352,14 +259,10 @@ export function meetJoiner(
         problem: () => problem,
         page,
         people: () =>
-          page.evaluate(
-            (selector) => {
-              const tiles = [...document.querySelectorAll(selector)];
-              return new Set(tiles.map((tile) => tile.getAttribute("data-participant-id") ?? tile))
-                .size;
-            },
-            link.site === "meet" ? "[data-participant-id]" : '[data-test="syncup-video-tile"]',
-          ),
+          page.evaluate(() => {
+            const tiles = [...document.querySelectorAll("[data-participant-id]")];
+            return new Set(tiles.map((tile) => tile.getAttribute("data-participant-id"))).size;
+          }),
         speak: async ({ pcm, rate }) => {
           // A host can mute anybody. Without this the bot would talk to nobody.
           await site.unmute(page);
@@ -404,23 +307,21 @@ async function readCaptions(page: Page): Promise<void> {
     await page.keyboard.press("c");
     await page.waitForTimeout(1_500);
   }
-  await page.evaluate(watchCaptions, "meet" as const).catch(() => {});
+  await page.evaluate(watchCaptions).catch(() => {});
 }
 
 // Runs inside the page, so it must not use anything from this file. Passes each finished piece of
 // the captions on, without the bot's own.
-function watchCaptions(site: "meet" | "clickup"): void {
+function watchCaptions(): void {
   const hooks = window as unknown as PageHooks;
   // Turning captions on again must not start a second reader that reports every word twice.
   if (hooks.__botReading) return;
   hooks.__botReading = true;
   const seen = new WeakMap<Element, { text: string; since: number; sent: number }>();
-  const speakers = new WeakMap<Element, string>();
-  const own = new Set<string>();
   const lines = (element: Element) =>
     // biome-ignore lint/performance/useDomNodeTextContent: the line breaks of the rendered text are what parts them.
     (element as HTMLElement).innerText.split("\n").filter(Boolean);
-  const meet = () => {
+  const read = () => {
     let list = document.querySelector('[role="region"][aria-label*="aption"]');
     while (list?.children.length === 1) list = list.firstElementChild;
     return [...(list?.children ?? [])].map((entry) => {
@@ -429,29 +330,6 @@ function watchCaptions(site: "meet" | "clickup"): void {
       return { entry, speaker: speaker === "You" ? "" : speaker, text: rest.join(" ").trim() };
     });
   };
-  const clickup = () => {
-    // The names under everybody else's picture. The bot's own says "You".
-    const others = new Set(
-      [...document.querySelectorAll('[data-test="syncup-video-tile"]')].map((tile) =>
-        (lines(tile).at(-1) ?? "").trim().toLowerCase(),
-      ),
-    );
-    others.delete("you");
-    let current = "";
-    const box = document.querySelector('[class*="_captions_"]');
-    return [...(box?.children ?? [])].map((entry) => {
-      // A name, with a colon, stands only above the first line that somebody says.
-      const parts = lines(entry).map((part) => part.trim());
-      const named = parts.findIndex((part) => part.endsWith(":"));
-      current = named < 0 ? (speakers.get(entry) ?? current) : (parts[named] ?? "").slice(0, -1);
-      speakers.set(entry, current);
-      // ClickUp captions the bot too, under its account's name, which no other picture has.
-      if (current && hooks.__botSpeaking() && !others.has(current.toLowerCase())) own.add(current);
-      const text = parts.slice(named + 1).join(" ");
-      return { entry, speaker: own.has(current) ? "" : current, text };
-    });
-  };
-  const read = site === "meet" ? meet : clickup;
   setInterval(() => {
     for (const { entry, speaker, text } of read()) {
       if (!speaker || !text) continue;

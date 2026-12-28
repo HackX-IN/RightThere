@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { expect, test } from "vitest";
 import { BotAccount, readAddress } from "../src/meeting-account.ts";
 
-test("knows each app on its own, forgets one alone, and removes the account as a whole", async () => {
+test("knows whose account it is, and removes it with its whole profile", async () => {
   const data = mkdtempSync(join(tmpdir(), "rt-account-"));
   const profile = join(data, "meet-account");
   try {
@@ -13,20 +13,13 @@ test("knows each app on its own, forgets one alone, and removes the account as a
       signingIn: false,
       name: "",
       added: false,
-      stuck: [],
     });
     mkdirSync(profile);
     writeFileSync(join(profile, "signed-in"), "sam.assistant@example.com");
-    writeFileSync(join(profile, "signed-in-clickup"), "");
     expect(account.state().name).toBe("sam.assistant@example.com");
-    await account.forget("clickup");
-    expect(account.signedIn("clickup")).toBe(false);
-    // With Google there, a bot may try ClickUp, until ClickUp has once refused.
-    expect(account.canJoin("clickup")).toBe(true);
-    writeFileSync(join(profile, "needs-owner-clickup"), "");
-    expect(account.canJoin("clickup")).toBe(false);
-    expect(account.canJoin("meet")).toBe(true);
-    expect(account.state().stuck).toEqual(["clickup"]);
+    await account.forget();
+    // Without its mark the bot counts as signed out, and the settings offer to add it again.
+    expect(account.state()).toEqual({ signingIn: false, name: "", added: false });
     await account.remove();
     expect(existsSync(profile)).toBe(false);
   } finally {

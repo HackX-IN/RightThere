@@ -86,12 +86,9 @@ export const meetingRoutes = {
         signingIn: false,
         name: "",
         added: false,
-        stuck: [],
       },
   ),
-  signIn: base
-    .input(z.object({ site: z.enum(["meet", "clickup"]).optional() }))
-    .handler(({ context: { meetings }, input }) => meetings.account?.signIn(input.site)),
+  signIn: base.handler(({ context: { meetings } }) => meetings.account?.signIn()),
   removeAccount: base.handler(({ context: { meetings } }) => meetings.account?.remove()),
   add: base
     .input(meetingFields)

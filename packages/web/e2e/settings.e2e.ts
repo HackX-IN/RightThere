@@ -239,34 +239,22 @@ it("the owner adds a project folder, sees what bots will see, and removes it", a
   await settings.getByText("No projects yet").waitFor();
 });
 
-it("one account is all that meetings need, and only an app that refuses asks for more", async () => {
-  const asked: unknown[] = [];
-  const state = { signingIn: false, added: false, name: "", stuck: [] as string[] };
+it("the owner adds the bots' Google account for meetings, and removes it", async () => {
+  const state = { signingIn: false, added: false, name: "" };
   const account = {
     signedIn: () => state.added,
-    canJoin: () => state.added,
     state: () => state,
-    signIn: async (site?: string) => {
-      asked.push(site);
+    signIn: async () => {
       state.signingIn = true;
     },
     remove: async () => void Object.assign(state, { added: false, name: "" }),
   };
-  const { page, events } = await openApp({ parts: { account } });
+  const { page } = await openApp({ parts: { account } });
   const settings = await openSettings(page, "Meetings");
   await settings.getByRole("button", { name: "Add account" }).click();
   await settings.getByText("Sign in in the Chrome window").waitFor();
   Object.assign(state, { signingIn: false, added: true, name: "sam.bot@example.com" });
   await settings.getByText("sam.bot@example.com").waitFor();
-  expect(await settings.getByRole("button", { name: "Sign in to ClickUp" }).count()).toBe(0);
-
-  state.stuck = ["clickup"];
-  events.changed();
-  await settings.getByRole("button", { name: "Sign in to ClickUp" }).click();
-  await expect.poll(() => asked).toEqual(["meet", "clickup"]);
-  Object.assign(state, { signingIn: false, stuck: [] });
-  await settings.getByText("ClickUp wants you once").waitFor({ state: "detached" });
-
   await settings.getByRole("button", { name: "Remove the account" }).click();
   await settings.getByRole("button", { name: "Remove", exact: true }).click();
   await settings.getByRole("button", { name: "Add account" }).waitFor();

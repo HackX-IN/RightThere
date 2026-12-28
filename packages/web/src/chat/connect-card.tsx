@@ -13,15 +13,14 @@ import { Button } from "../ui/button.tsx";
 type Offer =
   | { kind: "composio"; app?: (typeof COMPOSIO_APPS)[number] }
   | { kind: "account"; app: (typeof COMPOSIO_APPS)[number] }
-  | { kind: "meeting"; site: "meet" | "clickup" };
+  | { kind: "meeting" };
 
 /**
  * What a bot's link such as `#connect-gmail` or `#setup-meet` offers. Only these few exact links
  * make a card, and the card only ever shows our own words.
  */
 export function offerOf(href: string): Offer | undefined {
-  if (href === "#setup-meet") return { kind: "meeting", site: "meet" };
-  if (href === "#setup-clickup") return { kind: "meeting", site: "clickup" };
+  if (href === "#setup-meet") return { kind: "meeting" };
   if (href === `#connect-${COMPOSIO.id}`) return { kind: "composio" };
   const chosen = COMPOSIO_APPS.find(({ slug }) => href === `#account-${slug}`);
   if (chosen) return { kind: "account", app: chosen };
@@ -33,49 +32,38 @@ export function offerOf(href: string): Offer | undefined {
 
 export function OfferCard({ offer }: { offer: Offer }) {
   if (offer.kind === "account") return <AccountCard app={offer.app} />;
-  return offer.kind === "meeting" ? (
-    <MeetingSignInCard site={offer.site} />
-  ) : (
-    <ConnectCard app={offer.app} />
-  );
+  return offer.kind === "meeting" ? <MeetingSignInCard /> : <ConnectCard app={offer.app} />;
 }
 
-/** Adds the bots' one account, or lets the owner in where an app did not take it by itself. */
-function MeetingSignInCard({ site }: { site: "meet" | "clickup" }) {
+/** Adds the Google account that the bots join meetings with, without a visit to the settings. */
+function MeetingSignInCard() {
   const account = useBotAccount();
-  // Without an account there is nothing to sign in to ClickUp with.
-  const first = !account?.added || site === "meet";
-  const ready = account?.added && (first || !account.stuck.includes(site));
-  const signIn = useSave(() => api.meetings.signIn({ site: first ? "meet" : site }));
+  const signIn = useSave(() => api.meetings.signIn());
   return (
     <span className="connect-card">
       <span className="flex items-center gap-3">
-        <AppLogo id={first ? "gmail" : site} />
+        <AppLogo id="meet" />
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-body font-medium text-ink">
-            {first ? "Your bot's account" : "ClickUp, once"}
-          </span>
+          <span className="block truncate text-body font-medium text-ink">Your bot's account</span>
           <span className="block text-body-sm text-ink-secondary">
-            {ready
+            {account?.added
               ? "Ready. Ask me to join again."
               : account?.signingIn
                 ? "Sign in in the Chrome window, then close that window."
-                : first
-                  ? "One spare Google account, for every meeting app."
-                  : "Press “Continue with Google” there. I could not do it by myself."}
+                : "One spare Google account, for Google Meet."}
           </span>
         </span>
-        {ready ? (
+        {account?.added ? (
           <Check aria-label="Ready" className="size-4 shrink-0 text-success" />
         ) : (
           <Button
             size="sm"
-            aria-label={first ? "Add your bot's account" : "Sign in to ClickUp"}
+            aria-label="Add your bot's account"
             tip={false}
             disabled={account?.signingIn || signIn.isPending}
             onClick={() => signIn.mutate(undefined)}
           >
-            {account?.signingIn ? "Waiting…" : first ? "Add account" : "Sign in"}
+            {account?.signingIn ? "Waiting…" : "Add account"}
           </Button>
         )}
       </span>
