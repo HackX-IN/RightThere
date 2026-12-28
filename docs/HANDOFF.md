@@ -8,6 +8,9 @@ Snapshot of the work. Rewrite it with the `handoff` skill; do not append to it.
   "READ ME - How to Open" (`pack/make.ts`, `scripts/build-dmg.sh`); the Installers workflow publishes the
   `.sha256` too and adds `docs/install-macos.md` to the release. Built and checked on the owner's Mac;
   the workflow has not run with this, and the first-open steps were not tried on a downloaded copy.
+- 28 December: a Microsoft Store package is prepared (decision 66; `pack/msix.ts`, workflow "Store
+  package"). Never run on Windows yet. The name "RightThere" is reserved (Store ID 9NLXNXJZN283) and the three
+  identity values are repository variables. Next: run it on Windows, upload, fill in the listing.
 - **1.0.0** is the version (28 December): `v1.0.0` is released by the Installers workflow. The Mac app
   is signed ad-hoc and the image carries "READ ME - How to Open" (`pack/make.ts`, `scripts/build-dmg.sh`);
   the website downloads the installers directly. Not tried: the released installers on a clean PC or Mac.

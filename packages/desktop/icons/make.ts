@@ -24,6 +24,11 @@ async function draw(svg: string, size: number, padding = 0): Promise<Buffer> {
 }
 const save = (name: string, data: Buffer) => writeFileSync(join(here, name), data);
 
+// What the Microsoft Store package shows.
+save("msix/StoreLogo.png", await draw(icon, 50));
+save("msix/Square44x44Logo.png", await draw(icon, 44));
+save("msix/Square150x150Logo.png", await draw(icon, 150, 20));
+
 // macOS leaves a margin around the tile of an app.
 save("icon.png", await draw(icon, 1024, 100));
 save("tray.png", await draw(icon, 16));

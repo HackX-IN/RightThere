@@ -13,6 +13,8 @@ export interface Choices {
   updates?: boolean;
   /** False while the app is not installed. */
   canLogin: boolean;
+  /** Installed from the Microsoft Store. */
+  store?: boolean;
 }
 
 /** The calls that the desktop app adds to the page. In a browser there are none. */
@@ -26,7 +28,7 @@ export interface Desktop {
   /** A folder picked in the system's own window. Missing in an older app. */
   chooseFolder?: () => Promise<string | null>;
   /** Reads what the owner chose for the app, after changing it when something is given. */
-  choices: (change?: Partial<Omit<Choices, "canLogin">>) => Promise<Choices>;
+  choices: (change?: Partial<Omit<Choices, "canLogin" | "store">>) => Promise<Choices>;
   /** The app's version and a newer one if there is one. "open" also shows its release page. */
   update?: (open?: "open") => Promise<{ version: string; newer: string | null }>;
   window: (action: "close" | "minimize" | "maximize" | "show") => Promise<null>;

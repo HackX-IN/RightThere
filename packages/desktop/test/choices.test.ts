@@ -25,3 +25,17 @@ it("keeps the owner's choices, and starts over when the file is damaged", () => 
   choices.save({ background: true });
   expect(choices.read().background).toBe(true);
 });
+
+it("leaves the start with Windows to Windows when it came from the Store", () => {
+  const choices = new Choices(
+    {
+      isPackaged: true,
+      getPath: () => dir,
+      getLoginItemSettings: () => ({ openAtLogin: false }),
+      setLoginItemSettings: () => expect.unreachable(),
+    },
+    true,
+  );
+  choices.save({ login: true });
+  expect(choices.read()).toMatchObject({ canLogin: false, store: true });
+});
