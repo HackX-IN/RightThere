@@ -4,6 +4,10 @@ Snapshot of the work. Rewrite it with the `handoff` skill; do not append to it.
 
 ## Now
 
+- 28 December: the Mac app is signed ad-hoc over the whole bundle and the image carries a
+  "READ ME - How to Open" (`pack/make.ts`, `scripts/build-dmg.sh`); the Installers workflow publishes the
+  `.sha256` too and adds `docs/install-macos.md` to the release. Built and checked on the owner's Mac;
+  the workflow has not run with this, and the first-open steps were not tried on a downloaded copy.
 - **0.9.0 stays the version.** On 28 December the tag `v0.9.0` was moved to the newest code, so that the
   Installers workflow replaces the files of the GitHub release. Check the release's file dates before
   relying on it. The same code is installed on the owner's PC.

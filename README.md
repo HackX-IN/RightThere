@@ -25,14 +25,31 @@
 They run on your Claude Code or Codex sign-in, an API key, or a local model. Everything stays on your
 computer, or on your own server.
 
-## Install
+## Download and install
 
 Get the installer for Windows (64-bit) or macOS (Apple Silicon) from the
 [latest release](https://github.com/HackX-IN/RightThere/releases/latest). It is a beta and the
 installers are not signed, so your system warns you:
 
 - **Windows:** "More info", then "Run anyway".
-- **macOS:** open it once, then allow it under System Settings, Privacy & Security.
+- **macOS:** see below.
+
+### macOS (Apple Silicon)
+
+1. Download the `.dmg` from the [latest release](https://github.com/HackX-IN/RightThere/releases/latest).
+2. Open it and drag RightThere onto Applications.
+3. Open RightThere. macOS says it could not verify it: click **Done**, not "Move to Trash".
+
+Then use one of these, once.
+
+- **Option A, no Terminal:** open **System Settings > Privacy & Security**, scroll to Security, click
+  **Open Anyway** next to RightThere, and enter your Mac password. The button stays for about an hour
+  after you tried to open the app.
+- **Option B, one line in Terminal** (also if macOS says the app is "damaged"):
+
+  ```
+  xattr -cr /Applications/RightThere.app
+  ```
 
 ## Develop
 

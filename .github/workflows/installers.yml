@@ -31,7 +31,10 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm package
+      - if: runner.os == 'macOS'
+        run: scripts/build-dmg.sh
+      - if: runner.os == 'Windows'
+        run: pnpm package
         env:
           ICON_URL: https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}/packages/desktop/icons/icon.ico
       - name: Checksums
@@ -45,6 +48,7 @@ jobs:
           name: RightThere-${{ matrix.os }}
           path: |
             ${{ matrix.files }}
+            packages/desktop/dist/*.sha256
             checksums.txt
           if-no-files-found: error
   # Only for a tag, and the only job that may write to the repository.
@@ -70,13 +74,18 @@ jobs:
           test "$version" = "$(node -p "require('./packages/desktop/package.json').version")"
           mkdir files
           find artifacts -name '*-setup.exe' -exec cp {} files/ \;
-          find artifacts -name '*.dmg' -exec cp {} files/ \;
-          test "$(ls files | wc -l)" -eq 2
+          find artifacts \( -name '*.dmg' -o -name '*.dmg.sha256' \) -exec cp {} files/ \;
+          test "$(ls files | wc -l)" -eq 3
+          (cd files && sha256sum -c *.dmg.sha256)
           cp "docs/release-notes-$version.md" notes.md
           {
             echo
+            cat docs/install-macos.md
+            echo
+            echo '## Checksums (SHA-256)'
+            echo
             echo '```'
-            (cd files && sha256sum *)
+            (cd files && sha256sum *.exe *.dmg)
             echo '```'
           } >> notes.md
           if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then

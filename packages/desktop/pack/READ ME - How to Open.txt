@@ -1,0 +1,23 @@
+HOW TO OPEN RIGHTTHERE THE FIRST TIME
+
+RightThere is free and open source. It is not signed with a paid Apple certificate,
+so macOS blocks it the first time. You only do this once.
+
+1. Drag RightThere onto the Applications folder.
+2. Open RightThere from Applications. macOS says it could not verify it.
+   Click "Done". Do NOT click "Move to Trash".
+3. Open the Apple menu > System Settings > Privacy & Security.
+4. Scroll down to "Security" and click "Open Anyway" next to RightThere.
+   The button stays there for about an hour after step 2.
+5. Enter your Mac password, then click "Open Anyway".
+
+OR, IF YOU USE TERMINAL
+
+Do step 1, paste this line into Terminal, press Return, then open the app:
+
+    xattr -cr /Applications/RightThere.app
+
+This also helps if macOS says the app is "damaged".
+
+Only do this for a file you got from the release page of the project:
+https://github.com/HackX-IN/RightThere/releases

@@ -22,9 +22,12 @@ Go through this in order for each version. Stop at the first step that fails.
 
 ## macOS
 
-- [ ] `pnpm package` on a Mac, then install from the `.dmg` it makes.
+- [ ] `scripts/build-dmg.sh` on a Mac signs the app ad-hoc, makes the `.dmg` and its `.sha256`, and
+      checks both the signature and what is in the image. Then install from that `.dmg`.
 - [ ] Open it, allow the microphone, and send a voice message.
-- [ ] Without Apple signing, people must allow the app by hand in System Settings. Say so.
+- [ ] Without Apple signing, people must allow the app by hand. The steps are in
+      `docs/install-macos.md` (added to every release), the image's "READ ME", `README.md` and the
+      website's download page: change them together.
 
 ## Hosting
 

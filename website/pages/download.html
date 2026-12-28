@@ -3,7 +3,7 @@
   <p class="note">Version {{version}}, beta. Each release lists a checksum for every file.</p>
   <ul class="rows">
     <li><span class="tile">{{icon:Monitor}}</span><span>Windows, 64-bit</span><a class="button small" href="{{repo}}/releases/latest">Download</a></li>
-    <li><span class="tile">{{icon:Laptop}}</span><span>macOS, Apple Silicon</span><a class="button small" href="{{repo}}/releases/latest">Download</a></li>
+    <li><span class="tile">{{icon:Laptop}}</span><span>macOS, Apple Silicon (<a href="#macos">how to open it</a>)</span><a class="button small" href="{{repo}}/releases/latest">Download</a></li>
     <li><span class="tile">{{logo:github}}</span><span>Source code</span><a class="button small" href="{{repo}}">Open</a></li>
     <li><span class="tile">{{icon:Server}}</span><span>Your own server</span><a class="button small" href="docs.html#self-host">Guide</a></li>
   </ul>
@@ -12,8 +12,18 @@
     <p>The installers are not signed yet, so your system warns you.</p>
     <ul>
       <li><strong>Windows:</strong> in the blue “Windows protected your PC” box, choose <em>More info</em>, then <em>Run anyway</em>.</li>
-      <li><strong>macOS:</strong> open the app once, then go to <em>System Settings</em>, <em>Privacy &amp; Security</em> and choose <em>Open Anyway</em>.</li>
+      <li><strong>macOS:</strong> follow the steps below. You do them once.</li>
     </ul>
+    <h2 id="macos">Opening it on a Mac</h2>
+    <ol>
+      <li>Open the <code>.dmg</code> and drag RightThere onto Applications.</li>
+      <li>Open RightThere. macOS says it could not verify it. Choose <em>Done</em>, not <em>Move to Trash</em>.</li>
+    </ol>
+    <h3>Then, without Terminal</h3>
+    <p>Open <em>System Settings</em>, <em>Privacy &amp; Security</em>, scroll to <em>Security</em> and choose <em>Open Anyway</em> next to RightThere. Enter your Mac password. The button stays for about an hour after you tried to open the app.</p>
+    <h3>Or, with one line in Terminal</h3>
+    <p>Paste this, press Return, then open the app. It also helps if macOS says the app is “damaged”.</p>
+    <p><code>xattr -cr /Applications/RightThere.app</code></p>
     <p>Only open a file you got from the release page of this project, and compare its checksum.</p>
   </div>
 </div>

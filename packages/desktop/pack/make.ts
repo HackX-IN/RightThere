@@ -5,6 +5,7 @@
  * into JavaScript. It keeps its place in the folders, because it finds its icons, migrations and web
  * pages from there. Packages from npm that hold native code or data files are copied as they are.
  */
+import { execFileSync } from "node:child_process";
 import {
   cpSync,
   existsSync,
@@ -180,8 +181,6 @@ console.log(`App: ${folder}`);
 // by asking the app to be plain Node, or to open a debugger.
 await flipFuses(join(folder, process.platform === "darwin" ? "RightThere.app" : "RightThere.exe"), {
   version: FuseVersion.V1,
-  // A change to the binary voids the signature that Apple silicon asks of every program.
-  resetAdHocDarwinSignature: process.platform === "darwin" && process.arch === "arm64",
   [FuseV1Options.RunAsNode]: false,
   [FuseV1Options.EnableNodeOptionsEnvironmentVariable]: false,
   [FuseV1Options.EnableNodeCliInspectArguments]: false,
@@ -191,6 +190,12 @@ if (process.platform === "darwin") {
   // The window that opens from the disk image: drag the app onto the Applications folder.
   const { createDMG } = await import("electron-installer-dmg");
   const app = join(folder, "RightThere.app");
+  // Without an Apple certificate, one ad-hoc signature over the whole bundle, put on after the last
+  // change to it, is what keeps Apple silicon from calling the app damaged.
+  execFileSync("codesign", ["--force", "--deep", "--sign", "-", app], { stdio: "inherit" });
+  execFileSync("codesign", ["--verify", "--deep", "--strict", "--verbose=2", app], {
+    stdio: "inherit",
+  });
   await createDMG({
     appPath: app,
     name: `RightThere-${version}-${process.arch}`,
@@ -204,6 +209,12 @@ if (process.platform === "darwin") {
     contents: [
       { x: 182, y: 270, type: "file", path: app },
       { x: 476, y: 270, type: "link", path: "/Applications" },
+      {
+        x: 329,
+        y: 455,
+        type: "file",
+        path: join(import.meta.dirname, "READ ME - How to Open.txt"),
+      },
     ],
   });
 }

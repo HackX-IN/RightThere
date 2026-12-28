@@ -21,8 +21,8 @@ anything.
 The files were replaced on 28 December 2026. If you installed 0.9.0 on 27 December, install it again
 to get the triggers, the meeting account and the drop area for files.
 
-- The installers are **not signed**. Windows: choose "More info", then "Run anyway". macOS: open the
-  app once, then allow it under System Settings, Privacy & Security.
+- The installers are **not signed**. Windows: choose "More info", then "Run anyway". macOS: see
+  "Install on macOS" below.
 - Hosting on a real server has not been tried yet.
 - One bot per meeting, in Google Meet only.
 - Calendar, Slack and GitHub triggers have not been tried with real accounts yet.

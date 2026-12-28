@@ -13,6 +13,7 @@ downloads were replaced on 28 December with these additions:
   out for now; a bot can still listen to one next to you.
 - Triggers start from ready workflows, show each bot at work, and can be tried at once.
 - Files dragged over the window show where they go, how many fit, and which bots get them.
+- The Mac disk image says how to open the app the first time, and the app is signed ad-hoc as a whole.
 
 From the start:
 
