@@ -29,8 +29,12 @@ interface App {
 export class Choices {
   readonly #app: App;
 
-  constructor(app: App) {
+  /** Installed from the Microsoft Store, where only Windows itself can add it to the start. */
+  readonly #store: boolean;
+
+  constructor(app: App, store = false) {
     this.#app = app;
+    this.#store = store;
   }
 
   read() {
@@ -38,7 +42,8 @@ export class Choices {
       loginProgram(process.execPath, [HIDDEN]),
     );
     // While it is not installed, the computer would start plain Electron.
-    return { ...this.#saved(), login, canLogin: this.#app.isPackaged };
+    const canLogin = this.#app.isPackaged && !this.#store;
+    return { ...this.#saved(), login, canLogin, store: this.#store };
   }
 
   save({ login, ...change }: z.infer<typeof changedChoices>): void {
@@ -50,7 +55,7 @@ export class Choices {
       });
       renameSync(`${file}.new`, file);
     }
-    if (login !== undefined && this.#app.isPackaged) {
+    if (login !== undefined && this.#app.isPackaged && !this.#store) {
       this.#app.setLoginItemSettings({
         openAtLogin: login,
         ...loginProgram(process.execPath, [HIDDEN]),

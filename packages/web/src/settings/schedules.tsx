@@ -62,7 +62,11 @@ function WhileOpen() {
         <SettingsSwitchRow
           label="Start with the computer"
           description={
-            own.canLogin ? "Opens when you sign in." : "Works once RightThere is installed."
+            own.store
+              ? "Turn it on in Windows Settings, under Apps, then Startup."
+              : own.canLogin
+                ? "Opens when you sign in."
+                : "Works once RightThere is installed."
           }
           checked={own.login}
           disabled={choose.isPending || !own.canLogin}

@@ -41,7 +41,9 @@ let window: BrowserWindow | undefined;
 let current: Current | undefined;
 let quitting = false;
 let tray: Tray | undefined;
-const choices = new Choices(app);
+/** Running as the package from the Microsoft Store. */
+const fromStore = process.windowsStore === true;
+const choices = new Choices(app, fromStore);
 /** Started by the computer itself, not by the owner. */
 const startedHidden = process.argv.includes(HIDDEN) && choices.read().background;
 let awake: number | undefined;
@@ -56,7 +58,10 @@ function stayAwake(on: boolean): void {
 const server = new LocalServer(() => void afterCrash(), stayAwake);
 
 // Windows shows notifications and groups windows by this. The installer gives the shortcut the same.
-if (process.platform === "win32") app.setAppUserModelId("com.squirrel.rightthere.RightThere");
+// A Store package brings its own, and another one would break its notifications.
+if (process.platform === "win32" && !fromStore) {
+  app.setAppUserModelId("com.squirrel.rightthere.RightThere");
+}
 
 const installing =
   process.platform === "win32" &&
@@ -214,7 +219,8 @@ async function start(): Promise<void> {
   const updates = new Updates({
     file: join(app.getPath("userData"), "updates.json"),
     version: app.getVersion(),
-    enabled: () => choices.read().updates,
+    // The Store updates its own apps.
+    enabled: () => !fromStore && choices.read().updates,
   });
   // Looked at every hour, for an app that runs for days. It asks GitHub once a day at most.
   setInterval(() => void updates.check(), 60 * 60 * 1000).unref();
@@ -239,7 +245,8 @@ async function start(): Promise<void> {
     showTray();
     const { zoom, ...rest } = choices.read();
     window?.webContents.setZoomFactor(zoom);
-    return { zoom, ...rest };
+    // Without it the page offers no check for new versions.
+    return { zoom, ...rest, ...(fromStore && { updates: undefined }) };
   });
   showTray();
 
