@@ -41,6 +41,8 @@ Go through this in order for each version. Stop at the first step that fails.
       `packages/desktop/package.json`, and push the tag. The **Installers** workflow builds the Windows
       and macOS files and publishes the release with them, the notes and their checksums. Started by
       hand from the Actions tab it only builds.
+- [ ] The website's download buttons point at this version's files: a new version number goes to
+      `main` together with its tag, or they lead nowhere until the release exists.
 - [ ] It must stay a full release, not a draft or a pre-release: the app asks only for the latest one.
 - [ ] If the repository moves, change `REPOSITORY` in `packages/desktop/src/updates.ts` and `REPO` in
       `website/make.ts`.

@@ -11,6 +11,13 @@ for (const button of document.querySelectorAll("[data-copy]")) {
   });
 }
 
+// The file downloads and the page stays: go to the steps that open it.
+document.querySelector("[data-mac]")?.addEventListener("click", () => {
+  setTimeout(() => {
+    location.hash = "macos";
+  }, 300);
+});
+
 const search = document.querySelector("[data-search]");
 search?.addEventListener("input", () => {
   const words = search.value.trim().toLowerCase();

@@ -1,6 +1,13 @@
 # Changes
 
-The version is `X.Y.Z`. Before 1.0.0, a new `Y` may change how things work.
+The version is `X.Y.Z`. A new `X` may change how things work; `Y` adds, `Z` fixes.
+
+## 1.0.0
+
+The first official release, on 28 December 2026. It is 0.9.0 with these changes:
+
+- The Mac app is signed ad-hoc as a whole, and the disk image says how to open it the first time.
+- The website downloads the installers directly and shows the steps for a Mac.
 
 ## 0.9.0, beta
 
@@ -13,7 +20,6 @@ downloads were replaced on 28 December with these additions:
   out for now; a bot can still listen to one next to you.
 - Triggers start from ready workflows, show each bot at work, and can be tried at once.
 - Files dragged over the window show where they go, how many fit, and which bots get them.
-- The Mac disk image says how to open the app the first time, and the app is signed ad-hoc as a whole.
 
 From the start:
 

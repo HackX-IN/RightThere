@@ -28,7 +28,7 @@ computer, or on your own server.
 ## Download and install
 
 Get the installer for Windows (64-bit) or macOS (Apple Silicon) from the
-[latest release](https://github.com/HackX-IN/RightThere/releases/latest). It is a beta and the
+[latest release](https://github.com/HackX-IN/RightThere/releases/latest). The
 installers are not signed, so your system warns you:
 
 - **Windows:** "More info", then "Run anyway".

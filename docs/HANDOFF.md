@@ -8,9 +8,9 @@ Snapshot of the work. Rewrite it with the `handoff` skill; do not append to it.
   "READ ME - How to Open" (`pack/make.ts`, `scripts/build-dmg.sh`); the Installers workflow publishes the
   `.sha256` too and adds `docs/install-macos.md` to the release. Built and checked on the owner's Mac;
   the workflow has not run with this, and the first-open steps were not tried on a downloaded copy.
-- **0.9.0 stays the version.** On 28 December the tag `v0.9.0` was moved to the newest code, so that the
-  Installers workflow replaces the files of the GitHub release. Check the release's file dates before
-  relying on it. The same code is installed on the owner's PC.
+- **1.0.0** is the version (28 December): `v1.0.0` is released by the Installers workflow. The Mac app
+  is signed ad-hoc and the image carries "READ ME - How to Open" (`pack/make.ts`, `scripts/build-dmg.sh`);
+  the website downloads the installers directly. Not tried: the released installers on a clean PC or Mac.
 - 28 December: a bot joins Google Meet only. ClickUp SyncUps are taken out (decision 65); the
   code is in `0c59456`. ClickUp as a connected app stays.
 - 28 December, pushed: a drop area for dragged files; one Google account for meetings (decision 62); triggers

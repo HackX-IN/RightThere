@@ -53,8 +53,19 @@ const peeker = (name: string) => {
   );
   return art.replace(/_R_\w*?_/g, (id) => `${name}${id}`);
 };
+// The systems' marks, for the download buttons. Simple Icons has no Windows one: four squares do.
+const marks = await load("simple-icons");
+const siApple = marks.siApple ?? marks.default.siApple;
+const PLATFORMS: Record<string, string> = {
+  apple: siApple.path,
+  windows: "M0 0h11.4v11.4H0zM12.6 0H24v11.4H12.6zM0 12.6h11.4V24H0zM12.6 12.6H24V24H12.6z",
+};
 /** Only the mark: the app's own box around it is styled by classes that the site does not have. */
 const logo = (id: string): string => {
+  const path = PLATFORMS[id];
+  if (path) {
+    return `<svg class="icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="${path}"/></svg>`;
+  }
   const svg = render(createElement(AppLogo, { id })).replace(/^<span[^>]*>|<\/span>$/g, "");
   return svg.includes('class="')
     ? svg.replace('class="', 'class="icon ')
@@ -162,6 +173,15 @@ for (const { file, title } of pages) {
     .replace(/\{\{logo:(\w+)\}\}/g, (_, id: string) => logo(id))
     .replaceAll("{{apps}}", () => apps)
     .replaceAll("{{changelog}}", changelog)
+    // The installers themselves, so a click downloads. The release of this version must exist.
+    .replaceAll(
+      "{{windows}}",
+      `${REPO}/releases/download/v{{version}}/RightThere-{{version}}-setup.exe`,
+    )
+    .replaceAll(
+      "{{mac}}",
+      `${REPO}/releases/download/v{{version}}/RightThere-{{version}}-arm64.dmg`,
+    )
     .replaceAll("{{version}}", version)
     .replaceAll("{{repo}}", REPO);
   writeFileSync(join(out, `${file}.html`), layout(file, title, body));
