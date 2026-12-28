@@ -1,4 +1,5 @@
 # Builds the installers. Started by hand it only builds them; a version tag also publishes a release.
+# A tag that moved replaces the files and notes of its release.
 name: Installers
 on:
   workflow_dispatch:
@@ -78,5 +79,11 @@ jobs:
             (cd files && sha256sum *)
             echo '```'
           } >> notes.md
-          gh release create "$GITHUB_REF_NAME" files/* --verify-tag --latest \
-            --title "RightThere $version, beta" --notes-file notes.md
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" files/* --clobber
+            gh release edit "$GITHUB_REF_NAME" --verify-tag --latest \
+              --title "RightThere $version, beta" --notes-file notes.md
+          else
+            gh release create "$GITHUB_REF_NAME" files/* --verify-tag --latest \
+              --title "RightThere $version, beta" --notes-file notes.md
+          fi

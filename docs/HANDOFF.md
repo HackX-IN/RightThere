@@ -4,16 +4,20 @@ Snapshot of the work. Rewrite it with the `handoff` skill; do not append to it.
 
 ## Now
 
-- **0.9.0 is the version being refined; the owner does not count it as released.** GitHub does show a public
-  release `v0.9.0` of 27 December, without anything below. After the owner's tests its files are to be
-  replaced (ask first). The build that joins Google Meet only is installed on the owner's PC.
+- **0.9.0 stays the version.** On 28 December the tag `v0.9.0` was moved to the newest code, so that the
+  Installers workflow replaces the files of the GitHub release. Check the release's file dates before
+  relying on it. The same code is installed on the owner's PC.
 - 28 December: a bot joins Google Meet only. ClickUp SyncUps are taken out (decision 65); the
   code is in `0c59456`. ClickUp as a connected app stays.
 - 28 December, pushed: a drop area for dragged files; one Google account for meetings (decision 62); triggers
   on calendar, Slack, GitHub, a page or feed and a folder (decision 63, `trigger-sources.ts`); ready workflows,
   a live flow and "Try it now" (decision 64). Pages and feeds were read from the real internet. **Not tried
   for real:** reading the account's address, and the calendar, Slack and GitHub look-ups, whose names come
-  from Composio's docs. Mac not run. The product video still says "change anything" and is not published.
+  from Composio's docs. Mac not run.
+- Product video on the owner's channel: the first upload, https://youtu.be/ZaYGtEKNWrA, has a sound fault in
+  the right ear. The corrected one is https://youtu.be/z7MuLtzYVIQ. Four Shorts link to it and go public on
+  30 December and 1, 3 and 5 January, 19:30 in India. Videos, posts and pictures are only on the owner's PC
+  (`brag-output/`, ignored by git).
 - Looked at and put off: a bot that talks in Zoom, Teams and Slack through the owner's own app. It needs a
   virtual microphone that users install themselves; listening works without one.
 - 27 December: the repository is public. `v0.9.0` is released by the Installers workflow on its tag,

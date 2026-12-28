@@ -2,7 +2,10 @@
 
 The version is `X.Y.Z`. Before 1.0.0, a new `Y` may change how things work.
 
-## Not released yet
+## 0.9.0, beta
+
+The first version meant for other people. Released on 27 December 2026. The
+downloads were replaced on 28 December with these additions:
 
 - Triggers also start on a calendar event that is near, a Slack message, a GitHub issue or pull
   request, a web page or feed that changes, and a new file in a folder.
@@ -11,9 +14,7 @@ The version is `X.Y.Z`. Before 1.0.0, a new `Y` may change how things work.
 - Triggers start from ready workflows, show each bot at work, and can be tried at once.
 - Files dragged over the window show where they go, how many fit, and which bots get them.
 
-## 0.9.0, beta
-
-The first version meant for other people. Released on 27 December 2026.
+From the start:
 
 - Meetings: replies come sooner, the bot shows no drawn face or name, and follow-ups reach Telegram.
 - Several bots with their own role, memory, skills, library, model and voice; group chats.
