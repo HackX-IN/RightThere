@@ -8,7 +8,7 @@ export const COMPOSIO = {
   address: "https://connect.composio.dev/mcp",
   /** Without `offline_access` the sign-in lapses after a while and cannot be renewed. */
   scope: "openid profile email offline_access",
-  help: "Composio is a company of its own. What your bots read and send through it passes through its servers, and it keeps your sign-ins to those apps there. Running an action always asks you first.",
+  help: "Composio is a company of its own. What your bots read and send through it passes through its servers, and it keeps your sign-ins to those apps there. Sending and deleting always ask you first.",
   /** Shown before the sign-in. */
   steps: [
     "Press Continue. Your browser opens Composio.",
@@ -26,6 +26,16 @@ export const COMPOSIO = {
 
 export const isComposio = ({ kind, target }: { kind: string; target: string }): boolean =>
   kind === "mcp" && target === COMPOSIO.address;
+
+/** What a trigger may look for in an app. These only read. */
+export const APP_LOOKS = {
+  email: "GMAIL_FETCH_EMAILS",
+  calendar: "GOOGLECALENDAR_EVENTS_LIST",
+  slack: "SLACK_SEARCH_MESSAGES",
+  github: "GITHUB_SEARCH_ISSUES_AND_PULL_REQUESTS",
+} as const;
+export type Look = keyof typeof APP_LOOKS;
+export const isLook = (kind: string): kind is Look => Object.hasOwn(APP_LOOKS, kind);
 
 /** Composio's one tool that runs actions it is named, so what it does is in its arguments. */
 const RUNS_ACTIONS = /multi_execute/i;

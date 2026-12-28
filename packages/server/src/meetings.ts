@@ -6,7 +6,7 @@ import type { Hearing } from "./ears.ts";
 import type { Events } from "./events.ts";
 import type { Listening } from "./listening.ts";
 import type { JoinMeeting, MeetingRoom } from "./meet.ts";
-import type { MeetingAccounts } from "./meeting-account.ts";
+import type { BotAccount } from "./meeting-account.ts";
 import { readMeetingLink } from "./meeting-link.ts";
 import { outside } from "./outside.ts";
 import { readOwner } from "./owner.ts";
@@ -149,8 +149,8 @@ type Bot = typeof bots.$inferSelect;
 export interface MeetingParts {
   /** Told when a bot starts being in a meeting, and when the last one is out. */
   busy?(on: boolean): void;
-  /** The bot's own accounts, one for each kind of meeting. */
-  accounts?: MeetingAccounts;
+  /** The one account that the bots join with. */
+  account?: BotAccount;
   db: Db;
   chat: Chat;
   events: Events;
@@ -305,8 +305,8 @@ export class Meetings {
   }
 
   /** The account page of the settings works on this. */
-  get accounts(): MeetingAccounts | undefined {
-    return this.#parts.accounts;
+  get account(): BotAccount | undefined {
+    return this.#parts.account;
   }
 
   add(input: z.infer<typeof meetingFields>): string {
@@ -1184,8 +1184,12 @@ export function meetingTools(all: () => Meetings): ToolSource {
     refusal: (tool, input) => {
       if (tool !== "join") return undefined;
       const link = readMeetingLink(String(input.url ?? ""));
-      if ("site" in link && all().accounts?.[link.site].state().signedIn) return undefined;
-      return "A bot can join Google Meet and ClickUp SyncUps only, once the owner signed in the matching account. Put the sign-in button for it on a line of its own: [Sign in to Google](#setup-meet) for Meet, [Sign in to ClickUp](#setup-clickup) for a SyncUp. Zoom and Teams are not supported. For another app, tell the owner to choose Listen to a meeting from the + button: they join, and you listen on their computer.";
+      const account = all().account;
+      if ("site" in link && account?.canJoin(link.site)) return undefined;
+      if ("site" in link && account?.state().added) {
+        return "ClickUp wants the owner to sign you in once. Put this button on a line of its own: [Sign in to ClickUp](#setup-clickup). Then they ask you again.";
+      }
+      return "A bot can join Google Meet and ClickUp SyncUps only, once the owner added your one account. Put the button for it on a line of its own: [Add the account](#setup-meet). Zoom, Teams and Slack are not joined: there, tell the owner to choose Listen to a meeting from the + button. They join, and you listen on their computer, without any account.";
     },
     call: async (tool, input, _signal, botId) => {
       if (tool === "join") {

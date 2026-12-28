@@ -79,20 +79,20 @@ export const voiceRoutes = {
 
 export const meetingRoutes = {
   list: base.handler(({ context: { meetings } }) => meetings.list()),
-  /** The accounts that the bot joins meetings with. */
-  accounts: base.handler(({ context: { meetings } }) => {
-    const none = { signedIn: false, signingIn: false };
-    return {
-      meet: meetings.accounts?.meet.state() ?? none,
-      clickup: meetings.accounts?.clickup.state() ?? none,
-    };
-  }),
+  /** The one account that the bots join meetings with. */
+  account: base.handler(
+    ({ context: { meetings } }) =>
+      meetings.account?.state() ?? {
+        signingIn: false,
+        name: "",
+        added: false,
+        stuck: [],
+      },
+  ),
   signIn: base
-    .input(z.object({ site: z.enum(["meet", "clickup"]) }))
-    .handler(({ context: { meetings }, input }) => meetings.accounts?.[input.site].signIn()),
-  signOut: base
-    .input(z.object({ site: z.enum(["meet", "clickup"]) }))
-    .handler(({ context: { meetings }, input }) => meetings.accounts?.[input.site].signOut()),
+    .input(z.object({ site: z.enum(["meet", "clickup"]).optional() }))
+    .handler(({ context: { meetings }, input }) => meetings.account?.signIn(input.site)),
+  removeAccount: base.handler(({ context: { meetings } }) => meetings.account?.remove()),
   add: base
     .input(meetingFields)
     .handler(({ context: { meetings }, input }) => ({ id: meetings.add(input) })),

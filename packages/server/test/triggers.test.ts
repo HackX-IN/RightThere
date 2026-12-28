@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { COMPOSIO } from "../src/app-catalog.ts";
 import { bots, botToolSources, memories, toolSources, tools } from "../src/schema.ts";
 import type { ToolSource } from "../src/tool-source.ts";
-import { MAX_RUNS_PER_DAY, readMails } from "../src/triggers.ts";
+import { readLook } from "../src/trigger-sources.ts";
+import { MAX_RUNS_PER_DAY } from "../src/triggers.ts";
 import { HOST, start } from "./helpers.ts";
 
 const call = (world: ReturnType<typeof start>, path: string, body = "", headers = {}) =>
@@ -217,12 +218,12 @@ describe("email triggers", () => {
 
   it("reads the mail out of an answer, and notices a failure", () => {
     expect(
-      readMails('Result: {"data":{"messages":[{"messageId":"a","sender":"kim@x.io"}]}}'),
-    ).toEqual([{ id: "a", from: "kim@x.io", subject: "", at: "", preview: "" }]);
-    expect(() => readMails('{"successful":false,"error":"No connection"}')).toThrow(
+      readLook("email", 'Result: {"data":{"messages":[{"messageId":"a","sender":"kim@x.io"}]}}'),
+    ).toMatchObject([{ id: "a", shown: { from: "kim@x.io", subject: "" } }]);
+    expect(() => readLook("email", '{"successful":false,"error":"No connection"}')).toThrow(
       "No connection",
     );
-    expect(() => readMails("nothing")).toThrow("could not be read");
+    expect(() => readLook("email", "nothing")).toThrow("could not be read");
   });
 });
 

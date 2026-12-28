@@ -102,7 +102,7 @@ const pages = [
   { file: "privacy", title: "Privacy · RightThere" },
 ];
 const DESCRIPTION =
-  "A free, open-source AI teammate for macOS and Windows. Bots that chat, remember, work in your apps and ask before they change anything.";
+  "A free, open-source AI teammate for macOS and Windows. Bots that chat, remember, work in your apps and ask before they send, delete or publish anything.";
 
 const nav = (current: string) =>
   ["download", "docs", "integrations", "changelog"]

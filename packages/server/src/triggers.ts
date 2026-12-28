@@ -1,20 +1,36 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { and, asc, count, desc, eq, gt, gte, inArray } from "drizzle-orm";
 import { z } from "zod";
+import { APP_LOOKS, isLook } from "./app-catalog.ts";
 import type { Chat } from "./chat.ts";
 import type { Db } from "./db.ts";
 import type { Events } from "./events.ts";
 import { approvals, bots, messages, triggerRuns, triggers } from "./schema.ts";
 import { type Toolbox, ToolboxError } from "./toolbox.ts";
+import {
+  type Fetch,
+  type Found,
+  LOOK_NAMES,
+  lookAtPage,
+  lookInFolder,
+  lookInput,
+  readLook,
+  watchable,
+  withWords,
+} from "./trigger-sources.ts";
 
 const CHECK_MS = 5 * 60_000;
+/** Somebody else's website is asked less often. */
+const PAGE_MS = 15 * 60_000;
 const LOOK_TIMEOUT_MS = 60_000;
 const MAX_TRIGGERS = 50;
 /** So a sender that loops cannot use up the owner's plan. */
 export const MAX_RUNS_PER_DAY = 50;
 const MAX_EVENT_CHARS = 16_000;
-const MAX_PREVIEW_CHARS = 600;
-const MAX_MAILS = 10;
+/** How many new files are opened to look for the words of a condition. */
+const MAX_READ = 50;
+/** How many new things one run is about. */
+const MAX_SHOWN = 10;
 const MAX_SEEN = 200;
 /** Bots after the first one. */
 const MAX_STEPS = 4;
@@ -29,69 +45,22 @@ const fields = z.object({
     .max(MAX_STEPS)
     .default([]),
 });
+const account = z.string().max(120).nullable().default(null);
+const search = z.string().trim().max(200);
+const webAddress = z
+  .url({ protocol: /^https?$/, error: "Give a web address that starts with https://." })
+  .max(1000);
 export const triggerFields = z.discriminatedUnion("kind", [
   fields.extend({ kind: z.literal("webhook") }),
-  fields.extend({
-    kind: z.literal("email"),
-    account: z.string().max(120).nullable().default(null),
-    query: z.string().trim().max(200).default(""),
-  }),
+  fields.extend({ kind: z.literal("email"), account, query: search.default("") }),
+  fields.extend({ kind: z.literal("calendar"), account, query: z.enum(["10", "30", "60"]) }),
+  fields.extend({ kind: z.literal("slack"), account, query: search.min(1) }),
+  fields.extend({ kind: z.literal("github"), account, query: search.min(1) }),
+  fields.extend({ kind: z.literal("page"), query: webAddress }),
+  fields.extend({ kind: z.literal("folder"), query: z.string().trim().min(1).max(1000) }),
 ]);
 type Fields = z.infer<typeof triggerFields>;
 type Row = typeof triggers.$inferSelect;
-
-export interface Mail {
-  id: string;
-  from: string;
-  subject: string;
-  at: string;
-  preview: string;
-}
-
-const word = (value: unknown, most = 300): string =>
-  typeof value === "string" ? value.slice(0, most) : "";
-
-/**
- * Reads what Composio answered. Its exact shape is not published, so it is searched rather than
- * expected: a mail is an object with a message id.
- */
-export function readMails(text: string): Mail[] {
-  const mails = new Map<string, Mail>();
-  const walk = (node: unknown, depth: number): void => {
-    if (depth > 12 || node === null || typeof node !== "object") return;
-    if (Array.isArray(node)) {
-      for (const one of node) walk(one, depth + 1);
-      return;
-    }
-    const fields = node as Record<string, unknown>;
-    if (fields.successful === false) throw new ToolboxError(word(fields.error) || "Gmail failed.");
-    const id = word(fields.messageId) || word(fields.message_id);
-    if (id) {
-      const preview = (fields.preview ?? {}) as Record<string, unknown>;
-      mails.set(id, {
-        id,
-        from: word(fields.sender) || word(fields.from),
-        subject: word(fields.subject) || word(preview.subject),
-        at: word(fields.messageTimestamp),
-        preview:
-          word(preview.body, MAX_PREVIEW_CHARS) ||
-          word(fields.snippet, MAX_PREVIEW_CHARS) ||
-          word(fields.messageText, MAX_PREVIEW_CHARS),
-      });
-      return;
-    }
-    for (const value of Object.values(fields)) walk(value, depth + 1);
-  };
-  const start = text.indexOf("{");
-  let answer: unknown;
-  try {
-    answer = JSON.parse(text.slice(start, text.lastIndexOf("}") + 1));
-  } catch {
-    throw new ToolboxError("Gmail gave an answer that could not be read.");
-  }
-  walk(answer, 0);
-  return [...mails.values()];
-}
 
 /** Whether what arrived holds one of the words, or none are asked for. */
 export function matches(text: string, only: string): boolean {
@@ -120,14 +89,27 @@ export class Triggers {
   readonly #origin: () => string;
   #timer: NodeJS.Timeout | undefined;
   #looking = false;
+  /** When each page was last asked for. */
+  readonly #asked = new Map<string, number>();
+  readonly #dataDir: string;
+  readonly #fetch: Fetch | undefined;
   readonly #stopped = new AbortController();
 
-  constructor(db: Db, chat: Chat, events: Events, toolbox: Toolbox, origin: () => string) {
+  constructor(
+    db: Db,
+    chat: Chat,
+    events: Events,
+    toolbox: Toolbox,
+    origin: () => string,
+    { dataDir, fetch }: { dataDir: string; fetch?: Fetch },
+  ) {
     this.#db = db;
     this.#chat = chat;
     this.#events = events;
     this.#toolbox = toolbox;
     this.#origin = origin;
+    this.#dataDir = dataDir;
+    this.#fetch = fetch;
     chat.whenDone((messageId) => {
       try {
         this.#goOn(messageId);
@@ -147,16 +129,20 @@ export class Triggers {
     this.#stopped.abort();
   }
 
-  /** Without the hash of a key and the list of mail ids, which the page has no use for. */
+  /** Without the hash of a key and the list of what was seen, which the page has no use for. */
   list() {
-    return this.#rows().map(({ secretHash, seen, ...row }) => row);
+    return this.#rows().map(({ secretHash, seen, ...row }) => ({
+      ...row,
+      last: this.runs(row.id, 1)[0] ?? null,
+    }));
   }
 
-  runs(triggerId: string) {
+  runs(triggerId: string, most = 50) {
     return this.#db
       .select({
         id: triggerRuns.id,
         at: triggerRuns.at,
+        step: triggerRuns.step,
         messageId: triggerRuns.messageId,
         threadId: messages.threadId,
         status: messages.status,
@@ -165,13 +151,13 @@ export class Triggers {
       .leftJoin(messages, eq(messages.id, triggerRuns.messageId))
       .where(eq(triggerRuns.triggerId, triggerId))
       .orderBy(desc(triggerRuns.id))
-      .limit(50)
+      .limit(most)
       .all();
   }
 
-  add(input: Fields): { id: string; address: string | null } {
+  async add(given: Fields): Promise<{ id: string; address: string | null }> {
+    const input = await this.#checked(given);
     if (this.#rows().length >= MAX_TRIGGERS) throw new ToolboxError("There are too many triggers.");
-    this.#requireBots(input);
     const key = input.kind === "webhook" ? randomBytes(24).toString("base64url") : null;
     const { id } = this.#db
       .insert(triggers)
@@ -183,32 +169,35 @@ export class Triggers {
     return { id, address: key && this.#address(id, key) };
   }
 
-  update(id: string, input: Fields): void {
+  async update(id: string, given: Fields): Promise<void> {
+    const input = await this.#checked(given);
     const old = this.#require(id);
     if (old.kind !== input.kind) throw new ToolboxError("A trigger keeps its kind.");
-    this.#requireBots(input);
     const others = String(membersOf(input)) !== String(membersOf(old));
-    // Another search or account finds other mail, which is not new.
-    const other =
-      input.kind === "email" && (input.query !== old.query || input.account !== old.account);
+    const query = "query" in input ? input.query : "";
+    const account = "account" in input ? input.account : null;
+    // Another search or account finds other things, which are not new.
+    const other = query !== old.query || account !== old.account;
     this.#save(id, {
       botId: input.botId,
       title: input.title,
       task: input.task,
       only: input.only,
       steps: input.steps,
-      ...(input.kind === "email" && { account: input.account, query: input.query }),
+      ...{ account, query },
       ...((other || input.botId !== old.botId) && { seen: null, problem: null }),
       // Its chat holds the bots of the flow, so other bots need another chat.
       ...(others && { threadId: null }),
     });
+    this.#asked.delete(id);
     this.#events.changed();
-    if (input.kind === "email") void this.check();
+    void this.check();
   }
 
   setOn(id: string, on: boolean): void {
     this.#require(id);
-    // Mail that came while it was off is not new when it is turned on again.
+    // What came while it was off is not new when it is turned on again.
+    this.#asked.delete(id);
     this.#save(id, { on, ...(on && { seen: null, problem: null }) });
     this.#events.changed();
     if (on) void this.check();
@@ -227,6 +216,27 @@ export class Triggers {
     this.#events.changed();
   }
 
+  /** Runs it now with the newest thing there is, seen or not, so that the owner can watch it work. */
+  async tryOut(id: string): Promise<void> {
+    const row = this.#require(id);
+    if (!row.on) throw new ToolboxError("Turn it on first.");
+    let event = "(You started this to try it. A real call brings its own content.)";
+    if (row.kind !== "webhook") {
+      this.#asked.delete(id);
+      const signal = AbortSignal.any([this.#stopped.signal, AbortSignal.timeout(LOOK_TIMEOUT_MS)]);
+      const looked = await this.#find(row, row.botId, signal, true);
+      const newest = looked?.found[0];
+      if (!looked || !newest) throw new ToolboxError("There is nothing to try it with yet.");
+      const { shown } = row.kind === "folder" ? await withWords(row.query, newest) : newest;
+      const bot = this.#db.select().from(bots).where(eq(bots.id, row.botId)).get();
+      this.#toolbox.noteLook(bot?.name ?? "", looked.source, looked.tool);
+      event = JSON.stringify([shown], null, 1).slice(0, MAX_EVENT_CHARS);
+    }
+    const now = this.#require(id);
+    if (!now.on || !this.#free(now)) throw new ToolboxError("It is still busy. Try again later.");
+    this.#run(now, event);
+  }
+
   /** What a call to a webhook's address gets back. A wrong key and no trigger look the same. */
   fire(id: string, key: string, body: string): 202 | 404 | 429 {
     const row = this.#db.select().from(triggers).where(eq(triggers.id, id)).get();
@@ -238,13 +248,13 @@ export class Triggers {
     return 202;
   }
 
-  /** Looks for new mail for every email trigger, one after another. */
+  /** Looks for news for every trigger that has to look, one after another. */
   async check(): Promise<void> {
     if (this.#looking) return;
     this.#looking = true;
     try {
       for (const row of this.#rows()) {
-        if (row.kind !== "email" || !row.on || this.#stopped.signal.aborted) continue;
+        if (row.kind === "webhook" || !row.on || this.#stopped.signal.aborted) continue;
         try {
           await this.#look(row);
         } catch (error) {
@@ -260,42 +270,76 @@ export class Triggers {
   async #look(row: Row): Promise<void> {
     const bot = this.#db.select().from(bots).where(eq(bots.id, row.botId)).get();
     if (!bot) return;
-    const answer = await this.#toolbox.findEmails(
-      bot.id,
-      row.account,
-      `in:inbox newer_than:2d ${row.query}`.trim(),
-      AbortSignal.any([this.#stopped.signal, AbortSignal.timeout(LOOK_TIMEOUT_MS)]),
+    const signal = AbortSignal.any([this.#stopped.signal, AbortSignal.timeout(LOOK_TIMEOUT_MS)]);
+    const looked = await this.#find(row, bot.id, signal);
+    if (!looked) return;
+    const { source, tool, found } = looked;
+    const known = this.#db.select().from(triggers).where(eq(triggers.id, row.id)).get()?.seen;
+    const seen = new Set(known ?? []);
+    const added = known ? found.filter(({ id }) => !seen.has(id)) : [];
+    // The words of a file are read only once it is known to be new.
+    const read = await Promise.all(
+      added.map((one, at) =>
+        row.kind === "folder" && at < MAX_READ ? withWords(row.query, one) : one,
+      ),
     );
-    if (answer.status !== "done") {
-      throw new ToolboxError(`Gmail could not be checked: ${answer.result.slice(0, 300)}`);
-    }
-    const mails = readMails(answer.result);
-    // The owner may have changed or removed it while Gmail was answering.
+    // The owner may have changed, stopped or removed it in the meantime.
     const now = this.#db.select().from(triggers).where(eq(triggers.id, row.id)).get();
     if (!now?.on || now.query !== row.query || now.account !== row.account) return;
     if (now.botId !== row.botId) return;
     this.#tell(now, null);
-    const seen = new Set(now.seen ?? []);
+    // Turned off and on again, everything that is there counts as known.
     const fresh = now.seen
-      ? mails.filter(
-          (mail) =>
-            !seen.has(mail.id) && matches(`${mail.from} ${mail.subject} ${mail.preview}`, now.only),
-        )
+      ? read.filter(({ shown }) => matches(Object.values(shown).join(" "), now.only))
       : [];
-    // While a run is open or the day is full, mail stays new and is picked up later.
+    // While a run is open or the day is full, it stays new and is picked up later.
     if (fresh.length > 0 && !this.#free(now)) return;
-    const all = [...new Set([...(now.seen ?? []), ...mails.map(({ id }) => id)])];
+    const ids = found.map(({ id }) => id);
+    // A folder is seen whole each time, so what is gone from it can be forgotten.
+    const all =
+      row.kind === "folder" ? ids : [...new Set([...(now.seen ?? []), ...ids])].slice(-MAX_SEEN);
     this.#db.transaction(() => {
-      this.#save(now.id, { seen: all.slice(-MAX_SEEN) });
+      this.#save(now.id, { seen: all });
       if (fresh.length === 0) return;
-      this.#toolbox.noteEmailRead(bot.name, answer.source);
-      const shown = fresh.slice(0, MAX_MAILS);
+      this.#toolbox.noteLook(bot.name, source, tool);
+      const shown = fresh.slice(0, MAX_SHOWN).map((one) => one.shown);
       const rest = fresh.length - shown.length;
-      this.#run(
-        now,
-        `${JSON.stringify(shown, null, 1)}${rest > 0 ? `\nAnd ${rest} more new mails.` : ""}`,
-      );
+      const more = rest > 0 ? `\nAnd ${rest} more.` : "";
+      this.#run(now, `${JSON.stringify(shown, null, 1).slice(0, MAX_EVENT_CHARS)}${more}`);
     });
+  }
+
+  /** What is there now, or nothing when it is too soon to ask again. */
+  async #find(
+    row: Row,
+    botId: string,
+    signal: AbortSignal,
+    wide = false,
+  ): Promise<{ source: string; tool: string; found: Found[] } | undefined> {
+    if (row.kind === "folder") {
+      return { source: "This computer", tool: "folder", found: await lookInFolder(row.query) };
+    }
+    if (row.kind === "page") {
+      if (Date.now() - (this.#asked.get(row.id) ?? 0) < PAGE_MS) return undefined;
+      this.#asked.set(row.id, Date.now());
+      return {
+        source: "Web",
+        tool: "page",
+        found: await lookAtPage(row.query, signal, this.#fetch),
+      };
+    }
+    if (!isLook(row.kind)) return undefined;
+    const input = lookInput(row.kind, row.query, Date.now(), wide);
+    const answer = await this.#toolbox.look(botId, row.kind, row.account, input, signal);
+    const name = LOOK_NAMES[row.kind];
+    if (answer.status !== "done") {
+      throw new ToolboxError(`${name} could not be checked: ${answer.result.slice(0, 300)}`);
+    }
+    return {
+      source: answer.source,
+      tool: APP_LOOKS[row.kind],
+      found: readLook(row.kind, answer.result, row.query, Date.now(), wide),
+    };
   }
 
   /** Gives the next bot of a flow its turn, once the one before has said its last word. */
@@ -318,6 +362,7 @@ export class Triggers {
         .set({ step: run.step + 1, messageId: id })
         .where(eq(triggerRuns.id, run.id))
         .run();
+      this.#events.changed();
     } catch {
       this.#tell(row, "A bot of this flow is gone. Open it and choose another.");
     }
@@ -402,6 +447,13 @@ export class Triggers {
 
   #address(id: string, key: string): string {
     return `${this.#origin()}/hooks/${id}/${key}`;
+  }
+
+  /** The bots exist, and a folder is written the way the system knows it. */
+  async #checked(input: Fields): Promise<Fields> {
+    this.#requireBots(input);
+    if (input.kind !== "folder") return input;
+    return { ...input, query: await watchable(input.query, this.#dataDir) };
   }
 
   #requireBots(input: Fields): void {

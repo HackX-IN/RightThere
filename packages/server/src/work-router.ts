@@ -50,6 +50,9 @@ export const triggerRoutes = {
   newAddress: base
     .input(z.object({ id }))
     .handler(({ context: { triggers }, input }) => triggers.newAddress(input.id)),
+  tryOut: base
+    .input(z.object({ id: z.uuid() }))
+    .handler(({ context: { triggers }, input }) => triggers.tryOut(input.id)),
   remove: base
     .input(z.object({ id }))
     .handler(({ context: { triggers }, input }) => triggers.remove(input.id)),

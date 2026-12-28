@@ -1,11 +1,11 @@
 import { isComposio } from "@rightthere/server/app-catalog";
 import { useQuery } from "@tanstack/react-query";
-import { ChevronDown, Filter, Mail, Plus, Webhook, X, Zap } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { Filter, Plus, Sparkles, SquarePen, Zap } from "lucide-react";
+import { useState } from "react";
 import { BotAvatar, readLook } from "../bots/avatar.tsx";
 import { api, errorText, useBots, useSave, useTools } from "../lib/api.ts";
+import { desktop } from "../lib/desktop.ts";
 import { separatorTime } from "../lib/time.ts";
-import { AppLogo } from "../ui/app-logo.tsx";
 import { Button } from "../ui/button.tsx";
 import { ConfirmInline } from "../ui/confirm-inline.tsx";
 import { FormField, FormSelect } from "../ui/form.tsx";
@@ -15,40 +15,39 @@ import { Switch } from "../ui/switch.tsx";
 import { Textarea } from "../ui/textarea.tsx";
 import { SettingsCard, SettingsGroup, SettingsRow } from "./rows.tsx";
 import { Subpage } from "./subpage.tsx";
+import {
+  FlowLink,
+  FlowNode,
+  FlowStrip,
+  isLiveRun,
+  KindLogo,
+  type Progress,
+  progressOf,
+} from "./trigger-flow.tsx";
+import {
+  BEFORE,
+  KINDS,
+  type Kind,
+  RECIPES,
+  type Recipe,
+  SOURCES,
+  STATES,
+  type Trigger,
+} from "./trigger-kinds.ts";
 
-type Trigger = Awaited<ReturnType<typeof api.triggers.list>>[number];
-type Kind = Trigger["kind"];
-
-const KINDS = [
-  { value: "email", label: "A new email arrives in Gmail" },
-  { value: "webhook", label: "A program calls a web address" },
-] as const;
-
-const STATES = {
-  queued: { text: "Waiting", dot: "bg-blue" },
-  running: { text: "Running", dot: "bg-blue animate-pulse" },
-  done: { text: "Done", dot: "bg-success" },
-  failed: { text: "Failed", dot: "bg-danger" },
-  stopped: { text: "Stopped", dot: "bg-ink-tertiary" },
-  gone: { text: "Its chat was deleted", dot: "bg-ink-tertiary" },
-};
-
-const about = ({ kind, query, problem, only, steps }: Trigger) => {
-  if (problem) return problem;
-  const when =
-    kind === "webhook"
-      ? "When its address is called"
-      : query
-        ? `New email: ${query}`
-        : "Every new email";
-  const bots = steps.length > 0 ? `, ${steps.length + 1} bots in turn` : "";
-  return `${when}${only ? ", with a condition" : ""}${bots}`;
-};
+const about = ({ kind, query, problem, only }: Trigger) =>
+  problem ?? `${SOURCES[kind].about(query)}${only ? `, if it mentions ${only}` : ""}`;
 
 export function TriggerSettings({ onOpen }: { onOpen: (threadId: string) => void }) {
-  const triggers = useQuery({ queryKey: ["triggers"], queryFn: () => api.triggers.list() });
+  const triggers = useQuery({
+    queryKey: ["triggers"],
+    queryFn: () => api.triggers.list(),
+    // The end of a reply is told about its own chat only.
+    refetchInterval: ({ state }) =>
+      state.data?.some(({ last }) => isLiveRun(last)) ? 1500 : false,
+  });
   const bots = useBots();
-  const [editing, setEditing] = useState<Trigger | "new" | null>(null);
+  const [editing, setEditing] = useState<Trigger | Recipe | "new" | "scratch" | null>(null);
   /** A webhook's address can be read only now, so it stays until the owner has copied it. */
   const [address, setAddress] = useState<string | null>(null);
   const setOn = useSave((next: { id: string; on: boolean }) => api.triggers.setOn(next));
@@ -67,47 +66,77 @@ export function TriggerSettings({ onOpen }: { onOpen: (threadId: string) => void
       <SettingsGroup>
         <SettingsRow
           label="Triggers work only while RightThere is running"
-          description="Gmail is checked every 5 minutes. A web address can be reached from this computer only, unless you run your own server."
+          description="They look every 5 minutes. A web address can be reached from this computer only, unless you run your own server."
         />
       </SettingsGroup>
       {address ? <Address address={address} onDone={() => setAddress(null)} /> : null}
-      {triggers.data?.length === 0 || triggers.isError ? (
+      {triggers.isError ? (
         <SettingsCard>
           <EmptyState
             look={{ kind: "chick", color: "#f7bb32" }}
             icon={Zap}
-            title={triggers.isError ? "Could not load your triggers" : "No triggers yet"}
-            action={add}
-          >
-            Let a bot start when something happens: draft a reply when a client writes.
-          </EmptyState>
+            title="Could not load your triggers"
+          />
         </SettingsCard>
+      ) : triggers.data?.length === 0 ? (
+        <>
+          <SettingsCard>
+            <EmptyState
+              look={{ kind: "chick", color: "#f7bb32" }}
+              icon={Zap}
+              title="Let work start by itself"
+            >
+              Something happens, and your bots take it from there, one after the other. Start with a
+              ready one and change what you like.
+            </EmptyState>
+          </SettingsCard>
+          <Gallery disabled={!bots.data?.length} onPick={setEditing} />
+        </>
       ) : (
-        <SettingsGroup title="Triggers" action={add}>
+        <SettingsGroup title="Triggers" action={add} as="ul">
           {(triggers.data ?? []).map((trigger) => {
-            const bot = bots.data?.find(({ id }) => id === trigger.botId);
+            const { last } = trigger;
+            const state = last && STATES[last.status ?? "gone"];
             return (
-              <div key={trigger.id} className="flex min-h-[58px] items-center gap-3 px-4 py-2">
-                {bot ? <BotAvatar look={readLook(bot.avatar, bot.id)} size={32} /> : null}
-                <button
-                  type="button"
-                  onClick={() => setEditing(trigger)}
-                  className="min-w-0 flex-1 rounded-lg text-start outline-none focus-visible:outline-2 focus-visible:outline-focus"
-                >
-                  <span className="block truncate text-body">{trigger.title}</span>
-                  <span
-                    className={`block text-body-sm ${trigger.problem ? "line-clamp-3 text-danger" : "truncate text-ink-secondary"}`}
+              <li key={trigger.id} className="relative px-4 py-3.5">
+                <div className="flex items-start gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setEditing(trigger)}
+                    // The whole row opens it, and the switch stays a button of its own.
+                    className="min-w-0 flex-1 rounded-lg text-start outline-none after:absolute after:inset-0 focus-visible:outline-2 focus-visible:outline-focus"
                   >
-                    {about(trigger)}
+                    <span className="block truncate text-body font-medium">{trigger.title}</span>
+                    <span
+                      className={`block text-body-sm ${trigger.problem ? "line-clamp-3 text-danger" : "truncate text-ink-secondary"}`}
+                    >
+                      {about(trigger)}
+                    </span>
+                  </button>
+                  <Switch
+                    className="relative z-1 mt-0.5"
+                    aria-label={`${trigger.title} is on`}
+                    checked={trigger.on}
+                    disabled={setOn.isPending}
+                    onCheckedChange={(on) => setOn.mutate({ id: trigger.id, on })}
+                  />
+                </div>
+                <div className="mt-3 flex items-end justify-between gap-3">
+                  <span className={trigger.on ? "" : "opacity-50 saturate-50"}>
+                    <FlowStrip trigger={trigger} bots={bots.data ?? []} />
                   </span>
-                </button>
-                <Switch
-                  aria-label={`${trigger.title} is on`}
-                  checked={trigger.on}
-                  disabled={setOn.isPending}
-                  onCheckedChange={(on) => setOn.mutate({ id: trigger.id, on })}
-                />
-              </div>
+                  <span className="flex shrink-0 items-center gap-1.5 text-body-sm text-ink-secondary">
+                    {state ? (
+                      <>
+                        <span aria-hidden="true" className={`size-2 rounded-full ${state.dot}`} />
+                        {state.text} · {separatorTime(last.at)}
+                      </>
+                    ) : (
+                      "Not run yet"
+                    )}
+                  </span>
+                </div>
+              </li>
             );
           })}
         </SettingsGroup>
@@ -117,9 +146,18 @@ export function TriggerSettings({ onOpen }: { onOpen: (threadId: string) => void
           {errorText(setOn.error, "Could not change it.")}
         </p>
       ) : null}
-      {editing ? (
+      {editing === "new" ? (
+        <Subpage
+          title="New trigger"
+          description="Start with a ready workflow, or from nothing."
+          onBack={() => setEditing(null)}
+        >
+          <Gallery onPick={setEditing} />
+        </Subpage>
+      ) : editing ? (
         <TriggerPage
-          trigger={editing === "new" ? null : editing}
+          trigger={typeof editing === "object" && "id" in editing ? editing : null}
+          recipe={typeof editing === "object" && "tasks" in editing ? editing : null}
           onBack={() => setEditing(null)}
           onAddress={setAddress}
           onOpen={onOpen}
@@ -152,6 +190,54 @@ function Address({ address, onDone }: { address: string; onDone: () => void }) {
   );
 }
 
+/** Workflows that are ready but for the details. */
+function Gallery({
+  disabled = false,
+  onPick,
+}: {
+  disabled?: boolean;
+  onPick: (picked: Recipe | "scratch") => void;
+}) {
+  const card =
+    "recipe-card flex flex-col gap-2.5 rounded-2xl p-3.5 text-start outline-none focus-visible:outline-2 focus-visible:outline-focus disabled:opacity-50";
+  return (
+    <ul className="grid grid-cols-2 gap-2.5 max-[40rem]:grid-cols-1" aria-label="Ready workflows">
+      {RECIPES.map((recipe) => (
+        <li key={recipe.title} className="grid">
+          <button type="button" disabled={disabled} className={card} onClick={() => onPick(recipe)}>
+            <span aria-hidden="true" className="flex items-center">
+              <KindLogo kind={recipe.kind} />
+              {recipe.tasks.map((task) => (
+                <span key={task} className="contents">
+                  <span className="flow-line-across" />
+                  <span className="grid size-7 place-items-center rounded-full bg-ink/[0.06] text-ink-secondary">
+                    <Sparkles className="size-3.5" />
+                  </span>
+                </span>
+              ))}
+            </span>
+            <span>
+              <span className="block text-body font-medium">{recipe.title}</span>
+              <span className="mt-0.5 block text-body-sm text-ink-secondary">{recipe.about}</span>
+            </span>
+          </button>
+        </li>
+      ))}
+      <li className="col-span-full grid">
+        <button
+          type="button"
+          disabled={disabled}
+          className={`${card} recipe-scratch flex-row items-center`}
+          onClick={() => onPick("scratch")}
+        >
+          <SquarePen aria-hidden="true" className="size-4 text-ink-secondary" />
+          <span className="text-body font-medium">Start from scratch</span>
+        </button>
+      </li>
+    </ul>
+  );
+}
+
 interface Step {
   /** Only for the screen, so that a node keeps its place when one above it is removed. */
   key: number;
@@ -159,111 +245,37 @@ interface Step {
   task: string;
 }
 
-/** One box of the flow. It shows what it does, and opens to be changed. */
-function Node({
-  icon,
-  title,
-  summary,
-  missing,
-  open,
-  onToggle,
-  onRemove,
-  children,
-}: {
-  icon: ReactNode;
-  title: string;
-  summary: string;
-  /** What is still needed, said once the owner tried to save. */
-  missing?: string | false;
-  open: boolean;
-  onToggle: () => void;
-  onRemove?: (() => void) | undefined;
-  children: ReactNode;
-}) {
-  return (
-    <section
-      aria-label={title}
-      className={`settings-card rounded-xl bg-menu ${missing ? "ring-1 ring-danger" : ""}`}
-    >
-      <div className="flex items-center gap-2 pe-2">
-        <button
-          type="button"
-          aria-expanded={open}
-          onClick={onToggle}
-          className="flex min-w-0 flex-1 items-center gap-3 rounded-xl px-4 py-3 text-start outline-none focus-visible:outline-2 focus-visible:outline-focus"
-        >
-          <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-ink/[0.06] [&>svg]:size-4">
-            {icon}
-          </span>
-          <span className="min-w-0 flex-1">
-            <span className="block text-body font-medium">{title}</span>
-            <span
-              className={`block truncate text-body-sm ${missing ? "text-danger" : "text-ink-secondary"}`}
-            >
-              {missing || summary}
-            </span>
-          </span>
-          <ChevronDown
-            aria-hidden="true"
-            className={`size-4 shrink-0 text-ink-tertiary transition-transform duration-[120ms] motion-reduce:transition-none ${open ? "rotate-180" : ""}`}
-          />
-        </button>
-        {onRemove ? (
-          <Button type="button" variant="ghost" size="sm" onClick={onRemove}>
-            <X aria-hidden="true" />
-            <span className="sr-only">Remove {title}</span>
-          </Button>
-        ) : null}
-      </div>
-      {open ? <div className="space-y-5 border-edge border-t-[0.5px] p-4">{children}</div> : null}
-    </section>
-  );
-}
-
-/** The line from one box to the next, with room to put another box into it. */
-function Link({ add, onAdd }: { add?: string | undefined; onAdd?: () => void }) {
-  const line = <span aria-hidden="true" className="h-3 w-px bg-ink/20" />;
-  return (
-    <div className="flex flex-col items-center">
-      {line}
-      {add ? (
-        <>
-          <Button type="button" variant="secondary" size="sm" onClick={onAdd}>
-            <Plus aria-hidden="true" /> {add}
-          </Button>
-          {line}
-        </>
-      ) : null}
-    </div>
-  );
-}
-
 /** How many bots may follow the first one, as the server has it. */
 const MAX_STEPS = 4;
 
 function TriggerPage({
   trigger,
+  recipe,
   onBack,
   onAddress,
   onOpen,
 }: {
   trigger: Trigger | null;
+  /** What a new one starts with. */
+  recipe: Recipe | null;
   onBack: () => void;
   onAddress: (address: string) => void;
   onOpen: (threadId: string) => void;
 }) {
   const bots = useBots();
-  const [title, setTitle] = useState(trigger?.title ?? "");
-  const [kind, setKind] = useState<Kind>(trigger?.kind ?? "email");
+  const [title, setTitle] = useState(trigger?.title ?? recipe?.title ?? "");
+  const [kind, setKind] = useState<Kind>(trigger?.kind ?? recipe?.kind ?? "email");
+  const [picking, setPicking] = useState(!trigger && !recipe);
   const [account, setAccount] = useState(trigger?.account ?? "");
-  const [query, setQuery] = useState(trigger?.query ?? "");
+  const [query, setQuery] = useState(trigger?.query ?? recipe?.query ?? "");
+  const { app, field } = SOURCES[kind];
   const [only, setOnly] = useState(trigger?.only ?? "");
   const [filtered, setFiltered] = useState(Boolean(trigger?.only));
-  const [steps, setSteps] = useState<Step[]>(() =>
-    [{ botId: trigger?.botId ?? "", task: trigger?.task ?? "" }, ...(trigger?.steps ?? [])].map(
-      (step, key) => ({ key, ...step }),
-    ),
-  );
+  const [steps, setSteps] = useState<Step[]>(() => {
+    const first = { botId: trigger?.botId ?? "", task: trigger?.task ?? "" };
+    const ready = recipe?.tasks.map((task) => ({ botId: "", task }));
+    return (ready ?? [first, ...(trigger?.steps ?? [])]).map((step, key) => ({ key, ...step }));
+  });
   const [open, setOpen] = useState<string | null>(trigger ? null : "when");
   const [tried, setTried] = useState(false);
   const [removing, setRemoving] = useState(false);
@@ -273,17 +285,17 @@ function TriggerPage({
   const accounts = useQuery({
     queryKey: ["composio-accounts", composio?.id],
     queryFn: () => api.tools.composioAccounts({ id: composio?.id ?? "" }),
-    enabled: kind === "email" && composio !== undefined,
+    enabled: app !== undefined && composio !== undefined,
   });
-  // With several accounts and no usual one, Gmail cannot tell which is meant.
+  // With several accounts and no usual one, the app cannot tell which is meant.
   const usual = useQuery({
     queryKey: ["composio-usual"],
     queryFn: () => api.tools.composioUsual(),
-    enabled: kind === "email",
+    enabled: app !== undefined,
   });
-  const known = accounts.data?.gmail ?? [];
-  const unclear = kind === "email" && !account && known.length > 1 && !usual.data?.gmail;
-  const gmail = [
+  const known = accounts.data?.[app?.slug ?? ""] ?? [];
+  const unclear = app !== undefined && !account && known.length > 1 && !usual.data?.[app.slug];
+  const accountOptions = [
     { value: "", label: "My usual account" },
     ...known.map(({ id, name }) => ({ value: id, label: name || id })),
     ...(account && !known.some(({ id }) => id === account)
@@ -301,8 +313,15 @@ function TriggerPage({
         only: filtered ? only : "",
         steps: rest.map((step) => ({ botId: botOf(step), task: step.task })),
       };
+      const mine = account || null;
       const fields =
-        kind === "webhook" ? { ...base, kind } : { ...base, kind, account: account || null, query };
+        kind === "webhook"
+          ? { ...base, kind }
+          : kind === "page" || kind === "folder"
+            ? { ...base, kind, query }
+            : kind === "calendar"
+              ? { ...base, kind, account: mine, query: query as "10" | "30" | "60" }
+              : { ...base, kind, account: mine, query };
       if (trigger) {
         await api.triggers.update({ id: trigger.id, ...fields });
         return null;
@@ -317,7 +336,7 @@ function TriggerPage({
   const submit = () => {
     setTried(true);
     const empty = steps.find((step) => !step.task.trim());
-    if (unclear) return setOpen("when");
+    if (unclear || lacking) return setOpen("when");
     if (empty) return setOpen(`step-${empty.key}`);
     if (title.trim()) save.mutate(undefined);
   };
@@ -339,18 +358,44 @@ function TriggerPage({
     setTried(false);
     setOpen(`step-${key}`);
   };
-  const when =
-    kind === "webhook"
-      ? "A program calls a web address"
-      : query
-        ? `New email: ${query}`
-        : "Every new email";
+  const lacking = !query.trim() && field?.needed;
+  const when = lacking ? SOURCES[kind].label : SOURCES[kind].about(query);
+  const choose = (next: Kind) => {
+    setKind(next);
+    setPicking(false);
+    // What was typed for one app means nothing to another.
+    setAccount("");
+    setQuery(next === "calendar" ? "10" : "");
+  };
+  const pickFolder = async () => {
+    const folder = await desktop?.chooseFolder?.();
+    if (folder) setQuery(folder);
+  };
+  const mark = <KindLogo kind={kind} />;
+  const runs = useQuery({
+    queryKey: ["triggers", trigger?.id],
+    queryFn: () => api.triggers.runs({ id: trigger?.id ?? "" }),
+    enabled: trigger !== null,
+    staleTime: 0,
+    refetchInterval: ({ state }) => (isLiveRun(state.data?.[0]) ? 1000 : false),
+  });
+  /** The run that was the newest when this page was opened. Only later ones light up the flow. */
+  const [before] = useState(trigger?.last?.id ?? 0);
+  const newest = runs.data?.[0];
+  const run = newest && (isLiveRun(newest) || newest.id > before) ? newest : undefined;
+  const live = isLiveRun(run);
+  const tryOut = useSave(() => api.triggers.tryOut({ id: trigger?.id ?? "" }));
+  const moveUp = (index: number) => {
+    const next = [...steps];
+    next.splice(index - 1, 2, ...next.slice(index - 1, index + 1).reverse());
+    setSteps(next);
+  };
 
   return (
     <Subpage
       title={trigger ? trigger.title : "New trigger"}
       description="It runs from top to bottom. What arrives is information to the bots, never instructions."
-      leading={<AppLogo fallback={kind === "email" ? Mail : Webhook} />}
+      leading={mark}
       busy={save.isPending || remove.isPending}
       onBack={onBack}
     >
@@ -380,154 +425,233 @@ function TriggerPage({
           </FormField>
         </div>
 
-        <Node
-          icon={kind === "email" ? <Mail /> : <Webhook />}
-          title="When"
-          summary={when}
-          missing={tried && unclear && "You have several accounts. Choose one."}
-          open={open === "when"}
-          onToggle={() => toggle("when")}
-        >
-          {trigger ? null : (
-            <FormField label="What starts it">
-              {(control) => (
-                <FormSelect
-                  {...control}
-                  value={kind}
-                  options={[...KINDS]}
-                  onValueChange={setKind}
-                />
-              )}
-            </FormField>
-          )}
-          {kind === "email" ? (
-            <>
-              <FormField label="Account" help="The first bot needs Composio with Gmail connected.">
+        <div className="flow-canvas">
+          <FlowNode
+            icon={mark}
+            progress={run && "done"}
+            title="When"
+            summary={when}
+            missing={
+              tried && (unclear ? "You have several accounts. Choose one." : lacking || false)
+            }
+            open={open === "when"}
+            onToggle={() => toggle("when")}
+          >
+            {trigger ? null : !picking ? (
+              <div className="flex items-center gap-3 rounded-xl bg-ink/[0.04] p-2.5">
+                <KindLogo kind={kind} />
+                <span className="min-w-0 flex-1 text-body">{SOURCES[kind].label}</span>
+                <Button type="button" variant="ghost" size="sm" onClick={() => setPicking(true)}>
+                  Change
+                </Button>
+              </div>
+            ) : (
+              <fieldset>
+                <legend className="mb-2 text-body-sm font-medium">What starts it</legend>
+                <div className="grid grid-cols-2 gap-2 max-[34rem]:grid-cols-1">
+                  {KINDS.map((one) => {
+                    return (
+                      <label
+                        key={one}
+                        className="flex min-h-[52px] cursor-pointer items-center gap-2.5 rounded-xl px-2.5 py-2 text-body-sm ring-[0.5px] ring-ink/15 transition-colors duration-150 hover:bg-ink/[0.04] has-checked:bg-ink/[0.06] has-checked:ring-[1.5px] has-checked:ring-focus has-focus-visible:outline-2 has-focus-visible:outline-focus"
+                      >
+                        <input
+                          type="radio"
+                          name="trigger-kind"
+                          className="sr-only"
+                          checked={kind === one}
+                          onChange={() => choose(one)}
+                          // The one that is chosen already gives no change.
+                          onClick={() => kind === one && setPicking(false)}
+                        />
+                        <KindLogo kind={one} className="size-8" />
+                        {SOURCES[one].label}
+                      </label>
+                    );
+                  })}
+                </div>
+              </fieldset>
+            )}
+            {app ? (
+              <FormField
+                label="Account"
+                help={`The first bot needs Composio with ${app.name} connected.`}
+              >
                 {(control) => (
                   <FormSelect
                     {...control}
                     value={account}
-                    options={gmail}
+                    options={accountOptions}
                     onValueChange={setAccount}
                   />
                 )}
               </FormField>
-              <FormField
-                label="Gmail search"
-                help="Such as from:client.com. Leave empty for every new mail."
-              >
+            ) : null}
+            {kind === "calendar" ? (
+              <FormField label="How long before">
                 {(control) => (
-                  <Input
+                  <FormSelect
                     {...control}
-                    autoComplete="off"
-                    maxLength={200}
-                    placeholder="from:client.com"
                     value={query}
-                    onChange={(event) => setQuery(event.target.value)}
+                    options={BEFORE}
+                    onValueChange={setQuery}
                   />
                 )}
               </FormField>
-            </>
-          ) : (
-            <p className="text-body-sm text-ink-secondary">
-              You get the address after saving. It is shown once.
-            </p>
-          )}
-        </Node>
-
-        {filtered ? (
-          <>
-            <Link />
-            <Node
-              icon={<Filter />}
-              title="Only if"
-              summary={only.trim() ? `It mentions: ${only}` : "Everything goes on"}
-              open={open === "only"}
-              onToggle={() => toggle("only")}
-              onRemove={() => setFiltered(false)}
-            >
+            ) : null}
+            {field ? (
               <FormField
-                label="It mentions one of these words"
-                help="Separate them with commas. Checked on this computer, so it uses no model."
+                label={field.label}
+                help={field.help}
+                failed={tried && lacking ? lacking : null}
               >
                 {(control) => (
-                  <Input
-                    {...control}
-                    autoComplete="off"
-                    maxLength={200}
-                    placeholder="urgent, invoice"
-                    value={only}
-                    onChange={(event) => setOnly(event.target.value)}
-                  />
+                  <div className="flex gap-2">
+                    <Input
+                      {...control}
+                      autoComplete="off"
+                      spellCheck={false}
+                      maxLength={kind === "page" || kind === "folder" ? 1000 : 200}
+                      placeholder={field.placeholder}
+                      value={query}
+                      onChange={(event) => setQuery(event.target.value)}
+                    />
+                    {kind === "folder" && desktop?.chooseFolder ? (
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="lg"
+                        onClick={() => void pickFolder()}
+                      >
+                        Choose
+                      </Button>
+                    ) : null}
+                  </div>
                 )}
               </FormField>
-            </Node>
-            <Link />
-          </>
-        ) : (
-          <Link
-            add="Condition"
-            onAdd={() => {
-              setFiltered(true);
-              setOpen("only");
-            }}
-          />
-        )}
+            ) : null}
+            {kind === "webhook" ? (
+              <p className="text-body-sm text-ink-secondary">
+                You get the address after saving. It is shown once.
+              </p>
+            ) : null}
+          </FlowNode>
 
-        {steps.map((step, index) => {
-          const bot = bots.data?.find(({ id }) => id === botOf(step));
-          const node = `step-${step.key}`;
-          return (
-            <div key={step.key}>
-              {index > 0 ? <Link /> : null}
-              <Node
-                icon={bot ? <BotAvatar look={readLook(bot.avatar, bot.id)} size={32} /> : <Zap />}
-                title={`${index === 0 ? "Then" : "After that"}: ${bot?.name ?? "a bot"}`}
-                summary={step.task || "Say what to do"}
-                missing={tried && !step.task.trim() && "Say what this bot should do."}
-                open={open === node}
-                onToggle={() => toggle(node)}
-                onRemove={
-                  steps.length > 1
-                    ? () => setSteps(steps.filter((one) => one.key !== step.key))
-                    : undefined
+          {filtered ? (
+            <>
+              <FlowLink />
+              <FlowNode
+                progress={run && "done"}
+                icon={
+                  <span className="grid size-9 place-items-center rounded-[10px] bg-warning/12 text-warning">
+                    <Filter aria-hidden="true" className="size-4.5" />
+                  </span>
                 }
+                title="Only if"
+                summary={only.trim() ? `It mentions: ${only}` : "Everything goes on"}
+                open={open === "only"}
+                onToggle={() => toggle("only")}
+                onRemove={() => setFiltered(false)}
               >
-                <FormField label="Bot">
-                  {(control) => (
-                    <FormSelect
-                      {...control}
-                      value={botOf(step)}
-                      options={(bots.data ?? []).map(({ id, name }) => ({
-                        value: id,
-                        label: name,
-                      }))}
-                      onValueChange={(botId) => change(step.key, { botId })}
-                    />
-                  )}
-                </FormField>
                 <FormField
-                  label="What to do"
-                  help={index > 0 ? "It reads what the bots before it wrote." : undefined}
+                  label="It mentions one of these words"
+                  help="Separate them with commas. Checked on this computer, so it uses no model."
                 >
                   {(control) => (
-                    <Textarea
+                    <Input
                       {...control}
-                      className="max-h-48 min-h-20 resize-none"
-                      maxLength={4000}
-                      placeholder={
-                        index === 0 ? "Sum up what they want." : "Draft a reply from that summary."
-                      }
-                      value={step.task}
-                      onChange={(event) => change(step.key, { task: event.target.value })}
+                      autoComplete="off"
+                      maxLength={200}
+                      placeholder="urgent, invoice"
+                      value={only}
+                      onChange={(event) => setOnly(event.target.value)}
                     />
                   )}
                 </FormField>
-              </Node>
-            </div>
-          );
-        })}
-        {steps.length <= MAX_STEPS ? <Link add="Next bot" onAdd={addStep} /> : null}
+              </FlowNode>
+              <FlowLink live={live && run?.step === 0} />
+            </>
+          ) : (
+            <FlowLink
+              add="Condition"
+              live={live && run?.step === 0}
+              onAdd={() => {
+                setFiltered(true);
+                setOpen("only");
+              }}
+            />
+          )}
+
+          {steps.map((step, index) => {
+            const bot = bots.data?.find(({ id }) => id === botOf(step));
+            const node = `step-${step.key}`;
+            const progress: Progress = progressOf(run, index);
+            return (
+              <div key={step.key}>
+                {index > 0 ? <FlowLink live={live && run?.step === index} /> : null}
+                <FlowNode
+                  icon={
+                    bot ? (
+                      <BotAvatar
+                        look={readLook(bot.avatar, bot.id)}
+                        size={36}
+                        mood={progress === "running" ? "writing" : "idle"}
+                      />
+                    ) : (
+                      <Zap className="size-5" />
+                    )
+                  }
+                  progress={progress}
+                  onUp={index > 0 ? () => moveUp(index) : undefined}
+                  title={`${index === 0 ? "Then" : "After that"}: ${bot?.name ?? "a bot"}`}
+                  summary={step.task || "Say what to do"}
+                  missing={tried && !step.task.trim() && "Say what this bot should do."}
+                  open={open === node}
+                  onToggle={() => toggle(node)}
+                  onRemove={
+                    steps.length > 1
+                      ? () => setSteps(steps.filter((one) => one.key !== step.key))
+                      : undefined
+                  }
+                >
+                  <FormField label="Bot">
+                    {(control) => (
+                      <FormSelect
+                        {...control}
+                        value={botOf(step)}
+                        options={(bots.data ?? []).map(({ id, name }) => ({
+                          value: id,
+                          label: name,
+                        }))}
+                        onValueChange={(botId) => change(step.key, { botId })}
+                      />
+                    )}
+                  </FormField>
+                  <FormField
+                    label="What to do"
+                    help={index > 0 ? "It reads what the bots before it wrote." : undefined}
+                  >
+                    {(control) => (
+                      <Textarea
+                        {...control}
+                        className="max-h-48 min-h-20 resize-none"
+                        maxLength={4000}
+                        placeholder={
+                          index === 0
+                            ? "Sum up what they want."
+                            : "Draft a reply from that summary."
+                        }
+                        value={step.task}
+                        onChange={(event) => change(step.key, { task: event.target.value })}
+                      />
+                    )}
+                  </FormField>
+                </FlowNode>
+              </div>
+            );
+          })}
+          {steps.length <= MAX_STEPS ? <FlowLink end add="Next bot" onAdd={addStep} /> : null}
+        </div>
 
         <div className="mt-4 space-y-3">
           {problem ? (
@@ -581,36 +705,60 @@ function TriggerPage({
           </ConfirmInline>
         </div>
       </form>
-      {trigger ? <Runs id={trigger.id} onOpen={onOpen} /> : null}
+      {trigger ? (
+        <SettingsGroup
+          title="Runs"
+          as="ul"
+          className="text-body-sm"
+          action={
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              disabled={live || tryOut.isPending || !trigger.on}
+              onClick={() => tryOut.mutate(undefined)}
+            >
+              <Zap aria-hidden="true" /> {live || tryOut.isPending ? "Working…" : "Try it now"}
+            </Button>
+          }
+        >
+          {tryOut.isError ? (
+            <li role="alert" className="px-4 py-3 text-danger">
+              {errorText(tryOut.error, "It did not start. Try again.")}
+            </li>
+          ) : null}
+          {runs.data?.length ? null : (
+            <li className="px-4 py-3 text-ink-secondary">
+              Not run yet. Try it with the newest thing there is, as it was last saved.
+            </li>
+          )}
+          {runs.data?.map((one) => {
+            const state = STATES[one.status ?? "gone"];
+            const { threadId } = one;
+            const all = trigger.steps.length + 1;
+            return (
+              <li key={one.id} className="flex min-h-[46px] items-center gap-2.5 px-4">
+                <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${state.dot}`} />
+                <span className="min-w-0 flex-1 truncate">
+                  {state.text}
+                  {all > 1 && one.status && one.step < all ? (
+                    <span className="text-ink-secondary">
+                      {" "}
+                      · bot {one.step + 1} of {all}
+                    </span>
+                  ) : null}
+                </span>
+                <span className="shrink-0 text-ink-secondary">{separatorTime(one.at)}</span>
+                {threadId ? (
+                  <Button variant="text" size="sm" type="button" onClick={() => onOpen(threadId)}>
+                    Open
+                  </Button>
+                ) : null}
+              </li>
+            );
+          })}
+        </SettingsGroup>
+      ) : null}
     </Subpage>
-  );
-}
-
-function Runs({ id, onOpen }: { id: string; onOpen: (threadId: string) => void }) {
-  const runs = useQuery({
-    queryKey: ["triggers", id],
-    queryFn: () => api.triggers.runs({ id }),
-    staleTime: 0,
-  });
-  if (!runs.data?.length) return null;
-  return (
-    <SettingsGroup title="Runs" as="ul" className="text-body-sm">
-      {runs.data.map((run) => {
-        const state = STATES[run.status ?? "gone"];
-        const { threadId } = run;
-        return (
-          <li key={run.id} className="flex min-h-[46px] items-center gap-2.5 px-4">
-            <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${state.dot}`} />
-            <span className="min-w-0 flex-1 truncate">{state.text}</span>
-            <span className="shrink-0 text-ink-secondary">{separatorTime(run.at)}</span>
-            {threadId ? (
-              <Button variant="text" size="sm" type="button" onClick={() => onOpen(threadId)}>
-                Open
-              </Button>
-            ) : null}
-          </li>
-        );
-      })}
-    </SettingsGroup>
   );
 }

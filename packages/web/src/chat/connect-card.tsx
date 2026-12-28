@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Check, LoaderCircle } from "lucide-react";
 import { useState } from "react";
 import { api, errorText, useBots, useSave, useThreads, useTools } from "../lib/api.ts";
+import { useBotAccount } from "../settings/bot-account.ts";
 import { useAccounts } from "../settings/composio.tsx";
 import { openLater, useConnect, WAITING_TEXT } from "../settings/connect.ts";
 import { useOpenThreadId } from "../shell/route.ts";
@@ -39,41 +40,42 @@ export function OfferCard({ offer }: { offer: Offer }) {
   );
 }
 
-/** Signs the bot in to a meeting site from the chat, so that nobody has to look for the setting. */
+/** Adds the bots' one account, or lets the owner in where an app did not take it by itself. */
 function MeetingSignInCard({ site }: { site: "meet" | "clickup" }) {
-  const account = useQuery({
-    queryKey: ["meeting-accounts"],
-    queryFn: () => api.meetings.accounts(),
-    refetchInterval: (query) =>
-      Object.values(query.state.data ?? {}).some((one) => one.signingIn) ? 2000 : false,
-  }).data?.[site];
-  const signIn = useSave(() => api.meetings.signIn({ site }));
-  const name = site === "meet" ? "Google, for Meet" : "ClickUp, for SyncUps";
+  const account = useBotAccount();
+  // Without an account there is nothing to sign in to ClickUp with.
+  const first = !account?.added || site === "meet";
+  const ready = account?.added && (first || !account.stuck.includes(site));
+  const signIn = useSave(() => api.meetings.signIn({ site: first ? "meet" : site }));
   return (
     <span className="connect-card">
       <span className="flex items-center gap-3">
-        <AppLogo id={site} />
+        <AppLogo id={first ? "gmail" : site} />
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-body font-medium text-ink">{name}</span>
+          <span className="block truncate text-body font-medium text-ink">
+            {first ? "Your bot's account" : "ClickUp, once"}
+          </span>
           <span className="block text-body-sm text-ink-secondary">
-            {account?.signedIn
-              ? "Signed in. Ask me to join again."
+            {ready
+              ? "Ready. Ask me to join again."
               : account?.signingIn
                 ? "Sign in in the Chrome window, then close that window."
-                : "Sign in once with the account your bot joins with."}
+                : first
+                  ? "One spare Google account, for every meeting app."
+                  : "Press “Continue with Google” there. I could not do it by myself."}
           </span>
         </span>
-        {account?.signedIn ? (
-          <Check aria-label="Signed in" className="size-4 shrink-0 text-success" />
+        {ready ? (
+          <Check aria-label="Ready" className="size-4 shrink-0 text-success" />
         ) : (
           <Button
             size="sm"
-            aria-label={`Sign in to ${name}`}
+            aria-label={first ? "Add your bot's account" : "Sign in to ClickUp"}
             tip={false}
             disabled={account?.signingIn || signIn.isPending}
             onClick={() => signIn.mutate(undefined)}
           >
-            {account?.signingIn ? "Waiting…" : "Sign in"}
+            {account?.signingIn ? "Waiting…" : first ? "Add account" : "Sign in"}
           </Button>
         )}
       </span>

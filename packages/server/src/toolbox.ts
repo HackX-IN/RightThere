@@ -1,7 +1,15 @@
 import { createHash } from "node:crypto";
 import type { ToolResult, Tools } from "@rightthere/llm";
 import { and, asc, desc, eq, gt, inArray, like, lt } from "drizzle-orm";
-import { COMPOSIO, composioActions, isComposio, WRITES, withAccounts } from "./app-catalog.ts";
+import {
+  APP_LOOKS,
+  COMPOSIO,
+  composioActions,
+  isComposio,
+  type Look,
+  WRITES,
+  withAccounts,
+} from "./app-catalog.ts";
 import {
   autoKind,
   MAX_AUTO_CHANGES,
@@ -654,11 +662,12 @@ export class Toolbox {
    * Reads something because the owner opened a page that shows it. No bot can reach this, and a tool
    * that changes anything is refused here whatever its rule is.
    */
-  /** Looks for mail for one of the owner's triggers. It only reads, through that bot's Composio. */
-  async findEmails(
+  /** Looks into an app for one of the owner's triggers. It only reads, through that bot's Composio. */
+  async look(
     botId: string,
+    kind: Look,
     account: string | null,
-    query: string,
+    given: Record<string, unknown>,
     signal?: AbortSignal,
   ): Promise<{ source: string; status: "done" | "failed" | "unknown"; result: string }> {
     const entry = this.#toolsOf(botId).find(
@@ -668,8 +677,8 @@ export class Toolbox {
     if (!entry) throw new ToolboxError("Give this bot Composio in its settings first.");
     const { source, tool } = entry;
     const one = {
-      tool_slug: "GMAIL_FETCH_EMAILS",
-      arguments: { query, max_results: 20, verbose: false, include_payload: false },
+      tool_slug: APP_LOOKS[kind],
+      arguments: given,
       ...(account && { account }),
     };
     const input = withAccounts(
@@ -681,10 +690,10 @@ export class Toolbox {
     return { source: source.name, ...answer };
   }
 
-  /** Writes down that a trigger read mail, so that the activity page shows it. */
-  noteEmailRead(bot: string, source: string): void {
+  /** Writes down what a trigger handed to a bot, so that the activity page shows it. */
+  noteLook(bot: string, source: string, tool: string): void {
     this.#log({
-      ...{ bot, source, tool: "GMAIL_FETCH_EMAILS" },
+      ...{ bot, source, tool },
       decision: "allowed",
       ...{ by: "a trigger you made", result: "done" },
     });

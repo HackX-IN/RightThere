@@ -25,7 +25,7 @@ import { Ears } from "./ears.ts";
 import { Events } from "./events.ts";
 import { LISTEN_PATH, Listening } from "./listening.ts";
 import { meetJoiner } from "./meet.ts";
-import { meetingAccounts } from "./meeting-account.ts";
+import { BotAccount } from "./meeting-account.ts";
 import { Meetings, meetingTools } from "./meetings.ts";
 import { Mouth } from "./mouth.ts";
 import { Projects, projectTools } from "./projects.ts";
@@ -98,13 +98,15 @@ const chat = new Chat(db, engines, events, toolbox);
 const schedules = new Schedules(db, chat, events);
 const projects = new Projects(db, events, dataDir);
 chat.useProjects((botId) => projects.notes(botId));
-const triggers = new Triggers(db, chat, events, toolbox, () => origins[2] ?? origins[0] ?? "");
+const triggers = new Triggers(db, chat, events, toolbox, () => origins[2] ?? origins[0] ?? "", {
+  dataDir,
+});
 const ears = new Ears(join(dataDir, "models", "hearing"), () => events.changed());
 const mouth = new Mouth(join(dataDir, "models", "supertonic-3"), () => events.changed());
 const voices = new Voices(vault, fetch, mouth);
 const telegram = new Telegram({ db, vault, chat, toolbox, events, ears, voices });
 const listening = new Listening();
-const accounts = meetingAccounts(dataDir);
+const account = new BotAccount(dataDir);
 const meetings = new Meetings({
   db,
   chat,
@@ -112,13 +114,13 @@ const meetings = new Meetings({
   ears,
   voices,
   listening,
-  accounts,
+  account,
   tell: (botId, text) => telegram.tell(botId, text),
   projects: (botId) => projects.notes(botId),
   show: (botId, page) => browser.visit(botId, page),
   // The desktop app keeps the computer awake meanwhile, or the meeting would be lost to sleep.
   busy: (on) => process.parentPort?.postMessage({ type: "busy", on }),
-  join: meetJoiner(undefined, accounts),
+  join: meetJoiner(undefined, account),
 });
 const addOwnTools = () => addBuiltins(db, toolbox, Object.keys(builtins));
 await addOwnTools();

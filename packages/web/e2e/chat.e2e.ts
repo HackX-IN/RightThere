@@ -226,3 +226,31 @@ it("writes a reply again and lets the last message be changed", async () => {
   await log(page).getByText("better words").waitFor();
   await expect.poll(() => log(page).getByText("first words").count(), { timeout: 10_000 }).toBe(0);
 });
+
+it("files dragged over the window show where they go, and land in the message", async () => {
+  const { page } = await openApp();
+  await page.getByRole("combobox", { name: "Message Kit" }).waitFor();
+  const drag = (type: string, count: number) =>
+    page.evaluate(
+      ([type, count]) => {
+        const dataTransfer = new DataTransfer();
+        for (let at = 0; at < Number(count); at++) {
+          dataTransfer.items.add(new File(["words"], `note-${at}.txt`, { type: "text/plain" }));
+        }
+        const event = { dataTransfer, bubbles: true, cancelable: true };
+        dispatchEvent(new DragEvent(String(type), event));
+      },
+      [type, count],
+    );
+  await drag("dragover", 7);
+  await page.getByText("Drop 7 files here for Kit").waitFor();
+  await page.getByText("Only the first 5 will fit.").waitFor();
+  await drag("dragleave", 7);
+  await page.getByText("Drop 7 files here for Kit").waitFor({ state: "detached" });
+
+  await drag("dragover", 1);
+  await page.getByText("Drop it here for Kit").waitFor();
+  await drag("drop", 1);
+  await page.getByText("note-0.txt").waitFor();
+  expect(await page.getByText("Drop it here for Kit").count()).toBe(0);
+});

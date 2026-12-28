@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 import { launchBrowser } from "../src/chrome.ts";
 import { Ears } from "../src/ears.ts";
 import { meetJoiner } from "../src/meet.ts";
-import type { MeetingAccounts } from "../src/meeting-account.ts";
+import type { BotAccount } from "../src/meeting-account.ts";
 import { Segmenter } from "../src/segmenter.ts";
 import { readWav } from "../src/voices.ts";
 
@@ -115,11 +115,9 @@ const bot = meetJoiner(
     );
   },
   {
-    clickup: {
-      state: () => ({ signedIn: true, signingIn: false }),
-      open: async (args: string[]) => (await launchBrowser({ headless: false, args })).newContext(),
-    },
-  } as unknown as MeetingAccounts,
+    signedIn: (site: string) => site === "clickup",
+    open: async (args: string[]) => (await launchBrowser({ headless: false, args })).newContext(),
+  } as unknown as BotAccount,
 );
 const syncup = await bot({
   url: "https://app.clickup.com/1/chat/r/abc-1/syncup",

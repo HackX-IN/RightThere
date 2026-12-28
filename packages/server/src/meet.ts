@@ -1,7 +1,7 @@
 import type { Browser, BrowserContext, Locator, Page } from "playwright-core";
 import { launchBrowser } from "./chrome.ts";
 import { HEARING_RATE } from "./ears.ts";
-import type { MeetingAccounts } from "./meeting-account.ts";
+import type { BotAccount } from "./meeting-account.ts";
 import { type MeetingSite, readMeetingLink } from "./meeting-link.ts";
 import { NotStartedError } from "./tool-source.ts";
 import type { Sound } from "./voices.ts";
@@ -198,23 +198,30 @@ async function switchOn(page: Page, id: string): Promise<void> {
  */
 export function meetJoiner(
   prepare?: (context: BrowserContext) => Promise<void>,
-  accounts?: MeetingAccounts,
+  account?: BotAccount,
 ): JoinMeeting {
   const guests = sharedBrowser();
-  // Both sites sign in within one browser profile, which one meeting at a time can use.
+  // One browser profile holds the account, and one meeting at a time can use it.
   let taken = false;
   return async ({ url, name, notice, onHeard, onSaid, onOver, onWaiting, signal }) => {
     const link = readMeetingLink(url);
     if ("problem" in link) throw new NotStartedError(link.problem);
     const site = SITES[link.site];
+    if (account && !taken && !account.signedIn(link.site) && account.canJoin(link.site)) {
+      taken = true;
+      try {
+        await account.connect(link.site, BROWSER_ARGS, signal);
+      } finally {
+        taken = false;
+      }
+    }
     // One account can be in one place once, so a second bot comes as a guest.
-    const account = accounts?.[link.site];
-    const own = account?.state().signedIn && !taken ? account : undefined;
+    const own = account?.signedIn(link.site) && !taken ? account : undefined;
     if (site.needsAccount && !own) {
       throw new NotStartedError(
         taken
           ? "The bot's account is already in another meeting."
-          : "This meeting needs your bot's account. Sign in under Settings, Meetings.",
+          : "This meeting needs your bot's account. Add it under Settings, Meetings.",
       );
     }
     if (own) taken = true;
@@ -267,7 +274,7 @@ export function meetJoiner(
       // Looked for before anything is typed: a signed-in account is never asked for its name.
       await enter(page, site, url, name, async () => {
         if (!own) return;
-        await own.forget();
+        await own.forget(link.site);
         throw new NotStartedError(
           `The bot's ${link.site === "meet" ? "Google" : "ClickUp"} sign-in has run out. Sign in again under Settings, Meetings.`,
         );

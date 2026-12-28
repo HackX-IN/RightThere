@@ -12,7 +12,7 @@ import { Ears, type Hearing } from "../src/ears.ts";
 import { Events } from "../src/events.ts";
 import { Listening } from "../src/listening.ts";
 import type { JoinMeeting } from "../src/meet.ts";
-import type { MeetingAccounts } from "../src/meeting-account.ts";
+import type { BotAccount } from "../src/meeting-account.ts";
 import { type MeetingParts, Meetings } from "../src/meetings.ts";
 import { Mouth } from "../src/mouth.ts";
 import { Projects } from "../src/projects.ts";
@@ -24,6 +24,7 @@ import type { TelegramCall, TelegramFile } from "../src/telegram-api.ts";
 import { sourceOpener, ToolSettings } from "../src/tool-settings.ts";
 import type { ToolSource } from "../src/tool-source.ts";
 import { type SourceRow, Toolbox } from "../src/toolbox.ts";
+import type { Fetch } from "../src/trigger-sources.ts";
 import { Triggers } from "../src/triggers.ts";
 import { Vault } from "../src/vault.ts";
 import { Voices } from "../src/voices.ts";
@@ -85,7 +86,9 @@ export function start(
   parts: {
     hearing?: Hearing;
     join?: JoinMeeting;
-    accounts?: Record<"meet" | "clickup", Pick<MeetingAccounts["meet"], "state">>;
+    account?: Pick<BotAccount, "signedIn" | "canJoin">;
+    /** Stands in for the internet that a page trigger looks at. */
+    fetch?: Fetch;
     voices?: MeetingParts["voices"];
     addBuiltins?: () => Promise<void>;
     askApps?: AskApps;
@@ -141,7 +144,10 @@ export function start(
     toolbox,
     toolSettings,
     schedules: new Schedules(db, chat, events),
-    triggers: new Triggers(db, chat, events, toolbox, () => `http://${HOST}`),
+    triggers: new Triggers(db, chat, events, toolbox, () => `http://${HOST}`, {
+      dataDir,
+      ...(parts.fetch && { fetch: parts.fetch }),
+    }),
     telegram,
     projects,
     ears,
@@ -151,7 +157,7 @@ export function start(
       ...shared,
       listening,
       join: parts.join ?? noRoom,
-      ...(parts.accounts && { accounts: parts.accounts as unknown as MeetingAccounts }),
+      ...(parts.account && { account: parts.account as BotAccount }),
       ...(parts.quietMs === undefined ? {} : { quietMs: parts.quietMs }),
       ...(parts.onlyBotsMs !== undefined && { onlyBotsMs: parts.onlyBotsMs }),
       settleMs: parts.settleMs ?? 0,

@@ -186,10 +186,9 @@ it("the owner draws a flow, sees its address once, and a call runs the bots in t
     },
   });
   const settings = await openSettings(page, "Triggers");
-  await settings.getByRole("button", { name: "New trigger" }).click();
+  await settings.getByRole("button", { name: "Start from scratch" }).click();
   await page.getByRole("textbox", { name: "Name" }).fill("Builds");
-  await page.getByRole("combobox", { name: "What starts it" }).click();
-  await page.getByRole("option", { name: "A program calls a web address" }).click();
+  await page.getByText("A program calls a web address").click();
   // Saving too early opens the node that still needs something.
   await page.getByRole("button", { name: "Save" }).click();
   await page.getByRole("textbox", { name: "What to do" }).fill("Tell me what broke.");
@@ -238,4 +237,95 @@ it("the owner adds a project folder, sees what bots will see, and removes it", a
   await page.getByRole("button", { name: "Remove" }).click();
   await page.getByRole("button", { name: "Remove", exact: true }).click();
   await settings.getByText("No projects yet").waitFor();
+});
+
+it("one account is all that meetings need, and only an app that refuses asks for more", async () => {
+  const asked: unknown[] = [];
+  const state = { signingIn: false, added: false, name: "", stuck: [] as string[] };
+  const account = {
+    signedIn: () => state.added,
+    canJoin: () => state.added,
+    state: () => state,
+    signIn: async (site?: string) => {
+      asked.push(site);
+      state.signingIn = true;
+    },
+    remove: async () => void Object.assign(state, { added: false, name: "" }),
+  };
+  const { page, events } = await openApp({ parts: { account } });
+  const settings = await openSettings(page, "Meetings");
+  await settings.getByRole("button", { name: "Add account" }).click();
+  await settings.getByText("Sign in in the Chrome window").waitFor();
+  Object.assign(state, { signingIn: false, added: true, name: "sam.bot@example.com" });
+  await settings.getByText("sam.bot@example.com").waitFor();
+  expect(await settings.getByRole("button", { name: "Sign in to ClickUp" }).count()).toBe(0);
+
+  state.stuck = ["clickup"];
+  events.changed();
+  await settings.getByRole("button", { name: "Sign in to ClickUp" }).click();
+  await expect.poll(() => asked).toEqual(["meet", "clickup"]);
+  Object.assign(state, { signingIn: false, stuck: [] });
+  await settings.getByText("ClickUp wants you once").waitFor({ state: "detached" });
+
+  await settings.getByRole("button", { name: "Remove the account" }).click();
+  await settings.getByRole("button", { name: "Remove", exact: true }).click();
+  await settings.getByRole("button", { name: "Add account" }).waitFor();
+});
+
+it("a ready workflow is tried at once, and shows how far each bot is", async () => {
+  const { page, api } = await openApp({
+    bots: ["Kit", "Lea"],
+    reply: async function* () {
+      yield "Short version.";
+    },
+  });
+  const settings = await openSettings(page, "Triggers");
+  await settings.getByRole("button", { name: "Start from scratch" }).click();
+  await page.getByText("A program calls a web address").click();
+  await page.getByRole("textbox", { name: "Name" }).fill("Builds");
+  await page.getByRole("button", { name: /^Then: Kit/ }).click();
+  await page.getByRole("textbox", { name: "What to do" }).fill("Sum it up.");
+  await page.getByRole("button", { name: "Next bot" }).click();
+  await page.getByRole("combobox", { name: "Bot" }).click();
+  await page.getByRole("option", { name: "Lea" }).click();
+  await page.getByRole("textbox", { name: "What to do" }).fill("Suggest a fix.");
+  // The second bot goes first now.
+  await page.getByRole("button", { name: "Move up" }).click();
+  await page.getByRole("button", { name: "Save" }).click();
+  await settings.getByRole("button", { name: "Done" }).click();
+  await settings.getByRole("button", { name: /^Builds/ }).click();
+  await page.getByRole("button", { name: "Try it now" }).click();
+  await expect.poll(() => page.getByRole("img", { name: "Done" }).count()).toBe(3);
+  const [trigger] = await api.triggers.list();
+  expect(trigger).toMatchObject({ task: "Suggest a fix.", steps: [{ task: "Sum it up." }] });
+  expect(trigger?.last).toMatchObject({ status: "done", step: 1 });
+
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await settings.getByRole("button", { name: "New trigger" }).click();
+  await settings.getByRole("button", { name: /^Brief me before meetings/ }).click();
+  await page.getByText("30 minutes before an event").waitFor();
+  expect(await page.getByRole("textbox", { name: "Name" }).inputValue()).toBe(
+    "Brief me before meetings",
+  );
+});
+
+it("a trigger watches a web page, after it was told which one", async () => {
+  const { page, api } = await openApp({
+    parts: { fetch: async () => new Response("<p>Sold out</p>") },
+  });
+  const settings = await openSettings(page, "Triggers");
+  await settings.getByRole("button", { name: "Start from scratch" }).click();
+  await page.getByRole("textbox", { name: "Name" }).fill("Shop");
+  await page.getByText("A web page or feed changes").click();
+  await page.getByRole("button", { name: "Save" }).click();
+  await page.getByRole("alert").getByText("Give the address of the page.").first().waitFor();
+  await page.getByRole("textbox", { name: "Address" }).fill("https://shop.example/bike");
+  await page.getByRole("button", { name: "Save" }).click();
+  await page.getByRole("textbox", { name: "What to do" }).fill("Tell me.");
+  await page.getByRole("button", { name: "Save" }).click();
+  await settings.getByText("Change at shop.example/bike").waitFor();
+  expect((await api.triggers.list())[0]).toMatchObject({
+    kind: "page",
+    query: "https://shop.example/bike",
+  });
 });

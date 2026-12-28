@@ -192,7 +192,7 @@ function useGaze(on: boolean) {
   useEffect(() => {
     if (!on || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     let frame = 0;
-    const look = (event: PointerEvent) => {
+    const look = (event: MouseEvent) => {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
         const box = ref.current?.getBoundingClientRect();
@@ -205,9 +205,12 @@ function useGaze(on: boolean) {
       });
     };
     addEventListener("pointermove", look, { passive: true });
+    // While something is dragged, the pointer is told about in this way only.
+    addEventListener("dragover", look, { passive: true });
     return () => {
       cancelAnimationFrame(frame);
       removeEventListener("pointermove", look);
+      removeEventListener("dragover", look);
     };
   }, [on]);
   return ref;

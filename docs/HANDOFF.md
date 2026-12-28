@@ -4,15 +4,28 @@ Snapshot of the work. Rewrite it with the `handoff` skill; do not append to it.
 
 ## Now
 
+- 28 December: a drop area in the message box while files are dragged; one Google account for
+  every meeting app, with the bot signing in to ClickUp by itself (decision 62, `meeting-account.ts`);
+  triggers on calendar, Slack, GitHub, a page or feed and a folder (decision 63, `trigger-sources.ts`); ready
+  workflows, a live flow and "Try it now" (decision 64, `trigger-flow.tsx`, `trigger-kinds.ts`); the website
+  and README no longer say that bots ask before they "change anything". Seen in the preview, dark at 1280 and
+  light at 900. Pages and feeds were read from the real internet. **Not tried for real:** the bot pressing
+  ClickUp's Google button (checked against made-up copies of both pages; the button was seen on the real
+  page, which also has a reCAPTCHA that may refuse it), reading the account's address, and the calendar,
+  Slack and GitHub look-ups, whose names come from Composio's docs. Mac not run. The product video still
+  says "change anything".
 - 27 December: the repository is public. `v0.9.0` is released by the Installers workflow on its tag,
   and `website/` goes to GitHub Pages by the Website workflow. Not tried by me: the installers from
   that release on a clean PC, and the Mac `.dmg`.
 - 27 December: website (six pages, Rakazo's layout with our own words, art and screenshots of
   made-up data) seen at 1280, 900 and 390 wide, light and dark. Safari and Firefox not tried. The
   repository's About box and private vulnerability reporting are set.
-- 27 December: website phone layout (`website/`, not committed, so the live site lacks it): name and
-  buttons on one row, Download gone from the phone menu, centred home headings, two app cards per row.
-  `pnpm check` passes (615 tests); 14 sizes checked in headless Chromium, not on a real phone.
+- 27 December: website phone layout is live (`e8a4a7f`): one header row, centred home headings, two app
+  cards per row. 14 sizes checked in headless Chromium, not on a real phone.
+- 27 December: product video in `brag-output/` (ignored by git, so only on the owner's PC): 69 s, 1080p60,
+  `brag.mp4`. Voices from Google AI Studio's free playground, music CC BY 4.0 with its credit on the last
+  frame. Rebuild: `node build/audio.mjs`, `node build/make.mjs`, then `npx hyperframes render` in
+  `composition/`. Checked by frames and by transcribing the sound; nobody has listened to it yet. Not published.
 - 27 December: Memory, Backup and Usage redesigned (chart with a tooltip and arrow keys), and long
   settings pages fade at the bottom. Seen in the preview, dark and light. Built from `42c897e` and
   installed on Windows (data counts unchanged, server answers); not looked at in the installed window.
@@ -147,8 +160,7 @@ owner's PC with their data kept. Public repository: https://github.com/HackX-IN/
   to a published shape (`composio.ts`).
 - Read aloud on a bot's message, sign-in buttons in the chat (`#setup-meet`, `#setup-clickup`,
   `#connect-gmail`), and the app keeping on when its window is closed by default.
-- One bot sign-in profile for Meet and ClickUp: ClickUp needs signing in once more. Signing out of one site
-  while keeping the other has never run.
+- The new triggers through Composio (calendar, Slack, GitHub) and adding the bot account in one window.
 - The ClickUp chat notice from the app (it posted from a test script).
 - Leaving a Meet with Leave, a lost network, breakout rooms, a sleeping PC, an expired sign-in.
 - Composio: its sign-in, its tools, and Connect on an app (its answer’s shape is not published).

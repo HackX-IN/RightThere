@@ -143,6 +143,29 @@ const madeUpCalendar = {
   }),
   close: async () => {},
 };
+/** Signs in by itself after a few seconds, and never opens Chrome. */
+const account = {
+  added: false,
+  signingIn: false,
+  signedIn: () => account.added,
+  canJoin: () => account.added,
+  state: () => ({
+    signingIn: account.signingIn,
+    name: account.added ? "sam.assistant@example.com" : "",
+    added: account.added,
+    stuck: [],
+  }),
+  signIn: async () => {
+    account.signingIn = true;
+    setTimeout(() => {
+      account.signingIn = false;
+      account.added = true;
+    }, 5000);
+  },
+  remove: async () => {
+    account.added = false;
+  },
+};
 const world = start(
   async function* ({ prompt }) {
     await wait(1500);
@@ -181,6 +204,7 @@ const world = start(
       ).map((path, index) => ({ id: String(index), title: "A window", path })),
     }),
     hearing: { ready: () => true, transcribe: async () => "Which train should I take?" },
+    account,
   },
 );
 const dist = process.argv.find((arg) => arg.startsWith("--dist="))?.slice("--dist=".length);
@@ -481,6 +505,16 @@ if (isNew) {
     ])
     .run();
   const rule = { repeat: "weekly" as const, days: [1, 2, 3, 4, 5], time: "08:00" };
+  await api.triggers.add({
+    ...{ kind: "webhook", title: "Broken builds", botId: otto, only: "failed" },
+    task: "Say in two lines what broke.",
+    steps: [{ botId: june, task: "Suggest a fix, and who should look at it." }],
+  });
+  const issues = await api.triggers.add({
+    ...{ kind: "github", title: "Sort new issues", botId: mira, query: "repo:acme/shop is:issue" },
+    task: "Say how urgent each one is.",
+  });
+  await api.triggers.setOn({ id: issues.id, on: false });
   const plan = await api.schedules.add({
     botId: otto,
     title: "Morning numbers",

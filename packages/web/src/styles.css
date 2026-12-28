@@ -1100,3 +1100,220 @@ body,
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+/* Files held over the window. The box opens upwards, so nothing under the pointer jumps. */
+.drop-zone {
+  display: grid;
+  grid-template-rows: 0fr;
+}
+.drop-zone[data-open="true"] {
+  grid-template-rows: 1fr;
+}
+/* The grid's gap would show around the closed zone. */
+.drop-zone:not([data-open="true"]) {
+  position: absolute;
+}
+.drop-area {
+  border: 1.5px dashed color-mix(in srgb, var(--focus) 65%, transparent);
+  background: color-mix(in srgb, var(--focus) 9%, transparent);
+}
+.drop-area[data-full="true"] {
+  border-color: var(--hairline);
+  background: var(--button-wash);
+}
+.drop-area[data-full="true"] .drop-cards {
+  opacity: 0.5;
+}
+.drop-cards {
+  display: flex;
+}
+.drop-cards > span {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 46px;
+  margin-inline: -5px;
+  border-radius: 9px;
+  background: var(--menu);
+  color: var(--focus);
+  box-shadow:
+    var(--lift-popover),
+    0 0 0 0.5px var(--hairline);
+  transform: rotate(var(--turn, 0deg)) translateY(var(--drop, 0));
+}
+.drop-cards > span:first-child {
+  --turn: -11deg;
+  --drop: 3px;
+}
+.drop-cards > span:nth-child(2) {
+  z-index: 1;
+}
+.drop-cards > span:last-child {
+  --turn: 11deg;
+  --drop: 3px;
+}
+.drop-cards svg {
+  width: 18px;
+  height: 18px;
+}
+.drop-wash {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background: color-mix(in srgb, var(--app) 62%, transparent);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .drop-zone[data-open="true"] {
+    animation: drop-open 220ms cubic-bezier(0.23, 1, 0.32, 1);
+  }
+  .drop-cards > span {
+    animation: drop-fan 380ms cubic-bezier(0.34, 1.45, 0.5, 1) backwards;
+  }
+  .drop-cards > span:nth-child(2) {
+    animation-delay: 40ms;
+  }
+  .drop-cards > span:last-child {
+    animation-delay: 80ms;
+  }
+  .drop-wash {
+    animation: fade-in 160ms ease-out;
+  }
+}
+@keyframes drop-open {
+  from {
+    grid-template-rows: 0fr;
+    opacity: 0;
+  }
+}
+@keyframes drop-fan {
+  from {
+    opacity: 0;
+    transform: translateY(16px) scale(0.9);
+  }
+}
+
+/* A workflow: boxes on a dotted sheet, with lines that move while a bot works. */
+.flow-canvas {
+  margin-inline: -4px;
+  padding: 18px 16px;
+  border-radius: 20px;
+  background-color: color-mix(in srgb, var(--ink) 2.5%, transparent);
+  background-image: radial-gradient(
+    color-mix(in srgb, var(--ink) 13%, transparent) 1px,
+    transparent 1.2px
+  );
+  background-size: 16px 16px;
+  background-position: 8px 8px;
+  box-shadow: inset 0 0 0 0.5px var(--settings-edge);
+}
+.flow-node {
+  border-radius: 16px;
+  background: var(--menu);
+  box-shadow:
+    0 0 0 0.5px var(--hairline),
+    0 6px 18px -12px rgb(0 0 0 / 45%);
+  transition: box-shadow 160ms ease;
+}
+.flow-node[data-open="true"] {
+  box-shadow:
+    0 0 0 1.5px color-mix(in srgb, var(--focus) 70%, transparent),
+    0 14px 30px -18px rgb(0 0 0 / 60%);
+}
+.flow-node[data-progress="running"] {
+  box-shadow:
+    0 0 0 1.5px var(--blue),
+    0 0 0 5px color-mix(in srgb, var(--blue) 18%, transparent);
+}
+.flow-node[data-missing="true"] {
+  box-shadow: 0 0 0 1.5px var(--danger);
+}
+.flow-line,
+.flow-line-across {
+  flex: none;
+  color: color-mix(in srgb, var(--ink) 26%, transparent);
+  background-image: radial-gradient(circle, currentColor 1.25px, transparent 1.5px);
+}
+.flow-line {
+  width: 4px;
+  height: 18px;
+  background-size: 4px 6px;
+}
+.flow-line-across {
+  width: 22px;
+  height: 4px;
+  margin-inline: 4px;
+  background-size: 6px 4px;
+}
+:is(.flow-line, .flow-line-across)[data-live="true"] {
+  color: var(--blue);
+}
+.flow-add {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 28px;
+  padding: 0 11px 0 8px;
+  border-radius: 14px;
+  background: var(--menu);
+  color: var(--ink-secondary);
+  font-size: 13px;
+  font-weight: 500;
+  box-shadow: 0 0 0 0.5px var(--hairline);
+  transition:
+    color 120ms ease,
+    box-shadow 120ms ease;
+}
+.flow-add:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.flow-add svg {
+  width: 14px;
+  height: 14px;
+  color: var(--focus);
+}
+.recipe-card {
+  background: var(--menu);
+  box-shadow: 0 0 0 0.5px var(--hairline);
+  transition:
+    box-shadow 160ms ease,
+    translate 160ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.recipe-scratch {
+  background: transparent;
+  box-shadow: none;
+  border: 1.5px dashed var(--hairline);
+}
+@media (hover: hover) {
+  .flow-add:hover {
+    color: var(--ink);
+    box-shadow: 0 0 0 1px var(--focus);
+  }
+  .recipe-card:hover:not(:disabled) {
+    box-shadow:
+      0 0 0 1px color-mix(in srgb, var(--focus) 60%, transparent),
+      0 12px 26px -18px rgb(0 0 0 / 60%);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .flow-line[data-live="true"] {
+    animation: flow-down 500ms linear infinite;
+  }
+  .flow-line-across[data-live="true"] {
+    animation: flow-across 500ms linear infinite;
+  }
+  .recipe-card:active {
+    translate: 0 1px;
+  }
+}
+@keyframes flow-down {
+  to {
+    background-position-y: 6px;
+  }
+}
+@keyframes flow-across {
+  to {
+    background-position-x: 6px;
+  }
+}

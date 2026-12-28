@@ -1,10 +1,10 @@
-import { useQuery } from "@tanstack/react-query";
 import { Ear, NotebookPen, Video } from "lucide-react";
 import { useState } from "react";
 import { BotAvatar, readLook } from "../bots/avatar.tsx";
 import {
   api,
   type Bot,
+  errorText,
   isLive,
   type Meeting,
   useBots,
@@ -17,6 +17,7 @@ import { Button } from "../ui/button.tsx";
 import { ConfirmInline } from "../ui/confirm-inline.tsx";
 import { EmptyState } from "../ui/scene.tsx";
 import { TranscriptLine } from "../voice/stage.tsx";
+import { useBotAccount } from "./bot-account.ts";
 import { SettingsCard, SettingsGroup, SettingsListRow, SettingsRow } from "./rows.tsx";
 import { Subpage } from "./subpage.tsx";
 
@@ -73,7 +74,7 @@ export function MeetingSettings({
           />
         </SettingsGroup>
       ) : null}
-      <BotAccounts />
+      <BotAccount />
       {meetings.data?.length === 0 || meetings.isError ? (
         <SettingsCard>
           <EmptyState
@@ -137,67 +138,111 @@ export function MeetingSettings({
   );
 }
 
-type Site = "meet" | "clickup";
-const ACCOUNTS: Record<Site, { label: string; needed: string; how: string }> = {
-  meet: {
-    label: "Google, for Meet",
-    needed:
-      "Meet turns away a bot without an account. Use a spare Google account, named like “Sam's AI assistant”.",
-    how: "Sign in to Google in the Chrome window, then close that window.",
-  },
-  clickup: {
-    label: "ClickUp, for SyncUps",
-    needed:
-      "Invite the bot's account to the channel, and name its profile as an AI assistant. “Continue with Google” uses the account above.",
-    how: "Sign in to ClickUp in the Chrome window, then close that window.",
-  },
-};
-
-function useAccounts() {
-  return useQuery({
-    queryKey: ["meeting-accounts"],
-    queryFn: () => api.meetings.accounts(),
-    refetchOnWindowFocus: "always",
-    // The owner is in another window while they sign in.
-    refetchInterval: (query) =>
-      Object.values(query.state.data ?? {}).some((account) => account.signingIn) ? 2000 : false,
-  }).data;
-}
-
-/** The accounts that the bot comes into meetings with, one for each kind. */
-function BotAccounts() {
+/** One mail account is all that the bots need. Other apps are connected when a bot first goes there. */
+function BotAccount() {
+  const account = useBotAccount();
+  const [removing, setRemoving] = useState(false);
+  const signIn = useSave((site: "meet" | "clickup") => api.meetings.signIn({ site }));
+  const remove = useSave(
+    () => api.meetings.removeAccount(),
+    () => setRemoving(false),
+  );
+  if (!account) return null;
+  const { added, signingIn } = account;
+  const waiting = signingIn || signIn.isPending;
   return (
-    <SettingsGroup title="Your bot's sign-ins">
-      <BotAccount site="meet" />
-      <BotAccount site="clickup" />
+    <SettingsGroup title="Your bot's account">
+      <ConfirmInline
+        asking={removing}
+        question="Remove this account?"
+        description="It is signed out of every app on this computer. The account itself stays."
+        confirmLabel="Remove"
+        className="px-4 py-3"
+        busy={remove.isPending}
+        failed={remove.isError}
+        onCancel={() => setRemoving(false)}
+        onConfirm={() => remove.mutate(undefined)}
+      >
+        <SettingsRow
+          leading={<AppLogo id="gmail" />}
+          label={added ? account.name || "Google account" : "Give your bots one Google account"}
+          description={
+            signingIn
+              ? "Sign in in the Chrome window, then close that window."
+              : added
+                ? "That is all. Paste a meeting link in a chat and ask a bot to join."
+                : "A spare one, named like “Sam's AI assistant”. You sign in once, in Chrome, and never again for each app. RightThere never sees the password."
+          }
+          control={
+            added && !signingIn ? (
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                aria-label="Remove the account"
+                tip={false}
+                onClick={() => setRemoving(true)}
+              >
+                Remove
+              </Button>
+            ) : (
+              <Button
+                type="button"
+                size="sm"
+                disabled={waiting}
+                onClick={() => signIn.mutate("meet")}
+              >
+                {waiting ? "Waiting…" : "Add account"}
+              </Button>
+            )
+          }
+        />
+      </ConfirmInline>
+      {account.stuck.includes("clickup") ? (
+        <SettingsRow
+          leading={<AppLogo id="clickup" />}
+          label="ClickUp wants you once"
+          description="It did not let your bot in with Google by itself. Sign in there one time."
+          control={
+            <Button
+              type="button"
+              size="sm"
+              aria-label="Sign in to ClickUp"
+              tip={false}
+              disabled={waiting}
+              onClick={() => signIn.mutate("clickup")}
+            >
+              {waiting ? "Waiting…" : "Sign in"}
+            </Button>
+          }
+        />
+      ) : null}
+      {signIn.isError ? (
+        <p role="alert" className="px-4 py-3 text-body-sm text-danger">
+          {errorText(signIn.error, "It did not open. Try again.")}
+        </p>
+      ) : null}
+      <SettingsRow
+        leading={<Marks ids={["meet", "clickup"]} />}
+        label="Joins for you"
+        description="Google Meet and ClickUp SyncUps. Your bot signs in there by itself."
+      />
+      <SettingsRow
+        leading={<Marks ids={["slack", "zoom"]} />}
+        label="Listens next to you"
+        description="Zoom, Teams, Slack huddles and any other app. They do not let bots in, so you join, press + and choose “Listen to a meeting”. No account needed."
+      />
     </SettingsGroup>
   );
 }
 
-function BotAccount({ site }: { site: Site }) {
-  const account = useAccounts()?.[site];
-  const signIn = useSave(() => api.meetings.signIn({ site }));
-  const signOut = useSave(() => api.meetings.signOut({ site }));
-  const { label, needed, how } = ACCOUNTS[site];
+function Marks({ ids }: { ids: string[] }) {
   return (
-    <SettingsRow
-      leading={<AppLogo id={site === "meet" ? "meet" : "clickup"} />}
-      label={label}
-      description={account?.signedIn ? "Signed in." : account?.signingIn ? how : needed}
-      control={
-        <Button
-          type="button"
-          variant="secondary"
-          size="sm"
-          aria-label={`${account?.signedIn ? "Sign out of" : "Sign in to"} the ${label}`}
-          tip={false}
-          disabled={account?.signingIn || signIn.isPending || signOut.isPending}
-          onClick={() => (account?.signedIn ? signOut : signIn).mutate(undefined)}
-        >
-          {account?.signedIn ? "Sign out" : account?.signingIn ? "Waiting…" : "Sign in"}
-        </Button>
-      }
-    />
+    <span aria-hidden="true" className="flex -space-x-2">
+      {ids.map((id) => (
+        <AppLogo key={id} id={id} className="size-8 bg-menu ring-[0.5px] ring-ink/15" />
+      ))}
+    </span>
   );
 }
 

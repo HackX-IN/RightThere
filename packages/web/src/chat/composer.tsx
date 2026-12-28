@@ -27,6 +27,7 @@ import {
   useAccepts,
 } from "./attachments.ts";
 import { CameraDialog } from "./camera.tsx";
+import { DropZone } from "./drop-zone.tsx";
 import { insertMention, mentionQuery } from "./mentions.ts";
 import { linksIn, withAddresses } from "./paste-links.ts";
 import { VoiceBar } from "./voice-bar.tsx";
@@ -176,7 +177,9 @@ export function Composer({
     if (chosen.length > 0) void addFiles(chosen);
   };
 
-  const [dropping, setDropping] = useState(false);
+  /** How many files are held over the window, or null when none are. */
+  const [held, setHeld] = useState<number | null>(null);
+  const dropping = held !== null;
   const drop = useRef(addFiles);
   useEffect(() => {
     drop.current = addFiles;
@@ -187,13 +190,14 @@ export function Composer({
       if (!event.dataTransfer?.types.includes("Files") || document.querySelector("[role=dialog]"))
         return;
       event.preventDefault();
-      setDropping(true);
+      event.dataTransfer.dropEffect = "copy";
+      setHeld(event.dataTransfer.items.length);
     };
     const leave = (event: DragEvent) => {
-      if (!event.relatedTarget) setDropping(false);
+      if (!event.relatedTarget) setHeld(null);
     };
     const land = (event: DragEvent) => {
-      setDropping(false);
+      setHeld(null);
       if (!event.dataTransfer?.files.length || document.querySelector("[role=dialog]")) return;
       event.preventDefault();
       void drop.current([...event.dataTransfer.files]);
@@ -244,6 +248,7 @@ export function Composer({
       aria-label="Message composer"
       className="relative z-30 mx-auto w-full max-w-[45rem] min-w-0 border-0 px-4 pt-0 pb-3.5 max-[52rem]:max-w-none"
     >
+      {dropping ? <div aria-hidden="true" className="drop-wash" /> : null}
       <ApprovalBar key={waiting[0]?.id} waiting={waiting} />
       {fileProblem ? (
         <p role="alert" className="mb-2 px-1 text-body-sm text-ink-secondary">
@@ -293,8 +298,14 @@ export function Composer({
       <div
         data-expanded={expanded}
         hidden={speaking}
-        className={`elevated grid [&[hidden]]:hidden content-end items-center p-2 shadow-composer transition-[border-radius,box-shadow] duration-[300ms,150ms] ${dropping ? "ring-2 ring-focus" : "ring-[0.5px] ring-ink/10 focus-within:ring-ink/[0.22] hover:ring-ink/[0.22]"} ${expanded ? "grid-cols-[max-content_1fr] gap-2 rounded-[18px]" : "grid-cols-[max-content_minmax(0,1fr)_max-content] gap-x-2 rounded-[22px]"}`}
+        className={`elevated relative z-2 grid [&[hidden]]:hidden content-end items-center p-2 shadow-composer transition-[border-radius,box-shadow] duration-[300ms,150ms] ${dropping ? "ring-2 ring-focus" : "ring-[0.5px] ring-ink/10 focus-within:ring-ink/[0.22] hover:ring-ink/[0.22]"} ${expanded ? "grid-cols-[max-content_1fr] gap-2 rounded-[18px]" : "grid-cols-[max-content_minmax(0,1fr)_max-content] gap-x-2 rounded-[22px]"}`}
       >
+        <DropZone
+          open={dropping}
+          bots={members}
+          held={held ?? 0}
+          room={Math.max(0, MAX_FILES - files.length)}
+        />
         {files.length > 0 ? (
           <div className="col-span-full">
             <AttachmentTray

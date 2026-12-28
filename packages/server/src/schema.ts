@@ -400,7 +400,7 @@ export const scheduleRuns = sqliteTable(
   ],
 );
 
-/** Work that something outside starts: a new email, or a call to the trigger's own address. */
+/** Work that something outside starts: news in an app, a page or a folder, or a call to its address. */
 export const triggers = sqliteTable("triggers", {
   id: id(),
   botId: text()
@@ -410,17 +410,22 @@ export const triggers = sqliteTable("triggers", {
   threadId: text().references(() => threads.id, { onDelete: "set null" }),
   title: text().notNull(),
   task: text().notNull(),
-  kind: text({ enum: ["webhook", "email"] }).notNull(),
+  kind: text({
+    enum: ["webhook", "email", "calendar", "slack", "github", "page", "folder"],
+  }).notNull(),
   /** A webhook's key is shown once. Only its hash is kept. */
   secretHash: text(),
-  /** Email: the Composio account, and a Gmail search that the mail must match. */
+  /**
+   * The Composio account of an app, and what to look for: a search, the minutes before an event, the
+   * address of a page or the path of a folder.
+   */
   account: text(),
   query: text().notNull().default(""),
   /** Words, one of which what arrived must hold. Empty: everything goes on. */
   only: text().notNull().default(""),
   /** The bots that go on after the first, each with what to do. */
   steps: text({ mode: "json" }).$type<{ botId: string; task: string }[]>().notNull().default([]),
-  /** Email: what was there already. Null until the first look, which starts nothing. */
+  /** What was there already. Null until the first look, which starts nothing. */
   seen: text({ mode: "json" }).$type<string[]>(),
   /** Why the last look failed. */
   problem: text(),
