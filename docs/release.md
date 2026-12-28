@@ -27,9 +27,11 @@ Go through this in order for each version. Stop at the first step that fails.
 - [x] Once (Store ID 9NLXNXJZN283): copy the three values under **Product identity** into the repository variables `MSIX_NAME`
       (Package/Identity/Name), `MSIX_PUBLISHER` (Package/Identity/Publisher) and `MSIX_PUBLISHER_NAME`
       (Package/Properties/PublisherDisplayName).
-- [ ] Run the **Store package** workflow, download its `.msix` and upload it in Partner Center. It asks
+- [x] Run the **Store package** workflow, download its `.msix` and upload it in Partner Center. It asks
       why the app needs `runFullTrust`: it is a desktop app that runs a local server, a browser and the
       owner's own programs. Privacy policy: the website's `privacy.html`.
+- [x] Answer the age rating questions.
+- [ ] The owner reviews the draft and presses **Submit for certification**.
 - [ ] When it is listed, point the website's Windows button to the Store.
 
 ## macOS
