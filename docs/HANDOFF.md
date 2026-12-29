@@ -4,7 +4,7 @@ Snapshot of the work. Rewrite it with the `handoff` skill; do not append to it.
 
 ## Now
 
-- 29 December, on branch `reads-and-telegram`: reads run without asking unless a bot is set to Always ask (decision 67).
+- 29 December, merged into main: reads run without asking unless a bot is set to Always ask (decision 67).
   The word lists for "said it asked or joined" are gone: the bot's model judges each finished reply with
   tools (`UNDONE_SYSTEM`), and after a decline or timeout the bot answers in its own words. Haiku got
   11 of 12 sample replies right; the miss gives one spare turn. Jet's failure (announced a Gmail search,
@@ -12,7 +12,7 @@ Snapshot of the work. Rewrite it with the `handoff` skill; do not append to it.
   wording and word lists remain in meetings, Telegram, the browser and `auto.ts`; the owner has not
   chosen which of those to change.
 
-- 29 December, on branch `reads-and-telegram`: Telegram messages use Telegram's own formatting (`telegram-format.ts`):
+- 29 December, merged into main: Telegram messages use Telegram's own formatting (`telegram-format.ts`):
   approvals as a bold title and `name: value` lines instead of JSON, replies with bold, code and tables.
   Tested with the fake Telegram only, not seen in the real one.
 
