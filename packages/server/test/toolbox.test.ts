@@ -3,7 +3,14 @@ import { eq } from "drizzle-orm";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { outside } from "../src/outside.ts";
 import { approvals, messages } from "../src/schema.ts";
-import { NotStartedError, type ToolInfo, type ToolSource } from "../src/tool-source.ts";
+import {
+  AnsweredError,
+  LateError,
+  NotStartedError,
+  SignInError,
+  type ToolInfo,
+  type ToolSource,
+} from "../src/tool-source.ts";
 import { onlyLooks } from "../src/toolbox.ts";
 import { visible, visibleText } from "../src/visible.ts";
 import { type Script, start } from "./helpers.ts";
@@ -71,6 +78,8 @@ it("does nothing until the owner approves, then does it once and tells the bot",
     { to: "a" },
     expect.any(AbortSignal),
     expect.any(String),
+    // Approved, so it may take longer than a look.
+    true,
   );
   expect(engine.requests.at(-1)?.prompt).toContain("It worked.");
   await expect(api.approvals.approve({ id })).rejects.toThrow("no longer waiting");
@@ -388,6 +397,7 @@ it("shows the owner what is hidden in an action, but runs it unchanged", async (
     { to },
     expect.any(AbortSignal),
     expect.anything(),
+    true,
   );
 });
 
@@ -620,4 +630,182 @@ it("lets a look be allowed until the owner writes again, and never a change", as
   await expect(change.api.approvals.approve({ id: send?.id ?? "", forTask: true })).rejects.toThrow(
     "Only looking",
   );
+});
+
+it("says what failed, and offers another try only for something that looks", async () => {
+  const slow = () => Promise.reject(new LateError("Too slow."));
+  const look = await setup("look", { to: "a" }, { call: vi.fn(slow) });
+  await look.ask();
+  expect(look.answers[0]).toContain("took too long");
+  expect(look.answers[0]).toContain("can be tried again");
+
+  const send = await setup("send", { to: "a" }, { call: vi.fn(slow) });
+  const [action] = await send.ask();
+  await send.api.approvals.approve({ id: action?.id ?? "" });
+  await send.settled(send.threadId);
+  expect((await send.actions())[0]?.status).toBe("unknown");
+  const told = send.engine.requests.at(-1)?.prompt;
+  expect(told).toContain("took too long");
+  expect(told).not.toContain("tried again");
+});
+
+it("passes on why a tool turned a request away", async () => {
+  const call = vi.fn(() => Promise.reject(new AnsweredError("to must be an address", true)));
+  const { ask, api, actions, engine, settled, threadId } = await setup(
+    "send",
+    { to: "a" },
+    { call },
+  );
+  const [action] = await ask();
+  await api.approvals.approve({ id: action?.id ?? "" });
+  await settled(threadId);
+  expect((await actions())[0]?.status).toBe("failed");
+  expect(engine.requests.at(-1)?.prompt).toContain("to must be an address");
+});
+
+it("brings an earlier result back cut down, with its start and its end", async () => {
+  const long = `FIRST${"x".repeat(30_000)}NEXT-PAGE-7`;
+  const call = vi.fn(async () => ({ text: long }));
+  const { ask, api, engine, settled, threadId } = await setup("send", { to: "a" }, { call });
+  const [action] = await ask();
+  await api.approvals.approve({ id: action?.id ?? "" });
+  await settled(threadId);
+  expect(engine.requests.at(-1)?.prompt.length).toBeGreaterThan(30_000);
+  await api.messages.send({ threadId, text: "And?" });
+  await settled(threadId);
+  const later = engine.requests.at(-1)?.prompt ?? "";
+  expect(later.length).toBeLessThan(15_000);
+  expect(later).toContain("FIRST");
+  expect(later).toContain("NEXT-PAGE-7");
+});
+
+it("tells Settings that a source signed us out, until it answers again", async () => {
+  const call = vi.fn(async () => ({ text: "It worked." }));
+  call.mockRejectedValueOnce(new SignInError("Sign in."));
+  const { api, ask, actions, settled, threadId } = await setup("send", { to: "a" }, { call });
+  const lapsed = async () => (await api.tools.list())[0]?.lapsed;
+  expect(await lapsed()).toBe(false);
+  const [action] = await ask();
+  await api.approvals.approve({ id: action?.id ?? "" });
+  await settled(threadId);
+  expect((await actions())[0]?.status).toBe("failed");
+  expect(await lapsed()).toBe(true);
+});
+
+it("keeps a bot's working notes out of the chat and gives them back as outside text", async () => {
+  const { api, engine, settled, threadId, ask } = await setup("look", { to: "a" });
+  engine.script = async function* () {
+    yield "Half done.<notes>page mark pg-7</notes>";
+  };
+  await ask();
+  const shown = (await api.messages.list({ threadId })).messages.at(-1)?.text;
+  expect(shown).toBe("Half done.");
+  await api.messages.send({ threadId, text: "Go on" });
+  await settled(threadId);
+  expect(engine.requests.at(-1)?.prompt).toMatch(
+    /Working notes[^\n]*\n<outside-\w+ from="notes">\npage mark pg-7/,
+  );
+});
+
+it("says in plain words what a waiting action will do, asking the model once", async () => {
+  const { api, ask, engine } = await setup("send", { to: "a" });
+  engine.explained = "<think>Hm.</think>Sends a mail to a.";
+  const [action] = await ask();
+  const id = action?.id ?? "";
+  expect(await api.approvals.explain({ id })).toEqual({ text: "Sends a mail to a." });
+  engine.explained = "Something else.";
+  expect(await api.approvals.explain({ id })).toEqual({ text: "Sends a mail to a." });
+});
+
+it("keeps what the owner turned off when a server comes back with an empty list", async () => {
+  const { api, id, offered } = await setup("send", { to: "a" });
+  await api.tools.setRule({ id, tool: "send", rule: "off" });
+  const before = offered.splice(0);
+  await api.tools.refresh({ id });
+  offered.push(...before);
+  await api.tools.refresh({ id });
+  const rules = (await api.tools.list())[0]?.tools.map(({ name, rule }) => [name, rule]);
+  expect(rules).toContainEqual(["send", "off"]);
+});
+
+it("does not ask again for what the owner just declined", async () => {
+  const { api, ask, engine, answers, settled, threadId } = await setup("send", { to: "a" });
+  const [action] = await ask();
+  engine.script = async function* ({ tools }) {
+    answers.push((await tools?.call("mail_send", { to: "a" }))?.text ?? "");
+    yield "All right.";
+  };
+  await api.approvals.decline({ id: action?.id ?? "" });
+  await settled(threadId);
+  expect(answers.at(-1)).toContain("declined exactly this");
+  const all = (await api.messages.list({ threadId })).messages.flatMap((one) => one.actions);
+  expect(all).toHaveLength(1);
+});
+
+it("asks once for code when the owner allows it for the task, and again after they write", async () => {
+  const code: ToolInfo = {
+    name: "COMPOSIO_REMOTE_WORKBENCH",
+    description: "Runs code.",
+    inputSchema: text,
+    changes: true,
+  };
+  const list = vi.fn(async () => [code]);
+  const { api, engine, settled, threadId, botId, source } = await setup("look", {}, { list });
+  const { id } = await api.tools.add({
+    name: "composio",
+    kind: "mcp",
+    target: "https://connect.composio.dev/mcp",
+  });
+  await api.tools.refresh({ id });
+  await api.tools.setBot({ id, botId, on: true });
+  let step = 0;
+  const run = async function* ({ tools }: { tools?: Tools | undefined }) {
+    await tools?.call("composio_COMPOSIO_REMOTE_WORKBENCH", { to: `step ${step++}` });
+    yield "Working.";
+  };
+  engine.script = run;
+  const say = async (words: string) => {
+    await api.messages.send({ threadId, text: words });
+    await settled(threadId);
+    const { messages: all } = await api.messages.list({ threadId });
+    return all.flatMap((one) => one.actions);
+  };
+  const [first] = await say("Total my bills");
+  await api.approvals.approve({ id: first?.id ?? "", forTask: true });
+  await settled(threadId);
+  // The reply that follows the yes ran its code without another card.
+  expect(source.call).toHaveBeenCalledTimes(2);
+  const after = await say("And last month");
+  expect(after.filter(({ status }) => status === "waiting")).toHaveLength(1);
+  expect(source.call).toHaveBeenCalledTimes(2);
+});
+
+it("answers the accounts from what it heard last, and says when they changed", async () => {
+  const manage: ToolInfo = {
+    name: "COMPOSIO_MANAGE_CONNECTIONS",
+    description: "Connections.",
+    inputSchema: { type: "object" },
+    changes: true,
+  };
+  let account = "ca_one";
+  const answer = () => JSON.stringify({ gmail: { accounts: [{ id: account, status: "active" }] } });
+  const call = vi.fn(async () => ({ text: answer(), isError: false }));
+  const { api } = await setup("look", {}, { list: async () => [manage], call });
+  const { id } = await api.tools.add({
+    name: "composio",
+    kind: "mcp",
+    target: "https://connect.composio.dev/mcp",
+  });
+  await api.tools.refresh({ id });
+  const first = await api.tools.composioAccounts({ id });
+  account = "ca_two";
+  // At once: nothing is asked again this soon.
+  expect(await api.tools.composioAccounts({ id })).toEqual(first);
+  expect(call).toHaveBeenCalledTimes(1);
+  vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 5000 });
+  expect(await api.tools.composioAccounts({ id })).toEqual(first);
+  await vi.waitFor(async () =>
+    expect(JSON.stringify(await api.tools.composioAccounts({ id }))).toContain("ca_two"),
+  );
+  vi.useRealTimers();
 });

@@ -1,0 +1,1 @@
+ALTER TABLE `threads` ADD `notes` text DEFAULT '' NOT NULL;

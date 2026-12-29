@@ -16,7 +16,7 @@ import type { BotAccount } from "../src/meeting-account.ts";
 import { type MeetingParts, Meetings } from "../src/meetings.ts";
 import { Mouth } from "../src/mouth.ts";
 import { Projects } from "../src/projects.ts";
-import { UNDONE_SYSTEM } from "../src/prompt.ts";
+import { EXPLAIN_SYSTEM, UNDONE_SYSTEM } from "../src/prompt.ts";
 import type { router } from "../src/router.ts";
 import { Schedules } from "../src/schedules.ts";
 import { SignIns } from "../src/sign-in.ts";
@@ -42,6 +42,8 @@ export class FakeEngine implements Engine {
   /** What the check of a finished reply is answered with. */
   unsaid: (prompt: string) => string = () => "no";
   readonly checks: EngineRequest[] = [];
+  /** What a card is explained with. Nothing by default. */
+  explained = "";
 
   constructor(script: Script) {
     this.script = script;
@@ -77,6 +79,11 @@ export class FakeEngine implements Engine {
     if (request.system === UNDONE_SYSTEM) {
       this.checks.push(request);
       yield { type: "text", text: this.unsaid(request.prompt) };
+      yield { type: "done", inputTokens: 1, outputTokens: 1 };
+      return;
+    }
+    if (request.system === EXPLAIN_SYSTEM) {
+      yield { type: "text", text: this.explained };
       yield { type: "done", inputTokens: 1, outputTokens: 1 };
       return;
     }

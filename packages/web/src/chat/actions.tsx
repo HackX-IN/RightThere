@@ -1,5 +1,5 @@
 // Adapted from OpenMausBot (https://github.com/milind-soni/openmausbot), commit 5998f3b, Apache-2.0. Changed for RightThere; see NOTICE.
-import { composioActions } from "@rightthere/server/app-catalog";
+import { COMPOSIO, composioActions, isComposio } from "@rightthere/server/app-catalog";
 import { useQuery } from "@tanstack/react-query";
 import {
   Check,
@@ -76,6 +76,12 @@ const DEEDS: Record<string, string> = {
   "browser expand": "open a part of the page",
   "browser tabs": "look at its tabs",
   "browser press": "press a key on the page",
+  "composio COMPOSIO_SEARCH_TOOLS": "look for the right app action",
+  "composio COMPOSIO_GET_TOOL_SCHEMAS": "look up how an app action works",
+  "composio COMPOSIO_MANAGE_CONNECTIONS": "manage app connections",
+  "composio COMPOSIO_MULTI_EXECUTE_TOOL": "use your connected apps",
+  "composio COMPOSIO_REMOTE_WORKBENCH": "run code in Composio",
+  "composio COMPOSIO_REMOTE_BASH_TOOL": "run a command in Composio",
   "gmail create_draft": "draft an email",
   "gmail send_message": "send an email",
   "gmail send_email": "send an email",
@@ -220,6 +226,29 @@ function CloseProgram({ id, name }: { id: string; name: string }) {
   );
 }
 
+/** An expired card stays dead. This asks the bot, which then makes a new one. */
+function AskAgain({ threadId, what }: { threadId: string; what: string }) {
+  const ask = useSave(() =>
+    api.messages.send({
+      threadId,
+      text: `That request expired before I answered. Ask me again: ${what}.`,
+    }),
+  );
+  return (
+    <div className="mt-1.5 flex flex-wrap items-center gap-2 text-body-sm text-ink-secondary">
+      <Button
+        variant="outline"
+        size="sm"
+        disabled={ask.isPending || ask.isSuccess}
+        onClick={() => ask.mutate()}
+      >
+        Ask again
+      </Button>
+      <span role="status">{ask.error ? errorText(ask.error, "Could not send it.") : null}</span>
+    </div>
+  );
+}
+
 /** What became of the actions in a message. The ones that wait are above the text box. */
 export function Actions({ message }: { message: Message }) {
   const settled = message.actions.flatMap((action) =>
@@ -277,6 +306,11 @@ export function Actions({ message }: { message: Message }) {
           </p>
         ))}
       {rows}
+      {settled
+        .filter(({ status }) => status === "expired")
+        .map(({ id, source, tool, input }) => (
+          <AskAgain key={id} threadId={message.threadId} what={deed(source, tool, input)} />
+        ))}
       {opened.map(({ id, input }) => (
         <CloseProgram key={id} id={id} name={String(input.program)} />
       ))}
@@ -381,6 +415,12 @@ export function ApprovalBar({ waiting }: { waiting: ReturnType<typeof useWaiting
   const approve = useSave((id: string) => api.approvals.approve({ id }));
   const forTask = useSave((id: string) => api.approvals.approve({ id, forTask: true }));
   const decline = useSave((id: string) => api.approvals.decline({ id }));
+  const words = useQuery({
+    queryKey: ["explain", action?.id],
+    queryFn: () => api.approvals.explain({ id: action?.id ?? "" }),
+    enabled: !!action,
+    staleTime: Number.POSITIVE_INFINITY,
+  });
   const source = tools.data?.find(({ name }) => name === action?.source);
   const always = useSave(async (id: string) => {
     if (!source || !action) return;
@@ -397,6 +437,7 @@ export function ApprovalBar({ waiting }: { waiting: ReturnType<typeof useWaiting
       : riskOf(action.source, inside.map(({ name }) => name).join(" "), false)
     : riskOf(action.source, action.tool, harmless);
   const program = action.source === "apps";
+  const code = !!source && isComposio(source) && COMPOSIO.code.test(action.tool);
   const RiskIcon =
     program || risk === "lasting" ? TriangleAlert : risk === "look" ? Eye : PencilLine;
   const busy = approve.isPending || forTask.isPending || decline.isPending || always.isPending;
@@ -456,6 +497,12 @@ export function ApprovalBar({ waiting }: { waiting: ReturnType<typeof useWaiting
           className={`size-4 shrink-0 text-ink-tertiary transition-transform duration-150 motion-reduce:transition-none ${open ? "rotate-180" : ""}`}
         />
       </button>
+      {words.data?.text ? (
+        <p className="mt-3 px-1 text-body-sm wrap-anywhere">
+          <span className="text-ink-tertiary">In the bot's words: </span>
+          {words.data.text}
+        </p>
+      ) : null}
       {open ? (
         <Whole>
           <Input input={action.input} />
@@ -467,6 +514,12 @@ export function ApprovalBar({ waiting }: { waiting: ReturnType<typeof useWaiting
         <RiskIcon aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
         <div>
           <p>{program ? PROGRAM : RISKS[risk]}</p>
+          {code ? (
+            <p className="text-ink-secondary">
+              Code can send or delete in your connected apps. Allowing it for this task runs more
+              without asking, until you write again.
+            </p>
+          ) : null}
           {action.source === "schedules" && action.tool === "add" ? (
             <p className="text-ink-secondary">{SCHEDULE}</p>
           ) : null}
@@ -508,6 +561,17 @@ export function ApprovalBar({ waiting }: { waiting: ReturnType<typeof useWaiting
               onClick={() => always.mutate(action.id)}
             >
               Always allow
+            </Button>
+          ) : null}
+          {code ? (
+            <Button
+              data-answer
+              variant="outline"
+              disabled={busy || !settled}
+              title="Runs further code in this task without asking, until you write again. Code can also send or delete."
+              onClick={() => forTask.mutate(action.id)}
+            >
+              Allow code for this task
             </Button>
           ) : null}
           {risk === "look" && !inside ? (

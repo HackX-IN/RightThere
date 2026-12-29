@@ -1,4 +1,5 @@
 # Builds the installers. Started by hand it only builds them; a version tag also publishes a release.
+# A system whose installer this very commit already built is not built again: that one is used.
 # A tag that moved replaces the files and notes of its release.
 name: Installers
 on:
@@ -21,23 +22,48 @@ jobs:
             files: packages/desktop/dist/*.dmg
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
+      # An artifact is uploaded only after its build and checksums passed, so finding one is enough.
+      # Only runs of this workflow, in this repository, on this commit are looked at.
+      - name: Use an installer this commit already built
+        id: built
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          runs="repos/$GITHUB_REPOSITORY/actions/workflows/installers.yml/runs?head_sha=$GITHUB_SHA"
+          own=".head_repository.full_name == \"$GITHUB_REPOSITORY\""
+          for run in $(gh api "$runs&per_page=20" --jq ".workflow_runs[] | select($own) | .id"); do
+            [ "$run" = "$GITHUB_RUN_ID" ] && continue
+            if gh run download "$run" --repo "$GITHUB_REPOSITORY" --name "RightThere-${{ matrix.os }}" --dir .; then
+              echo "run=$run" >> "$GITHUB_OUTPUT"
+              echo "Taken from run $run." >> "$GITHUB_STEP_SUMMARY"
+              break
+            fi
+          done
+      - if: steps.built.outputs.run == ''
+        uses: pnpm/action-setup@v6
+      - if: steps.built.outputs.run == ''
+        uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - if: runner.os == 'macOS'
+      - if: steps.built.outputs.run == ''
+        run: pnpm install --frozen-lockfile
+      - if: steps.built.outputs.run == '' && runner.os == 'macOS'
         run: scripts/build-dmg.sh
-      - if: runner.os == 'Windows'
+      - if: steps.built.outputs.run == '' && runner.os == 'Windows'
         run: pnpm package
         env:
           ICON_URL: https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}/packages/desktop/icons/icon.ico
       - name: Checksums
+        if: steps.built.outputs.run == ''
         shell: bash
         run: |
           for file in ${{ matrix.files }}; do

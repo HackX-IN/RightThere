@@ -13,10 +13,11 @@ import { clip, extract, isDocument } from "./extract.ts";
 import { type Added, filesOf, isImage } from "./files.ts";
 import { documentsOf, withLibrary } from "./library.ts";
 import { findMentions } from "./mentions.ts";
-import { hasOutside, outside } from "./outside.ts";
+import { hasOutside, outside, shortened } from "./outside.ts";
 import { ownerZone, readOwner } from "./owner.ts";
 import {
   buildPrompt,
+  EXPLAIN_SYSTEM,
   fileNote,
   READ_DOCUMENT,
   READ_SKILL,
@@ -49,11 +50,15 @@ const MAX_ATTEMPTS = 2;
 const MAX_ACTIVE_THREADS = 3;
 const MAX_MEMORIES = 200;
 const MAX_MEMORY_CHARS = 500;
+const MAX_NOTES = 2_000;
+const EXPLAIN_MS = 20_000;
 /** Longer threads get their oldest part replaced by a summary, down to the second number. */
 export const HISTORY_CHARS = 60_000;
 const RECENT_CHARS = 20_000;
 /** What earlier tool calls gave back, all together. */
 const RECALLED_CHARS = 16_000;
+const BRIEF_RESULT = 4_000;
+const BRIEF_INPUT = 600;
 /** When no summary could be made, the oldest messages are left out beyond this. */
 const MAX_PROMPT_CHARS = 120_000;
 const CHECK_MS = 60_000;
@@ -91,6 +96,7 @@ export class ChatError extends Error {
 /** Runs bot replies: one at a time in a thread, a few threads at once. */
 export class Chat {
   readonly #db: Db;
+  readonly #explained = new Map<string, Promise<string>>();
   readonly #engines: Record<string, Engine>;
   readonly #events: Events;
   readonly #toolbox: Toolbox;
@@ -223,6 +229,26 @@ export class Chat {
     const bot = this.#db.select().from(bots).where(eq(bots.id, botId)).get();
     if (!bot || !this.#engines[bot.engine]) throw new ChatError("This bot cannot answer now.");
     return this.#think(bot, system, prompt, signal, spoken);
+  }
+
+  /** What an action will do, in the words of the bot's model. Empty when it cannot say. */
+  explain(id: string): Promise<string> {
+    let words = this.#explained.get(id);
+    if (words) return words;
+    const action = this.#db.select().from(approvals).where(eq(approvals.id, id)).get();
+    if (!action?.botId) return Promise.resolve("");
+    const { botId, source, tool, input } = action;
+    const about = outside("action", JSON.stringify({ source, tool, input }));
+    words = this.quick(botId, EXPLAIN_SYSTEM, about, AbortSignal.timeout(EXPLAIN_MS)).then(
+      withoutThinking,
+      () => {
+        // Asked again next time: the model may only have been busy.
+        this.#explained.delete(id);
+        return "";
+      },
+    );
+    this.#explained.set(id, words);
+    return words;
   }
 
   /** A spoken question with these instructions is likely soon, so the model is readied. */
@@ -633,7 +659,8 @@ export class Chat {
         const full = this.#memories(bot.id).length >= MAX_MEMORIES;
         reply = full ? "I could not save that, because my memory is full." : "Noted.";
       }
-      if (!reply && blocks.length === 0 && this.#toolbox.forMessages([id]).length === 0) {
+      const shown = blocks.filter(({ type }) => type !== "notes");
+      if (!reply && shown.length === 0 && this.#toolbox.forMessages([id]).length === 0) {
         throw new ChatError("The model gave an empty answer. Try again.");
       }
       this.#finish(message, bot, reply, blocks);
@@ -687,6 +714,11 @@ export class Chat {
           tx.insert(artifacts)
             .values({ threadId, messageId: message.id, kind, title, content })
             .run();
+        }
+        // Notes may hold what a tool returned, so they always go back marked as outside text.
+        if (block.type === "notes" && !["trigger", "meeting"].includes(message.via)) {
+          const notes = block.text.slice(0, MAX_NOTES);
+          tx.update(threads).set({ notes }).where(eq(threads.id, threadId)).run();
         }
         // What came from outside must not become something the bot knows.
         // Neither a trigger nor a meeting's words are the owner's, so nothing of them is kept.
@@ -791,7 +823,8 @@ export class Chat {
       undefined,
       "low",
     );
-    if (!saysYes(answer) || this.#closed || !this.#nothingAsked(threadId, id)) return;
+    if (!saysYes(withoutThinking(answer)) || this.#closed || !this.#nothingAsked(threadId, id))
+      return;
     // Something newer in the chat takes over from this.
     const newer = this.#db
       .select({ id: messages.id })
@@ -914,6 +947,9 @@ export class Chat {
       ...given,
       memories: known,
       memoryFull: known.length >= MAX_MEMORIES,
+      ...(!["meeting", "trigger"].includes(message.via) && {
+        notes: this.#db.select().from(threads).where(eq(threads.id, message.threadId)).get()?.notes,
+      }),
       summary,
       projects: (await this.#projects?.(bot.id).catch(() => "")) ?? "",
       messages: named,
@@ -1038,11 +1074,16 @@ export class Chat {
     }
     // Only its own: another bot in the chat may not be allowed that app.
     const own = rows.filter((row) => reader !== undefined && row.botId === reader);
+    const older = briefer(
+      actions.filter(({ messageId }) => messageId !== newest?.id && !late.includes(messageId)),
+    );
     const results = this.#toolbox.stepResults(own.map((row) => row.id));
     const recalled = recall(rows, results);
     const history = rows
       .flatMap((row) => {
-        const done = actions.filter((action) => action.messageId === row.id).map(describeAction);
+        const done = actions
+          .filter((action) => action.messageId === row.id)
+          .map((action) => older.get(action.id) ?? describeAction(action));
         // A failed reply counts only for what was done in it, so that it is not done again.
         if (row.status === "failed" && done.length === 0) {
           return [{ id: row.id, from: "", text: "", files: [] }];
@@ -1126,7 +1167,9 @@ export class Chat {
     if (!last) return;
 
     const before = summary ? `Summary so far:\n${summary}\n\n` : "";
-    const text = await this.#think(bot, SUMMARISER, before + transcript(old), signal);
+    const text = withoutThinking(
+      await this.#think(bot, SUMMARISER, before + transcript(old), signal),
+    );
     if (!text) return;
     this.#db
       .update(threads)
@@ -1304,7 +1347,7 @@ const GO_ON =
   "The owner has answered. What you wrote before the answer was right then and needs no correcting. Give the result now. If the task has another step, call its tool in this reply instead of saying that you will. A schedule that was added does its work later, at its time: do not do that work now. If they declined or did not answer in time, say in a sentence that it was not done and ask what they want instead.";
 
 const NOT_ASKED =
-  "No request is open and nothing ran, so the owner sees no prompt. Writing that you search or send does neither: only a tool call does. If the task needs the action, call its tool now, in this reply. Looking usually runs at once, and for a change the tool itself asks the owner.";
+  "No request is open and nothing ran, so the owner sees no prompt. Writing that you search or send does neither: only a tool call does. If the task needs the action, call its tool now, in this reply. Looking usually runs at once, and for a change the tool itself asks the owner. Do not apologise or talk about the earlier reply.";
 
 const OUTCOMES: Record<Approval["status"], string> = {
   waiting: "is waiting for the owner. It has not been done.",
@@ -1317,9 +1360,30 @@ const OUTCOMES: Record<Approval["status"], string> = {
   expired: "was not answered in time. It has not been done.",
 };
 
-function describeAction({ source, tool, input, status, result }: Approval): string {
-  const what = `[Action "${tool}" of "${source}" with ${JSON.stringify(input)} ${OUTCOMES[status]}]`;
-  return result ? `${what}\n${outside(source, result)}` : what;
+function describeAction(
+  { source, tool, input, status, result }: Approval,
+  most?: { input: number; result: number },
+): string {
+  const given = JSON.stringify(input);
+  const what = `[Action "${tool}" of "${source}" with ${most ? shortened(given, most.input) : given} ${OUTCOMES[status]}]`;
+  if (!result) return what;
+  if (most?.result === 0) return `${what} [What came back is no longer shown here.]`;
+  return `${what}\n${outside(source, most ? shortened(result, most.result) : result)}`;
+}
+
+/**
+ * Actions from earlier in the chat, the newest first in line for room. Each would otherwise come back
+ * in full with every later reply.
+ */
+function briefer(actions: Approval[]): Map<string, string> {
+  let left = RECALLED_CHARS;
+  return new Map(
+    actions.toReversed().map((action) => {
+      const result = Math.max(0, Math.min(left, BRIEF_RESULT));
+      left -= Math.min(action.result?.length ?? 0, result);
+      return [action.id, describeAction(action, { input: BRIEF_INPUT, result })];
+    }),
+  );
 }
 
 function describeStep(
@@ -1356,3 +1420,10 @@ function describeError(error: unknown): string {
   if (error instanceof ChatError) return error.message;
   return "failed";
 }
+
+/**
+ * Some local models put their thinking into the answer. Not for the review on Auto: there anything
+ * but a plain yes asks the owner.
+ */
+export const withoutThinking = (text: string) =>
+  text.replace(/<think>[\s\S]*?<\/think>/gi, "").trim();

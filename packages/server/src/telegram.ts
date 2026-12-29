@@ -1,5 +1,6 @@
 import { and, asc, eq, gte, inArray, notInArray } from "drizzle-orm";
 import { z } from "zod";
+import { COMPOSIO } from "./app-catalog.ts";
 import { type Chat, ChatError } from "./chat.ts";
 import type { Db } from "./db.ts";
 import type { Hearing } from "./ears.ts";
@@ -10,6 +11,7 @@ import { readOggOpus, writeOggOpus } from "./ogg-opus.ts";
 import { outside } from "./outside.ts";
 import { ownerZone } from "./owner.ts";
 import {
+  approvals,
   artifacts,
   bots,
   messages,
@@ -32,7 +34,7 @@ import {
   update,
   webhook,
 } from "./telegram-api.ts";
-import { clip, formatApproval, formatReply } from "./telegram-format.ts";
+import { clip, formatApproval, formatReply, splitFormatted } from "./telegram-format.ts";
 import { type Approval, type Toolbox, ToolboxError } from "./toolbox.ts";
 import type { Vault } from "./vault.ts";
 import { VOICE_TYPE, writeDown } from "./voice-message.ts";
@@ -347,7 +349,7 @@ export class Telegram {
       return () => this.#send(token, chat.id, text, more);
     };
     if (click) {
-      const [, action, target = ""] = /^([adu]):([\w-]{36})$/.exec(click.data ?? "") ?? [];
+      const [, action, target = ""] = /^([adtu]):([\w-]{36})$/.exec(click.data ?? "") ?? [];
       const closeClick = (text = "") =>
         this.#call(token, "answerCallbackQuery", { callback_query_id: click.id, text });
       if (action === "u") {
@@ -367,6 +369,7 @@ export class Telegram {
         try {
           if (action === "d") this.#chat.decline(target, OWNER);
           else {
+            if (action === "t") this.#toolbox.allowForTask(target);
             await closeClick("Working on it");
             await this.#chat.approve(target, OWNER);
           }
@@ -535,17 +538,20 @@ export class Telegram {
       const item = `message:${reply.id}`;
       // A call is heard, not read. Only what needs an OK comes here too.
       if (done.has(item)) continue;
-      const parts = split(
-        replyText(
-          reply,
-          !connection.botId || reply.via === "schedule" || reply.via === "trigger",
-          made.filter(({ messageId }) => messageId === reply.id),
+      // Formatted before it is cut, so that a long code block keeps its look in every part.
+      const parts = splitFormatted(
+        formatReply(
+          replyText(
+            reply,
+            !connection.botId || reply.via === "schedule" || reply.via === "trigger",
+            made.filter(({ messageId }) => messageId === reply.id),
+          ),
         ),
+        split,
       );
-      for (const [index, part] of parts.entries()) {
+      for (const [index, { text, entities }] of parts.entries()) {
         const name = `${item}:${index}`;
         if (done.has(name)) continue;
-        const { text, entities } = formatReply(part);
         await this.#sendOnce(connection.id, token, chatId, text, { entities });
         this.#markSent(connection.id, chatId, name);
       }
@@ -633,9 +639,16 @@ export class Telegram {
         timeZone: ownerZone(this.#db),
       });
       const shown = formatApproval(action);
-      const text = `${shown.text}\n\nPlease answer before ${until}.`;
       const deny = { text: "Deny", callback_data: `d:${action.id}` };
       const allow = { text: "Allow", callback_data: `a:${action.id}` };
+      const buttons = [deny, allow];
+      // Code can do anything, so the card says what a yes for the whole task means.
+      const code = action.source === COMPOSIO.id && COMPOSIO.code.test(action.tool);
+      const note = code
+        ? "\n\n“Code for this task” runs more code without asking until you write again. Code can also send or delete."
+        : "";
+      if (code) buttons.push({ text: "Code for this task", callback_data: `t:${action.id}` });
+      const text = `${shown.text}${note}\n\nPlease answer before ${until}.`;
       // The owner must see all of what they allow. A long action is answered in the app.
       const fits = text.length <= MAX_TEXT;
       const message = await this.#sendOnce(
@@ -647,17 +660,28 @@ export class Telegram {
           : `${text.slice(0, 1000)}\n[Too long for Telegram. Allow it in the app before ${until}.]`,
         {
           entities: fits ? shown.entities : clip(shown.entities, 1000),
-          reply_markup: { inline_keyboard: [fits ? [deny, allow] : [deny]] },
+          reply_markup: { inline_keyboard: [fits ? buttons : [deny]] },
         },
       );
       this.#markSent(connection.id, chatId, item, message);
+      // The card goes at once. The plain words follow, since a model takes its time.
+      if (message && fits) {
+        await this.#addExplanation(
+          token,
+          chatId,
+          message,
+          action,
+          `${note}\n\nPlease answer before ${until}.`,
+          buttons,
+        );
+      }
       return;
     }
     const answered = `answered:${action.id}`;
     if (action.status === "waiting" || action.status === "running") return;
     const sentId = this.#sentRow(connection.id, chatId, item)?.sentId;
     if (!sentId || done.has(answered)) return;
-    const shown = formatApproval(action);
+    const shown = formatApproval(action, await this.#chat.explain(action.id));
     try {
       await this.#call(token, "editMessageText", {
         chat_id: chatId,
@@ -683,6 +707,36 @@ export class Telegram {
     return !own && first?.id === connection.id;
   }
 
+  async #addExplanation(
+    token: string,
+    chatId: number,
+    messageId: number,
+    action: Approval,
+    ending: string,
+    buttons: { text: string; callback_data: string }[],
+  ): Promise<void> {
+    const words = await this.#chat.explain(action.id);
+    const where = eq(approvals.id, action.id);
+    // Answered in the meantime: the buttons must not come back.
+    const status = this.#db.select().from(approvals).where(where).get()?.status;
+    if (!words || status !== "waiting") return;
+    const shown = formatApproval(action, words);
+    const text = `${shown.text}${ending}`;
+    if (text.length > MAX_TEXT) return;
+    try {
+      await this.#call(token, "editMessageText", {
+        chat_id: chatId,
+        message_id: messageId,
+        text,
+        entities: shown.entities,
+        link_preview_options: { is_disabled: true },
+        reply_markup: { inline_keyboard: [buttons] },
+      });
+    } catch (error) {
+      if (!isRefused(error)) throw error;
+    }
+  }
+
   async #send(token: string, chatId: number, text: string, more = {}): Promise<number> {
     const message = await this.#call(token, "sendMessage", {
       chat_id: chatId,
@@ -700,7 +754,12 @@ export class Telegram {
    */
   async #sendOnce(id: string, token: string, chatId: number, text: string, more = {}) {
     try {
-      const message = await this.#send(token, chatId, text, more);
+      // Marks that Telegram will not take must not cost the owner the message.
+      const message = await this.#send(token, chatId, text, more).catch((error: unknown) => {
+        const { entities, ...plain } = more as { entities?: unknown[] };
+        if (!entities?.length || !isRefused(error) || isBlocked(error)) throw error;
+        return this.#send(token, chatId, text, plain);
+      });
       this.#setBlocked(id, chatId, false);
       return message;
     } catch (error) {
@@ -802,7 +861,7 @@ const OUTCOME: Record<Exclude<Approval["status"], "waiting" | "running">, string
   failed: "Allowed, but it failed.",
   unknown: "Allowed. It may or may not have worked, so check before you try again.",
   declined: "Denied.",
-  expired: "Nobody answered in time. Nothing happened.",
+  expired: 'Nobody answered in time. Nothing happened. Send "ask again" for a new request.',
 };
 
 /** Telegram cannot show an artifact. When it is all there is, a readable one goes along as text. */

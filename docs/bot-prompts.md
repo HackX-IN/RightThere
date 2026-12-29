@@ -45,6 +45,42 @@ A text, Word or Excel file does not go to the engine. Its words stand under its 
 `[File "a.docx". Its text]`, inside an `<outside-…>` tag: at most 40,000 characters a file and 80,000
 a reply, newest first. The note says when only the start is there.
 
+The tool instructions are in three tagged parts: using tools, approvals and reading data. The
+sentence about "yes" or "go" comes last on purpose. Measured on Haiku at low effort with made-up
+tools, 29 December 2026: with that sentence folded into the first part, "yes" led to a call in 5 of 12
+runs; at the end, in 12 of 12. Seven other cases (fresh lookup, narrow query, draft without sending,
+send, decline, small talk) passed 4 of 4.
+
+## Writing and design
+
+A `<writing>` block follows Core: specific words, answer first and stop, no stock openings or closing
+offers, sparing format, and a [blank] rather than an invented fact. The artifact instructions also say
+what a generated-looking page is, so the bot avoids it. No word list filters replies. Sources:
+Anthropic's prompting guide and Wikipedia's "Signs of AI writing".
+
+Measured on Haiku at low effort, 29 December 2026, six writing tasks twice each: emoji 7 to 1, stock
+closers 1 to 0, total length 27,800 to 21,500 characters. Bold rose from 19 to 24. One landing page was
+compared by eye: no gradient or centred stack, and a blank for the unknown town.
+
+## Other models
+
+Nothing here depends on one provider. The cases in `packages/server/test/behaviour-live.ts` passed on
+Claude Haiku and Sonnet; Codex, the API providers and local models were not tried with a real model.
+`<think>` blocks are removed from the explanation, the reply check and summaries, but not from the
+review on Auto, where anything but a plain yes still asks.
+
+## Working notes
+
+A reply with tools may end with `<notes>…</notes>`: ids, page marks and progress for later replies.
+The owner does not see it. It is saved on the chat, replaces the last one, and comes back as outside
+text.
+
+## Explaining an approval
+
+Before a card goes to Telegram, the bot's model says in one or two sentences what the action will do,
+with no tools and only the arguments as outside data. The words stand above the arguments and never
+replace them. If it fails or takes over 20 seconds, the card goes without them.
+
 ## What the model judges after a reply
 
 - After a decline or a timeout the bot gets one more turn and says in its own words that it was not done.

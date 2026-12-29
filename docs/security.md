@@ -119,4 +119,7 @@ content are not stored in it.
 
 See [SECURITY.md](../SECURITY.md).
 | A connector gateway runs any action through one tool | Composio's tools that execute, or run code on its side, can never be set to "always allow"; the approval card shows the action and its arguments. The sign-in page says that data passes through Composio |
+| The plain-words line on a Telegram card misleads | A model with no tools writes it from the arguments as outside data. It stands above the arguments, which stay on the card, folded. It decides nothing |
+| Code allowed for one task sends or deletes | Opt-in on the card, which says so. Ends at the owner's next message or a restart. Not for scheduled or triggered runs. Every run is logged as "owner, code for this task" (decision 68) |
+| A bot's working notes carry injected text into later replies | They are wrapped as outside text, capped, not written for meetings or triggers, and approve nothing |
 | The bot’s sign-ins are read from its browser profile | One profile under the data folder, used by the bot and the owner’s sign-in window only, never at once; bots’ own browsers use other profiles; removing the account deletes the folder; the bot account's address is kept in it and shown in the settings only; it is not in backups |

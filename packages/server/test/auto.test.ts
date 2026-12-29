@@ -75,6 +75,10 @@ describe("what Auto may consider", () => {
         { tool_slug: "GITHUB_LIST_ISSUES", arguments: {} },
       ],
     };
+    // Large results come back to the model, not to Composio's side.
+    expect(withAccounts("COMPOSIO_MULTI_EXECUTE_TOOL", given, {})).toMatchObject({
+      sync_response_to_workbench: false,
+    });
     expect(withAccounts("COMPOSIO_MULTI_EXECUTE_TOOL", given, { gmail: "gmail_b" }).tools).toEqual([
       { tool_slug: "GMAIL_SEND_EMAIL", arguments: { subject: "Hi" }, account: "gmail_a" },
       { tool_slug: "GMAIL_FETCH_EMAILS", arguments: {}, account: "gmail_b" },

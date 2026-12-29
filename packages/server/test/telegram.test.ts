@@ -177,6 +177,18 @@ describe("a bot at Telegram", () => {
     await expect.poll(() => second().length).toBe(2);
   });
 
+  it("sends a reply without its marks when Telegram will not take them", async () => {
+    const { fake } = await connect(async function* () {
+      yield "**Done**";
+    });
+    fake.refuse = (body) =>
+      (body.entities as unknown[] | undefined)?.length
+        ? new TelegramError(400, "can't parse entities")
+        : undefined;
+    fake.write("hello");
+    await expect.poll(() => fake.texts()).toContain("Done");
+  });
+
   it("says in Settings who blocked it, until they write again", async () => {
     const { fake, api } = await connect(echo);
     const problem = async () => (await api.telegram.state()).connections[0]?.problem;
@@ -286,7 +298,7 @@ describe("a bot at Telegram", () => {
 });
 
 describe("approving at Telegram", () => {
-  async function asked() {
+  async function asked(explained = false) {
     const calls: unknown[] = [];
     const source: ToolSource = {
       list: async () => [
@@ -313,6 +325,8 @@ describe("approving at Telegram", () => {
     });
     await world.api.tools.refresh({ id });
     await world.api.tools.setBot({ id, botId: world.mira, on: true });
+    // Some local models write their thinking into the answer.
+    if (explained) world.engine.explained = "<think>Who?</think>\nSends a mail to Ana.";
     world.fake.write("send it");
     const find = () => world.fake.sent.findIndex(({ body }) => body.reply_markup);
     await expect.poll(find).toBeGreaterThan(0);
@@ -335,6 +349,54 @@ describe("approving at Telegram", () => {
     fake.click(allow.callback_data, messageId);
     await expect.poll(() => fake.sent.some((s) => s.method === "editMessageText")).toBe(true);
     expect(calls).toEqual([{ to: "ana" }]);
+  });
+
+  it("offers code for the whole task only on a card that runs code", async () => {
+    const code = {
+      name: "COMPOSIO_REMOTE_WORKBENCH",
+      description: "Runs code.",
+      inputSchema: { type: "object" },
+      changes: true,
+    };
+    let runs = 0;
+    const source: ToolSource = {
+      list: async () => [code],
+      call: async () => ({ text: `run ${++runs}`, isError: false }),
+      close: async () => {},
+    };
+    let step = 0;
+    const script: Script = async function* ({ tools }) {
+      await tools?.call("composio_COMPOSIO_REMOTE_WORKBENCH", { step: step++ });
+      yield "Working.";
+    };
+    const world = await connect(script, false, async () => source);
+    const { id } = await world.api.tools.add({
+      name: "composio",
+      kind: "mcp",
+      target: "https://connect.composio.dev/mcp",
+    });
+    await world.api.tools.refresh({ id });
+    await world.api.tools.setBot({ id, botId: world.mira, on: true });
+    world.fake.write("total my bills");
+    const find = () => world.fake.sent.findIndex(({ body }) => body.reply_markup);
+    await expect.poll(find).toBeGreaterThan(0);
+    const card = world.fake.sent[find()]?.body;
+    expect(card?.text).toContain("can also send or delete");
+    const whole = card?.reply_markup.inline_keyboard[0][2];
+    expect(whole.text).toBe("Code for this task");
+    world.fake.click(whole.callback_data, 1000 + find() + 1);
+    await expect.poll(() => runs).toBe(2);
+  });
+
+  it("sends the card at once and adds the plain words to it, with its buttons", async () => {
+    const { fake, engine, allow } = await asked(true);
+    const edit = () => fake.sent.find(({ method }) => method === "editMessageText")?.body;
+    await expect.poll(edit).toBeDefined();
+    expect(edit()?.text).toContain("Sends a mail to Ana.");
+    expect(edit()?.text).not.toContain("Who?");
+    expect(engine.explained).toContain("think");
+    expect(edit()?.text).toContain("to: ana");
+    expect(edit()?.reply_markup.inline_keyboard[0][1]).toEqual(allow);
   });
 
   it("does nothing after Deny", async () => {

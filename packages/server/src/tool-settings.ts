@@ -114,6 +114,7 @@ export class ToolSettings {
       .all()
       .map(({ description: _, ...source }) => ({
         ...source,
+        lapsed: this.#toolbox.lapsed(source.id),
         access: secrets.has(`tool.${source.id}.key`)
           ? ("key" as const)
           : this.#signIns.isSignedIn(source.id)

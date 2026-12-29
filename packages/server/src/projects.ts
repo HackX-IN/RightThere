@@ -177,7 +177,8 @@ export function projectTools(all: () => Projects): ToolSource {
       },
       {
         name: "list",
-        description: "Lists the project folders you know.",
+        description:
+          "Lists the project folders on this computer that you know, by name and path. Look here first when the owner speaks of a project, its code or its recent work, then ask for the map of that one.",
         inputSchema: z.toJSONSchema(z.object({})) as Record<string, unknown>,
         changes: false,
         safe: true,

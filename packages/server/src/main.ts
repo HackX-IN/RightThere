@@ -191,6 +191,8 @@ process.on("unhandledRejection", (reason) => {
 });
 answer = (request) => app.fetch(request);
 started = true;
+// A server may have gained or changed tools while the app was closed. Nobody waits for this.
+void toolbox.refreshAll().then(() => toolbox.readyAccounts());
 console.log(`RightThere is running on http://127.0.0.1:${port}. Data: ${dataDir}`);
 browser
   .keepOnly(

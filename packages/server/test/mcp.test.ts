@@ -146,6 +146,11 @@ it("runs a program only when the owner's file lists it, without our environment"
   expect(seen.env.GIVEN).toBe("yes");
   expect(seen.env.RIGHTTHERE_TEST_SECRET).toBeUndefined();
   expect(seen.args).toEqual(["$HOME & calc"]);
+  await expect(program.call("refuses", {})).rejects.toMatchObject({
+    name: "AnsweredError",
+    untouched: true,
+    message: expect.stringContaining("bad to"),
+  });
   await program.close();
   await api.tools.remove({ id: source?.id ?? "" });
 });

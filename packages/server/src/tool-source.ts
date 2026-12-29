@@ -28,17 +28,39 @@ export interface ToolSource {
     input: Record<string, unknown>,
     signal?: AbortSignal,
     botId?: string,
+    /** The owner approved it, so it may take far longer than a look. */
+    long?: boolean,
   ): Promise<CallResult>;
   /**
    * Says why an action cannot work, before the owner is asked to allow it. Only what is certain now:
    * it runs again when the action runs.
    */
   refusal?(tool: string, input: Record<string, unknown>, botId?: string): string | undefined;
+  /** Called when the source says that its list of tools is different now. */
+  onToolsChanged?(listener: () => void): void;
   close(): Promise<void>;
 }
 
 export class NotStartedError extends Error {
   override name = "NotStartedError";
+}
+
+/** The source turned us away: the owner has to sign in again, or give it another key. */
+export class SignInError extends NotStartedError {}
+
+/** The source answered with an error. `untouched`: it turned the request away without acting. */
+export class AnsweredError extends Error {
+  override name = "AnsweredError";
+  readonly untouched: boolean;
+  constructor(message: string, untouched: boolean) {
+    super(message);
+    this.untouched = untouched;
+  }
+}
+
+/** No answer in time, so what happened is not known. */
+export class LateError extends Error {
+  override name = "LateError";
 }
 
 /**

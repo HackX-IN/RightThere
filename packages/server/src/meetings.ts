@@ -1174,7 +1174,8 @@ export function meetingTools(all: () => Meetings): ToolSource {
       },
       {
         name: "list",
-        description: "Lists the meetings you will join or have joined.",
+        description:
+          "Lists the meetings you will join or have joined, with when each is and where it stands. Look here before you say whether you are in a meeting, were in one or are booked for one.",
         inputSchema: z.toJSONSchema(z.object({})) as Record<string, unknown>,
         changes: false,
         safe: true,

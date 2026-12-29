@@ -26,6 +26,10 @@ for await (const line of createInterface({ input: process.stdin })) {
       ],
     },
   };
+  if (params?.name === "refuses") {
+    console.log(JSON.stringify({ jsonrpc: "2.0", id, error: { code: -32602, message: "bad to" } }));
+    continue;
+  }
   const result = results[method];
   console.log(
     JSON.stringify(

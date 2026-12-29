@@ -89,9 +89,13 @@ export const toolRoutes = {
   /** The accounts that are connected in Composio, for every app on its page. */
   composioAccounts: base
     .input(z.object({ id }))
-    .handler(async ({ context: { toolbox }, input, signal }) => {
-      const list = COMPOSIO_APPS.map(({ slug }) => ({ name: slug, action: "list" as const }));
-      return readComposioAnswer(done(await toolbox.composio(input.id, list, signal))).accounts;
+    .handler(async ({ context: { toolbox }, input }) => {
+      try {
+        return await toolbox.accounts.list(input.id);
+      } catch (error) {
+        const said = error instanceof Error ? error.message : "";
+        throw new ORPCError("CONFLICT", { message: `Composio said: ${said}` });
+      }
     }),
   /** The account to always use for each app, when the owner chose one. */
   composioUsual: base.handler(({ context: { toolbox } }) => toolbox.usualAccounts()),
@@ -114,6 +118,7 @@ export const toolRoutes = {
     .handler(async ({ context: { toolbox }, input, signal }) => {
       const remove = { name: input.app, action: "remove" as const, account_id: input.accountId };
       done(await toolbox.composio(input.id, [remove], signal));
+      toolbox.accounts.forget(input.id);
     }),
   setRule: base
     .input(z.object({ id, tool: z.string().max(200), rule: z.enum(["ask", "allow", "off"]) }))
@@ -139,6 +144,10 @@ export const approvalRoutes = {
   decline: base
     .input(z.object({ id }))
     .handler(({ context: { chat }, input }) => chat.decline(input.id, OWNER)),
+  /** The model's plain words about a waiting action. The arguments stay the thing to read. */
+  explain: base
+    .input(z.object({ id: z.uuid() }))
+    .handler(async ({ context: { chat }, input }) => ({ text: await chat.explain(input.id) })),
   /** The owner's own click, on the record of an action that opened a program. */
   closeProgram: base
     .input(z.object({ id: z.uuid() }))

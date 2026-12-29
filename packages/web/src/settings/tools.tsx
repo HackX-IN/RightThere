@@ -518,11 +518,15 @@ function SourcePage({ source, onBack }: { source: ToolSource; onBack: () => void
           : null}
         {source.kind === "mcp" ? (
           <SettingsRow
-            label={source.access === "signed_in" ? "Signed in" : "Sign-in"}
+            label={
+              source.lapsed ? "Signed out" : source.access === "signed_in" ? "Signed in" : "Sign-in"
+            }
             description={
               page
                 ? "Finish there, then come back. The tools appear here."
-                : "In your browser. RightThere never sees your password."
+                : source.lapsed
+                  ? "It turned your bots away. Sign in again, or give it another key."
+                  : "In your browser. RightThere never sees your password."
             }
             control={
               page ? (

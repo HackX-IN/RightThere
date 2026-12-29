@@ -176,7 +176,8 @@ const TOOLS: ToolInfo[] = [
   },
   {
     name: "click",
-    description: "Presses a button, link, menu, tab, list item or check box in a window.",
+    description:
+      "Presses a button, link, menu, tab, list item or check box in a window, named by its ref. Read the window first to get the ref, and read it again after, to see what the press did.",
     inputSchema: schema(inPart),
     changes: true,
   },

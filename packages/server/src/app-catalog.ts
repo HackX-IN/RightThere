@@ -22,6 +22,8 @@ export const COMPOSIO = {
    * every app behind them. They ask every time.
    */
   runs: /execute|workbench|bash|manage|use_skill/i,
+  /** The ones that run code a bot wrote. The owner may allow those for the rest of one task. */
+  code: /workbench|bash/i,
 };
 
 export const isComposio = ({ kind, target }: { kind: string; target: string }): boolean =>
@@ -99,7 +101,8 @@ export function withAccounts(
     const account = one.account ?? inside ?? usual[app];
     return { ...one, arguments: given, ...(account !== undefined && { account }) };
   });
-  return { ...input, tools };
+  // Composio would otherwise put a large result aside, where only running code can read it.
+  return { ...input, tools, sync_response_to_workbench: false };
 }
 
 /**

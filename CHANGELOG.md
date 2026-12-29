@@ -2,6 +2,17 @@
 
 The version is `X.Y.Z`. A new `X` may change how things work; `Y` adds, `Z` fixes.
 
+## 1.0.2
+
+Released on 29 December 2026.
+
+- Fewer approvals: code in a connected app can be allowed for one task, a declined action is not asked
+  for again, and one that is already waiting gets no second card. An expired card has "Ask again".
+- Telegram cards arrive at once with plain words, and are easier to read.
+- A progress line names the step a bot is on. Connected apps show at once in Settings.
+- Long tasks: bots keep working notes, see the end of long results, and approved actions get longer.
+- A connector that signed you out says so. Replies are written with less filler.
+
 ## 1.0.1
 
 Released on 29 December 2026.

@@ -1,8 +1,11 @@
 name: CI
+# A change of words alone builds and tests nothing: no test reads the docs.
 on:
   push:
     branches: [main]
+    paths-ignore: ["*.md", "docs/**"]
   pull_request:
+    paths-ignore: ["*.md", "docs/**"]
 
 permissions:
   contents: read

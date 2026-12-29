@@ -47,6 +47,8 @@ export const threads = sqliteTable("threads", {
   /** Stands in for every message up to and including `summarizedTo`. */
   summary: text().notNull().default(""),
   summarizedTo: integer().notNull().default(0),
+  /** What a bot wrote down to finish a task later: ids, paths, how far it got. */
+  notes: text().notNull().default(""),
   createdAt: createdAt(),
   updatedAt: createdAt(),
 });

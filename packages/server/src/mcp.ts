@@ -5,6 +5,10 @@ import { dirname, join } from "node:path";
 import {
   Client,
   type OAuthClientProvider,
+  ProtocolError,
+  ProtocolErrorCode,
+  SdkError,
+  SdkErrorCode,
   StreamableHTTPClientTransport,
   UnauthorizedError,
 } from "@modelcontextprotocol/client";
@@ -12,11 +16,23 @@ import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { cliEnv, findCli } from "@rightthere/llm";
 import { z } from "zod";
 import { guardedFetch, isLocalHost } from "./guarded-fetch.ts";
-import { type CallResult, NotStartedError, type ToolInfo, type ToolSource } from "./tool-source.ts";
+import {
+  AnsweredError,
+  type CallResult,
+  LateError,
+  NotStartedError,
+  SignInError,
+  type ToolInfo,
+  type ToolSource,
+} from "./tool-source.ts";
 import { visibleText } from "./visible.ts";
 
 const CONNECT_TIMEOUT_MS = 30_000;
 const CALL_TIMEOUT_MS = 120_000;
+const APPROVED_TIMEOUT_MS = 10 * 60_000;
+/** A server that reports progress keeps its time, but not for ever. */
+const MAX_CALL_MS = 15 * 60_000;
+const MAX_ERROR = 1_000;
 const IDLE_MS = 5 * 60_000;
 const MAX_TOOLS = 200;
 const MAX_TEXT = 100_000;
@@ -47,6 +63,7 @@ export class McpSource implements ToolSource {
   #client: Promise<Client> | undefined;
   #idle: NodeJS.Timeout | undefined;
   #busy = 0;
+  #changed: (() => void) | undefined;
 
   constructor(open: () => Transport, connectMs = CONNECT_TIMEOUT_MS) {
     this.#open = open;
@@ -84,6 +101,10 @@ export class McpSource implements ToolSource {
     });
   }
 
+  onToolsChanged(listener: () => void): void {
+    this.#changed = listener;
+  }
+
   async list(signal?: AbortSignal): Promise<ToolInfo[]> {
     return this.#use(async (client) => {
       const { tools } = await client.listTools(undefined, {
@@ -108,12 +129,23 @@ export class McpSource implements ToolSource {
     tool: string,
     input: Record<string, unknown>,
     signal?: AbortSignal,
+    _botId?: string,
+    long?: boolean,
   ): Promise<CallResult> {
     return this.#use(async (client) => {
-      const result = await client.callTool(
-        { name: tool, arguments: input },
-        { timeout: CALL_TIMEOUT_MS, ...(signal && { signal }) },
-      );
+      const options = {
+        timeout: long ? APPROVED_TIMEOUT_MS : CALL_TIMEOUT_MS,
+        // Asking for progress is what lets a busy server start the clock again.
+        onprogress: () => {},
+        resetTimeoutOnProgress: true,
+        maxTotalTimeout: MAX_CALL_MS,
+        ...(signal && { signal }),
+      };
+      const result = await client
+        .callTool({ name: tool, arguments: input }, options)
+        .catch((error: unknown) => {
+          throw explained(error);
+        });
       return { text: readContent(result), isError: result.isError === true };
     }, signal);
   }
@@ -144,7 +176,7 @@ export class McpSource implements ToolSource {
         return await work(client);
       } catch (error) {
         // The server turned the request away before looking at it.
-        if (isRefusal(error)) throw new NotStartedError(SIGN_IN);
+        if (isRefusal(error)) throw new SignInError(SIGN_IN);
         // A server that restarted no longer knows this session. The next call opens a new one.
         if ((error as { data?: { status?: unknown } }).data?.status === 404) await this.close();
         throw error;
@@ -160,7 +192,13 @@ export class McpSource implements ToolSource {
 
   async #connect(closed: () => void): Promise<Client> {
     // No capabilities: a server may not ask us for a model, files or answers from the owner.
-    const client = new Client({ name: "RightThere", version: "0.0.0" }, { capabilities: {} });
+    const client = new Client(
+      { name: "RightThere", version: "0.0.0" },
+      {
+        capabilities: {},
+        listChanged: { tools: { autoRefresh: false, onChanged: () => this.#changed?.() } },
+      },
+    );
     client.onclose = closed;
     let timer: NodeJS.Timeout | undefined;
     try {
@@ -174,7 +212,7 @@ export class McpSource implements ToolSource {
       await client.close().catch(() => {});
       if (error instanceof NotStartedError) throw error;
       throw isRefusal(error)
-        ? new NotStartedError(SIGN_IN)
+        ? new SignInError(SIGN_IN)
         : new NotStartedError("This server could not be reached.");
     } finally {
       clearTimeout(timer);
@@ -206,6 +244,18 @@ function isUsable({ name, inputSchema }: { name: string; inputSchema: unknown })
     !/[\n\t]/.test(name) &&
     JSON.stringify(inputSchema).length <= MAX_SCHEMA
   );
+}
+
+/** The SDK's error as one of ours. A broken connection stays as it is. */
+function explained(error: unknown): unknown {
+  if (error instanceof ProtocolError) {
+    const untouched =
+      error.code === ProtocolErrorCode.InvalidParams ||
+      error.code === ProtocolErrorCode.MethodNotFound;
+    return new AnsweredError(error.message.slice(0, MAX_ERROR), untouched);
+  }
+  const late = error instanceof SdkError && error.code === SdkErrorCode.RequestTimeout;
+  return late ? new LateError("Too slow.") : error;
 }
 
 function isRefusal(error: unknown): boolean {

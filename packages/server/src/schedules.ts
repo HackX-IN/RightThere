@@ -298,7 +298,7 @@ export function scheduleTools(db: Db, schedules: () => Schedules): ToolSource {
       {
         name: "remove",
         description:
-          "Removes one of your schedules for good. Take the id and the exact title from the list.",
+          "Removes one of your schedules for good, so it never runs again. Use it only when the owner asks to stop or delete it. List your schedules first and take the id and the exact title from there.",
         inputSchema: z.toJSONSchema(removeInput),
         changes: true,
       },

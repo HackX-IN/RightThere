@@ -2,12 +2,13 @@
 export type ReplyPart =
   | { type: "text"; text: string }
   | { type: "remember"; text: string }
+  | { type: "notes"; text: string }
   | { type: "artifact"; kind: ArtifactKind; title: string; content: string };
 
 export const ARTIFACT_KINDS = ["document", "table", "chart", "html"] as const;
 export type ArtifactKind = (typeof ARTIFACT_KINDS)[number];
 
-const OPENERS = ["<remember>", "<artifact "];
+const OPENERS = ["<remember>", "<notes>", "<artifact "];
 
 /** Splits a streamed reply into the text to show and the blocks to act on. */
 export class ReplyParser {
@@ -53,6 +54,9 @@ export class ReplyParser {
 }
 
 function toPart(block: string, close: string): ReplyPart {
+  if (block.startsWith("<notes>")) {
+    return { type: "notes", text: block.slice("<notes>".length).trim() };
+  }
   if (block.startsWith("<remember>")) {
     return { type: "remember", text: block.slice("<remember>".length).trim() };
   }

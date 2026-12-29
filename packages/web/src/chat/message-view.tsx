@@ -33,6 +33,7 @@ import { ArtifactCard } from "./artifact.tsx";
 import { Markdown } from "./markdown.tsx";
 import { MeetingAsk } from "./meeting-ask.tsx";
 import { OwnText } from "./own-text.tsx";
+import { Progress } from "./progress.tsx";
 import { Remembered } from "./remembered.tsx";
 import { isWide, settle } from "./rich.ts";
 import { SentFiles } from "./sent-files.tsx";
@@ -173,13 +174,8 @@ export const MessageView = memo(function MessageView({
           </pre>
         </details>
       ) : null}
-      {working && !text && !waiting ? (
-        <div role="status" className="flex items-center gap-2.5 py-1">
-          {named ? null : <BotAvatar look={look} size={32} mood="thinking" />}
-          <span className="text-body text-ink-secondary">
-            {named ? "Thinking…" : `${message.authorName} is thinking…`}
-          </span>
-        </div>
+      {working && !waiting ? (
+        <Progress message={message} look={look} named={named} written={text !== ""} />
       ) : null}
       <Actions message={message} />
       {artifacts.length > 0 ? (

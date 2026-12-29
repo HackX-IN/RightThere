@@ -25,9 +25,10 @@ Snapshot of the work. Rewrite it with the `handoff` skill; do not append to it.
   window has not been used on a Windows PC. Submission 1 (Store ID 9NLXNXJZN283) is a draft in Partner
   Center with every section complete (age rating 3+/Everyone; not submitted). Next: the owner reviews it
   and presses "Submit for certification".
-- **1.0.1** is the version (29 December), released by tag `v1.0.1` with the changes of 29 December. The
-  Microsoft Store draft still holds the 1.0.0 package. From 1.0.0: The Mac app
-  is signed ad-hoc and the image carries "READ ME - How to Open" (`pack/make.ts`, `scripts/build-dmg.sh`);
+- **1.0.2** is the version (29 December), released by tag `v1.0.2`. The Installers workflow now takes
+  an installer that the same commit already built, so run it by hand on main, then push the tag. CI
+  skips changes of docs alone. The Store draft still holds the 1.0.0 package.
+- From 1.0.0: The Mac app is signed ad-hoc and the image carries "READ ME - How to Open" (`pack/make.ts`, `scripts/build-dmg.sh`);
   the website downloads the installers directly. Not tried: the released installers on a clean PC or Mac.
 - 28 December: a bot joins Google Meet only. ClickUp SyncUps are taken out (decision 65); the
   code is in `0c59456`. ClickUp as a connected app stays.
@@ -196,6 +197,18 @@ owner's PC with their data kept. Public repository: https://github.com/HackX-IN/
 - macOS: voice, meetings, connected apps, Telegram and using other apps.
 
 ## Next
+
+- In 1.0.2: writing and design rules against generic AI output (see bot-prompts.md).
+- In 1.0.2: longer time for approved actions, clearer tool errors, Composio results returned
+  directly, earlier action results cut down. Not tried against the real Composio or a slow real server.
+- In 1.0.2: faster Telegram cards, "Ask again", lapsed sign-in in Settings,
+  working notes per chat (migration 0017), code allowed for one task (decision 68), no repeat cards
+  after a decline, instant connected accounts, a live progress line. Card, "Ask again" and "Signed
+  out" were seen in a browser test; the progress line, instant accounts and the new Telegram button
+  only in tests. Nothing was run against real Composio, Gmail or Telegram.
+- In 1.0.2, not installed: narrow-query and follow-up instructions, start and end of
+  long step results kept, plain-words Telegram approvals. `pnpm check` passes; the new card was not seen
+  in real Telegram. The ranked proposals are in [harness-plan.md](harness-plan.md).
 
 1. One real call in Meet: sign in, notice posted, Leave button.
 2. Faster replies in meetings: they take several seconds.

@@ -22,6 +22,8 @@ export function useAccounts(sourceId: string | undefined) {
     queryFn: () => api.tools.composioAccounts({ id: sourceId ?? "" }),
     enabled: sourceId !== undefined,
     staleTime: 30_000,
+    // Kept while the app is open, so that the page is filled as soon as it is opened again.
+    gcTime: Number.POSITIVE_INFINITY,
     refetchOnWindowFocus: "always",
     retry: false,
   });
@@ -89,6 +91,7 @@ export function ComposioApps({
             app={app}
             sourceId={source.id}
             accounts={accounts.data?.[app.slug] ?? []}
+            checking={accounts.isPending}
           />
         ))}
       </ul>
@@ -139,10 +142,13 @@ function AppCard({
   app,
   sourceId,
   accounts,
+  checking,
 }: {
   app: App;
   sourceId: string;
   accounts: { id: string; name: string }[];
+  /** Not heard yet: offering to connect could be wrong. */
+  checking: boolean;
 }) {
   const queries = useQueryClient();
   const [all, setAll] = useState(false);
@@ -246,7 +252,7 @@ function AppCard({
             className="mt-auto"
             aria-label={accounts.length ? `Add another ${app.name} account` : `Connect ${app.name}`}
             tip={false}
-            disabled={busy}
+            disabled={busy || checking}
             onClick={add}
           >
             {busy ? (
@@ -255,6 +261,8 @@ function AppCard({
               <>
                 <Plus aria-hidden="true" /> Add account
               </>
+            ) : checking ? (
+              "Checking…"
             ) : (
               "Connect"
             )}

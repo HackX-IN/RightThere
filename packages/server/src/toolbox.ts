@@ -19,10 +19,11 @@ import {
   saysYes,
 } from "./auto.ts";
 import { COMPOSIO_CONNECT } from "./composio.ts";
+import { ComposioAccounts } from "./composio-accounts.ts";
 import type { Db } from "./db.ts";
 import type { Events } from "./events.ts";
 import { LiveWork } from "./live-work.ts";
-import { outside, ownWords } from "./outside.ts";
+import { outside, ownWords, shortened } from "./outside.ts";
 import {
   approvals,
   auditLog,
@@ -35,9 +36,12 @@ import {
   tools,
 } from "./schema.ts";
 import {
+  AnsweredError,
   type CallResult,
   findInputError,
+  LateError,
   NotStartedError,
+  SignInError,
   type ToolInfo,
   type ToolSource,
 } from "./tool-source.ts";
@@ -70,6 +74,9 @@ const MAX_KEPT_RESULT = 6_000;
  * in the arguments could carry something out. A window of a program is named by its number alone,
  * because its title changes as it is used.
  */
+const codeKey = (thread: string, bot: string, source: string) =>
+  JSON.stringify([thread, bot, source]);
+
 const taskKey = (thread: string, bot: string, source: string, tool: string, input: unknown) => {
   const { window } = input as { window?: unknown };
   return JSON.stringify([thread, bot, source, tool, window ?? input]);
@@ -132,19 +139,24 @@ export class Toolbox {
   readonly #events: Events;
   readonly #open: (row: SourceRow) => Promise<ToolSource>;
   readonly #sources = new Map<string, Promise<ToolSource>>();
+  readonly #lapsed = new Set<string>();
   readonly #running = new Set<Promise<unknown>>();
   /** Looking that the owner allowed until their next message. Forgotten on a restart, which asks again. */
   readonly #forTask = new Map<string, number>();
+  /** Chats where the owner allowed code until they write again. */
+  readonly #codeFor = new Map<string, number>();
   /** Changes that Auto made in one reply, so it cannot repeat one or go on without end. */
   readonly #auto = new Map<number, string[]>();
   #review: Review | undefined;
   readonly work: LiveWork;
+  readonly accounts: ComposioAccounts;
 
   constructor(db: Db, events: Events, open: (row: SourceRow) => Promise<ToolSource>) {
     this.#db = db;
     this.#events = events;
     this.#open = open;
     this.work = new LiveWork(events);
+    this.accounts = new ComposioAccounts(this, events);
   }
 
   /** Without a second model, Auto only looks. */
@@ -168,8 +180,17 @@ export class Toolbox {
 
   /** Asks a source what it offers. A tool that changed loses the owner's permission. */
   async refresh(sourceId: string, signal?: AbortSignal): Promise<void> {
-    const source = await this.#source(sourceId);
-    const offered = await source.list(signal);
+    let offered: ToolInfo[];
+    try {
+      const source = await this.#source(sourceId);
+      offered = await source.list(signal);
+    } catch (error) {
+      if (error instanceof SignInError) this.#signedOut(sourceId, true);
+      throw error;
+    }
+    this.#lapsed.delete(sourceId);
+    // A server that is only half up can list nothing. That must not wipe what the owner turned off.
+    if (offered.length === 0 && this.#listed(sourceId)) return;
     this.#db.transaction((tx) => {
       const before = tx.select().from(tools).where(eq(tools.sourceId, sourceId)).all();
       tx.delete(tools).where(eq(tools.sourceId, sourceId)).run();
@@ -339,6 +360,17 @@ export class Toolbox {
       !tool.changes &&
       this.#forTask.get(taskKey(caller.threadId, caller.bot.id, source.id, name, checked)) ===
         this.#askedAt(caller.threadId);
+    // Never for a run nobody is watching: it would outlive what the owner had in mind.
+    const coding =
+      isComposio(source) &&
+      COMPOSIO.code.test(name) &&
+      !this.#unwatched(caller.messageId) &&
+      this.#codeFor.get(codeKey(caller.threadId, caller.bot.id, source.id)) ===
+        this.#askedAt(caller.threadId);
+    if (coding) {
+      const how = { decision: "allowed", by: "owner, code for this task" } as const;
+      return this.#runNow(caller, source, tool, checked, signal, how);
+    }
     if (
       lookedBefore ||
       (tool.rule === "allow" && !this.#asksAlways(caller.bot.id) && !everyTime(source, tool.name))
@@ -356,9 +388,16 @@ export class Toolbox {
     }
     const same = JSON.stringify(checked);
     // A model that has lost track must not do a change twice: only the owner's next words allow that.
-    if (tool.changes && this.#doneSinceAsked(caller.threadId, source.id, name, same)) {
+    const done = ["running", "done", "unknown"] as const;
+    if (tool.changes && this.#sinceAsked(caller.threadId, source.id, name, same, done)) {
       return refuse(
         "This exact action was already done for what the owner asked. Do not repeat it. Go on with the next step, or if it really is needed twice, say so and let the owner answer.",
+      );
+    }
+    // Asking again for what was just declined is nagging. "Ask again" is a new word from the owner.
+    if (this.#sinceAsked(caller.threadId, source.id, name, same, ["declined"])) {
+      return refuse(
+        "The owner declined exactly this. Nothing was done. Do not ask for it again unless they ask for it.",
       );
     }
     if (source.target === "meetings" && source.kind === "builtin" && name === "join") {
@@ -375,10 +414,21 @@ export class Toolbox {
       .from(approvals)
       .where(and(eq(approvals.messageId, caller.messageId), eq(approvals.status, "waiting")))
       .all();
-    const known = waiting.some(
-      (one) =>
-        one.sourceId === source.id && one.tool === name && JSON.stringify(one.input) === same,
-    );
+    const known = this.#db
+      .select()
+      .from(approvals)
+      .where(
+        and(
+          eq(approvals.threadId, caller.threadId),
+          eq(approvals.status, "waiting"),
+          gt(approvals.expiresAt, Date.now()),
+        ),
+      )
+      .all()
+      .some(
+        (one) =>
+          one.sourceId === source.id && one.tool === name && JSON.stringify(one.input) === same,
+      );
     if (!known) {
       if (waiting.length >= MAX_WAITING) {
         return refuse("Too many actions are waiting already. Finish your reply now.");
@@ -570,7 +620,14 @@ export class Toolbox {
     return { text: outside(source.name, result), isError: status !== "done" };
   }
 
-  #doneSinceAsked(threadId: string, sourceId: string, tool: string, input: string): boolean {
+  /** Whether this very action ended in one of these ways since the owner last wrote. */
+  #sinceAsked(
+    threadId: string,
+    sourceId: string,
+    tool: string,
+    input: string,
+    ended: readonly Approval["status"][],
+  ): boolean {
     return this.#db
       .select({ input: approvals.input })
       .from(approvals)
@@ -579,7 +636,7 @@ export class Toolbox {
           eq(approvals.threadId, threadId),
           eq(approvals.sourceId, sourceId),
           eq(approvals.tool, tool),
-          inArray(approvals.status, ["running", "done", "unknown"]),
+          inArray(approvals.status, [...ended]),
           gt(approvals.messageId, this.#askedAt(threadId)),
         ),
       )
@@ -603,6 +660,15 @@ export class Toolbox {
     if (row?.status !== "waiting" || !row.sourceId || !tool) {
       throw new ToolboxError("This request is no longer waiting.");
     }
+    const source = this.sources().find(({ id }) => id === row.sourceId);
+    if (source && isComposio(source) && COMPOSIO.code.test(row.tool)) {
+      if (this.#unwatched(row.messageId)) {
+        throw new ToolboxError("A scheduled run asks every time.");
+      }
+      const key = codeKey(row.threadId, row.botId ?? "", row.sourceId);
+      this.#codeFor.set(key, this.#askedAt(row.threadId));
+      return;
+    }
     if (tool.changes || !onlyLooks({ source: row.source, tool: row.tool })) {
       throw new ToolboxError("Only looking can be allowed for a whole task.");
     }
@@ -624,6 +690,13 @@ export class Toolbox {
       row.status === "done";
     if (!opened) throw new ToolboxError("No program was opened by this.");
     return String(row.input.program ?? "");
+  }
+
+  /** A reply that a schedule or a trigger started. */
+  #unwatched(messageId: number): boolean {
+    const where = eq(messages.id, messageId);
+    const via = this.#db.select({ via: messages.via }).from(messages).where(where).get()?.via;
+    return via === "schedule" || via === "trigger";
   }
 
   /** The owner's newest message in a chat. */
@@ -704,6 +777,12 @@ export class Toolbox {
     const answer = await this.#run(sourceId, tool, { toolkits }, undefined, signal);
     this.#db.update(auditLog).set({ result: answer.status }).where(eq(auditLog.id, id)).run();
     return answer;
+  }
+
+  /** Asks for the connected accounts before any page does, so that the first one opens filled. */
+  async readyAccounts(): Promise<void> {
+    const source = this.sources().find(isComposio);
+    if (source) await this.accounts.list(source.id).catch(() => {});
   }
 
   /**
@@ -832,7 +911,7 @@ export class Toolbox {
       .run();
     this.#db
       .insert(stepResults)
-      .values({ messageId, position, text: result.slice(0, MAX_KEPT_RESULT) })
+      .values({ messageId, position, text: shortened(result, MAX_KEPT_RESULT) })
       .run();
     return position;
   }
@@ -871,7 +950,7 @@ export class Toolbox {
       }, ACTION_MS);
     });
     try {
-      const work = this.#run(sourceId, tool, input, botId ?? undefined, stop.signal);
+      const work = this.#run(sourceId, tool, input, botId ?? undefined, stop.signal, true);
       return await Promise.race([work, late]);
     } finally {
       clearTimeout(timer);
@@ -884,20 +963,62 @@ export class Toolbox {
     input: Record<string, unknown>,
     botId?: string,
     signal?: AbortSignal,
+    long?: boolean,
   ): Promise<{ status: "done" | "failed" | "unknown"; result: string }> {
     try {
       const source = await this.#source(sourceId);
-      const answer: CallResult = await source.call(tool.name, input, signal, botId);
+      const answer: CallResult = await source.call(tool.name, input, signal, botId, long);
+      this.#signedOut(sourceId, false);
       return { status: answer.isError ? "failed" : "done", result: answer.text };
     } catch (error) {
+      if (error instanceof SignInError) this.#signedOut(sourceId, true);
       if (error instanceof NotStartedError) {
         return { status: "failed", result: `${error.message} Nothing was done.` };
       }
-      return {
-        status: "unknown",
-        result: `The connection failed while this was running. ${UNCLEAR}`,
-      };
+      if (error instanceof AnsweredError && error.untouched) {
+        const said = `The tool turned the request away and did nothing. It said: ${error.message}`;
+        return { status: "failed", result: said };
+      }
+      const what =
+        error instanceof AnsweredError
+          ? `The tool answered with an error: ${error.message}`
+          : error instanceof LateError
+            ? "The tool took too long to answer."
+            : "The connection failed while this was running.";
+      // Only something that looks may be tried again: anything else may already have happened.
+      return this.#looks(sourceId, tool, input)
+        ? { status: "failed", result: `${what} It only reads, so it can be tried again.` }
+        : { status: "unknown", result: `${what} ${UNCLEAR}` };
     }
+  }
+
+  #looks(sourceId: string, tool: ToolRow, input: Record<string, unknown>): boolean {
+    const actions = composioActions(tool.name, input);
+    if (actions) return actions.every(({ reads }) => reads);
+    const source = this.sources().find(({ id }) => id === sourceId);
+    return !!source && !tool.changes && onlyLooks({ source: source.name, tool: tool.name });
+  }
+
+  /** Reads the servers' lists again. One that is away keeps what it had. */
+  async refreshAll(): Promise<void> {
+    const servers = this.sources().filter(({ kind }) => kind === "mcp");
+    await Promise.allSettled(servers.map(({ id }) => this.refresh(id)));
+  }
+
+  #listed(sourceId: string): boolean {
+    return !!this.#db.select().from(tools).where(eq(tools.sourceId, sourceId)).get();
+  }
+
+  /** Whether this source last refused us, so that Settings can say so and not only the bot. */
+  lapsed(sourceId: string): boolean {
+    return this.#lapsed.has(sourceId);
+  }
+
+  #signedOut(sourceId: string, out: boolean): void {
+    if (this.#lapsed.has(sourceId) === out) return;
+    if (out) this.#lapsed.add(sourceId);
+    else this.#lapsed.delete(sourceId);
+    this.#events.changed();
   }
 
   async #source(id: string): Promise<ToolSource> {
@@ -905,7 +1026,10 @@ export class Toolbox {
     if (!source) {
       const row = this.#db.select().from(toolSources).where(eq(toolSources.id, id)).get();
       if (!row) throw new NotStartedError("This tool was removed.");
-      const opening = this.#open(row);
+      const opening = this.#open(row).then((opened) => {
+        opened.onToolsChanged?.(() => void this.refresh(id).catch(() => {}));
+        return opened;
+      });
       source = opening;
       this.#sources.set(id, opening);
       opening.catch(() => {
