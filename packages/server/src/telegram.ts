@@ -32,9 +32,9 @@ import {
   update,
   webhook,
 } from "./telegram-api.ts";
+import { clip, formatApproval, formatReply } from "./telegram-format.ts";
 import { type Approval, type Toolbox, ToolboxError } from "./toolbox.ts";
 import type { Vault } from "./vault.ts";
-import { visible, visibleText } from "./visible.ts";
 import { VOICE_TYPE, writeDown } from "./voice-message.ts";
 import { pieces, speakable, type Voices, writeWav } from "./voices.ts";
 
@@ -545,7 +545,8 @@ export class Telegram {
       for (const [index, part] of parts.entries()) {
         const name = `${item}:${index}`;
         if (done.has(name)) continue;
-        await this.#sendOnce(connection.id, token, chatId, part);
+        const { text, entities } = formatReply(part);
+        await this.#sendOnce(connection.id, token, chatId, text, { entities });
         this.#markSent(connection.id, chatId, name);
       }
       if (reply.via === "telegram" && done.has(`voice:${reply.threadId}`)) {
@@ -578,7 +579,10 @@ export class Telegram {
       .all();
     for (const { chatId } of chats) {
       if (!this.isAllowed(chatId)) continue;
-      for (const part of split(text)) await this.#send(token, chatId, part);
+      for (const part of split(text)) {
+        const shown = formatReply(part);
+        await this.#send(token, chatId, shown.text, { entities: shown.entities });
+      }
       await this.#speak(token, chatId, botId, text);
       // Kept, so that it can be seen afterwards that it went out.
       this.#markSent(connection.id, chatId, `follow-up:${Date.now()}`);
@@ -628,7 +632,8 @@ export class Telegram {
         minute: "2-digit",
         timeZone: ownerZone(this.#db),
       });
-      const text = `${describe(action)}\n\nPlease answer before ${until}.`;
+      const shown = formatApproval(action);
+      const text = `${shown.text}\n\nPlease answer before ${until}.`;
       const deny = { text: "Deny", callback_data: `d:${action.id}` };
       const allow = { text: "Allow", callback_data: `a:${action.id}` };
       // The owner must see all of what they allow. A long action is answered in the app.
@@ -640,7 +645,10 @@ export class Telegram {
         fits
           ? text
           : `${text.slice(0, 1000)}\n[Too long for Telegram. Allow it in the app before ${until}.]`,
-        { reply_markup: { inline_keyboard: [fits ? [deny, allow] : [deny]] } },
+        {
+          entities: fits ? shown.entities : clip(shown.entities, 1000),
+          reply_markup: { inline_keyboard: [fits ? [deny, allow] : [deny]] },
+        },
       );
       this.#markSent(connection.id, chatId, item, message);
       return;
@@ -649,11 +657,13 @@ export class Telegram {
     if (action.status === "waiting" || action.status === "running") return;
     const sentId = this.#sentRow(connection.id, chatId, item)?.sentId;
     if (!sentId || done.has(answered)) return;
+    const shown = formatApproval(action);
     try {
       await this.#call(token, "editMessageText", {
         chat_id: chatId,
         message_id: sentId,
-        text: `${describe(action).slice(0, 3000)}\n\n${OUTCOME[action.status]}`,
+        text: `${shown.text.slice(0, 3000)}\n\n${OUTCOME[action.status]}`,
+        entities: clip(shown.entities, 3000),
         link_preview_options: { is_disabled: true },
       });
     } catch (error) {
@@ -795,9 +805,6 @@ const OUTCOME: Record<Exclude<Approval["status"], "waiting" | "running">, string
   expired: "Nobody answered in time. Nothing happened.",
 };
 
-const describe = ({ source, tool, input }: Approval) =>
-  `May I do this?\n\n${source}: ${visibleText(tool.replaceAll("_", " "))}\n${JSON.stringify(visible(input), null, 2)}`;
-
 /** Telegram cannot show an artifact. When it is all there is, a readable one goes along as text. */
 function describeArtifact({ kind, title, content }: ArtifactRow, alone: boolean): string {
   const readable = kind === "document" || kind === "table";
@@ -818,15 +825,11 @@ function replyText(reply: ReplyRow, named: boolean, made: ArtifactRow[]): string
   return named ? `${reply.authorName}:\n${text}` : text;
 }
 
-/** Telegram shows signs like ** as they are, so they go. Code keeps them. */
+/** Charts become their numbers. The marks of the rest are formatted as each part is sent. */
 function plainText(text: string): string {
   return text
     .split(/(```[\s\S]*?```)/)
-    .map((part) =>
-      part.startsWith("```")
-        ? chartText(part)
-        : part.replace(/\*\*(.+?)\*\*/g, "$1").replace(/^#{1,6} +/gm, ""),
-    )
+    .map((part) => (part.startsWith("```") ? chartText(part) : part))
     .join("");
 }
 

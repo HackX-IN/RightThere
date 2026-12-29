@@ -355,6 +355,8 @@ export class Triggers {
     if (!next || reply.botId !== current?.botId || this.#waits(reply.threadId, run.messageId)) {
       return;
     }
+    // The bot says that it was not done, and that is the end of the run.
+    if (this.#refused(reply.threadId, run.messageId)) return;
     try {
       const id = this.#chat.startTask(reply.threadId, next.botId, next.task, "trigger");
       this.#db
@@ -376,6 +378,19 @@ export class Triggers {
       .orderBy(desc(triggerRuns.id))
       .limit(1)
       .get();
+  }
+
+  /** Whether the owner said no, or nothing, to all that this step asked for. */
+  #refused(threadId: string, since: number): boolean {
+    const asked = this.#db
+      .select({ status: approvals.status })
+      .from(approvals)
+      .where(and(eq(approvals.threadId, threadId), gte(approvals.messageId, since)))
+      .all();
+    return (
+      asked.some(({ status }) => status === "declined" || status === "expired") &&
+      !asked.some(({ status }) => ["done", "failed", "unknown"].includes(status))
+    );
   }
 
   /** Whether something in the chat still waits for the owner's yes. */

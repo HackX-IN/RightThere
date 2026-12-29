@@ -430,7 +430,7 @@ function AddPage({
 
 /** Where the owner gets what a service asks for. */
 const RULES = [
-  { value: "ask", label: "Ask me" },
+  { value: "ask", label: "Default" },
   { value: "allow", label: "Allow" },
   { value: "off", label: "Off" },
 ] as const;
@@ -749,7 +749,11 @@ function ToolRules({
               <p className="px-4 py-2.5 text-body-sm text-ink-secondary">
                 These always ask you first.
               </p>
-            ) : null}
+            ) : (
+              <p className="px-4 py-2.5 text-body-sm text-ink-secondary">
+                Searching, getting and listing run on their own, unless a bot is set to Always ask.
+              </p>
+            )}
             {list.map((tool) => (
               <SettingsRow
                 key={tool.name}

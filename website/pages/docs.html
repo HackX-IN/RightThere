@@ -40,10 +40,10 @@
     <p>Apps such as Gmail, Google Calendar, Slack, Notion and GitHub connect through your own <a href="https://composio.dev">Composio</a> account, in Settings, <em>Connectors</em>. Composio is optional and has its own terms. You can also add an MCP server, a web API from its OpenAPI file, or a program on your computer. Then switch each one on for the bots that need it. See <a href="integrations.html">Integrations</a>.</p>
 
     <h2 id="approvals">Approvals</h2>
-    <p>Sending, deleting, buying, publishing, sharing and running a program ask first, showing exactly what will happen. Each bot has one of three settings:</p>
+    <p>Sending, deleting, buying, publishing, sharing and running a program ask first, showing exactly what will happen. Searching and reading run by themselves unless a bot is set to Always ask. Each bot has one of three settings:</p>
     <ul>
-      <li><strong>Auto:</strong> looking runs by itself. A small change runs only if a second check of the model finds that you asked for it.</li>
-      <li><strong>My rules:</strong> you decide per tool.</li>
+      <li><strong>Auto:</strong> a small change runs only if a second check of the model finds that you asked for it.</li>
+      <li><strong>My rules:</strong> anything that is not reading asks, unless you allowed that tool.</li>
       <li><strong>Always ask:</strong> every tool call waits for you.</li>
     </ul>
     <p>The exceptions: a bot opens the skills you gave it and reads its own library without asking, and it may join a meeting from a link in your own message. Every tool call is written to the activity log.</p>

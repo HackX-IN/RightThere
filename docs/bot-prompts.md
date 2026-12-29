@@ -45,16 +45,19 @@ A text, Word or Excel file does not go to the engine. Its words stand under its 
 `[File "a.docx". Its text]`, inside an `<outside-…>` tag: at most 40,000 characters a file and 80,000
 a reply, newest first. The note says when only the start is there.
 
-## Lines RightThere writes itself
+## What the model judges after a reply
 
-- After a decline or a timeout with nothing else done, a fixed line says so in the bot's name. No model is asked.
-- A reply that says it asked for approval when no request is open gets one more turn, once, with a note
-  that says so.
+- After a decline or a timeout the bot gets one more turn and says in its own words that it was not done.
+  A trigger's flow stops there.
+- When a bot with tools finishes a reply and nothing waits for the owner, its model is asked once, with no
+  tools and low effort, whether the reply only said it was doing or had asked for something. On yes the bot
+  gets one more turn, once. No word lists decide this. The check costs one small call per such reply.
+- The tool instructions also say that only a call does anything. The approval gate stays in code.
 
 ## Rules the words must keep
 
-- **Approvals:** call the tool instead of asking in the chat, say what is waiting, and never say that it
-  is done. After the owner has answered every request of a reply, the bot gets one more turn with the
+- **Approvals:** looking something up usually runs at once. Call the tool instead of asking in the chat,
+  say what is waiting, and never say that it is done. After the owner has answered every request of a reply, the bot gets one more turn with the
   results, if at least one was carried out.
 - **Do it now:** nothing runs after a reply ends, so the work is done with the tools before it, and a reply
   never ends with a promise. What waits for approval is called waiting, not set up.

@@ -4,6 +4,18 @@ Snapshot of the work. Rewrite it with the `handoff` skill; do not append to it.
 
 ## Now
 
+- 29 December, on branch `reads-and-telegram`: reads run without asking unless a bot is set to Always ask (decision 67).
+  The word lists for "said it asked or joined" are gone: the bot's model judges each finished reply with
+  tools (`UNDONE_SYSTEM`), and after a decline or timeout the bot answers in its own words. Haiku got
+  11 of 12 sample replies right; the miss gives one spare turn. Jet's failure (announced a Gmail search,
+  never called it) did not reproduce in a stub. Rebuilt and installed 29 December. Tried once in the same chat: the check gave Jet a second turn, and Jet still called no tool. In a new chat (same Haiku, low) Jet ran the tool search with no prompt and asked which Gmail account, so the old chat's false replies were the likely cause. Fix: a bot with tools now reads, under each of its own replies that called none, the app's record saying so (`NO_CALL`). Replaying the old chat on Haiku with fake tools: a tool was called in 15 of 16 runs with it, 9 of 16 without. Reinstalled; not yet tried live in the old chat. Fixed
+  wording and word lists remain in meetings, Telegram, the browser and `auto.ts`; the owner has not
+  chosen which of those to change.
+
+- 29 December, on branch `reads-and-telegram`: Telegram messages use Telegram's own formatting (`telegram-format.ts`):
+  approvals as a bold title and `name: value` lines instead of JSON, replies with bold, code and tables.
+  Tested with the fake Telegram only, not seen in the real one.
+
 - 28 December: the Mac app is signed ad-hoc over the whole bundle and the image carries a
   "READ ME - How to Open" (`pack/make.ts`, `scripts/build-dmg.sh`); the Installers workflow publishes the
   `.sha256` too and adds `docs/install-macos.md` to the release. Built and checked on the owner's Mac;

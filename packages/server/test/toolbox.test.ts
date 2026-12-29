@@ -94,19 +94,15 @@ it("never does what the owner declined", async () => {
   expect(source.call).not.toHaveBeenCalled();
 });
 
-it("says at once that nothing was done when the owner declines", async () => {
-  const { api, ask, engine, settled, threadId } = await setup("send", { to: "a" });
+it("has the bot say that nothing was done when the owner declines", async () => {
+  const { api, ask, engine, settled, source, threadId } = await setup("send", { to: "a" });
   const [action] = await ask();
   const before = engine.requests.length;
   await api.approvals.decline({ id: action?.id ?? "" });
   await settled(threadId);
-  const { messages } = await api.messages.list({ threadId });
-  expect(messages.at(-1)).toMatchObject({
-    author: "bot",
-    text: expect.stringContaining("Not done"),
-  });
-  // No model wrote it, so it costs nothing and cannot try again.
-  expect(engine.requests.length).toBe(before);
+  expect(engine.requests.length).toBe(before + 1);
+  expect(engine.requests.at(-1)?.prompt).toContain("declined by the owner");
+  expect(source.call).not.toHaveBeenCalled();
 });
 
 it("still reports the result when something else was said before the owner answered", async () => {
@@ -141,10 +137,17 @@ it("gives a bot one more turn when it says it asked and did not", async () => {
   await api.tools.refresh({ id });
   await api.tools.setBot({ id, botId, on: true });
   const thread = await api.threads.create({ title: "Kit", botIds: [botId] });
+  engine.unsaid = () => "yes";
   await api.messages.send({ threadId: thread.id, text: "Send it" });
+  await expect.poll(() => engine.requests.length).toBe(2);
   await settled(thread.id);
-  expect(engine.requests).toHaveLength(2);
+  expect(engine.checks[0]?.prompt).toContain("I have asked for your approval.");
+  expect(engine.checks[0]?.effort).toBe("low");
   expect(engine.requests[1]?.prompt).toContain("No request is open");
+  // The app's record stands next to the claim.
+  expect(engine.requests[1]?.prompt).toContain("No tool was called in this reply");
+  // Once only: the second reply is not checked again.
+  expect(engine.checks).toHaveLength(1);
 });
 
 it("does not ask again when the owner answered before the reply was finished", async () => {
@@ -503,6 +506,17 @@ describe("an app with very many tools", () => {
   });
 });
 
+it("reads without asking on the owner's rules, and still asks before a change", async () => {
+  const look = await setup("look", { to: "a" });
+  expect(await look.ask()).toEqual([]);
+  expect(look.source.call).toHaveBeenCalledTimes(1);
+  expect((await look.api.audit.list({}))[0]).toMatchObject({ decision: "allowed", by: "reading" });
+
+  const send = await setup("send", { to: "a" });
+  expect((await send.ask())[0]).toMatchObject({ status: "waiting" });
+  expect(send.source.call).not.toHaveBeenCalled();
+});
+
 describe("reading without asking", () => {
   const says = (safe: boolean) => ({
     list: vi.fn(async () => [{ ...MAIL }, { ...LOOK, safe }]),
@@ -583,7 +597,9 @@ it("does not ask again for a change it just made, and keeps the record apart fro
 });
 
 it("lets a look be allowed until the owner writes again, and never a change", async () => {
-  const { api, ask, engine, source, settled, threadId } = await setup("look", { to: "a" });
+  const { api, ask, botId, engine, source, settled, threadId } = await setup("look", { to: "a" });
+  // Only a bot that always asks still asks before a look.
+  await api.bots.setPermission({ id: botId, permission: "ask" });
   const [action] = await ask();
   const earlier = engine.script;
   const answers: string[] = [];

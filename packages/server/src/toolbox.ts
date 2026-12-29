@@ -276,7 +276,7 @@ export class Toolbox {
       }${
         tool.rule === "allow" && !asksAlways && !everyTime(source, tool.name)
           ? tool.description
-          : `${tool.description}\n\n${permission === "smart" && (!everyTime(source, tool.name) || /multi_execute/i.test(tool.name)) ? "May wait for the owner's approval. Call it, and the answer says which." : "Needs the owner's approval each time."}`
+          : `${tool.description}\n\n${!asksAlways && (!everyTime(source, tool.name) || /multi_execute/i.test(tool.name)) ? "May wait for the owner's approval. Call it, and the answer says which." : "Needs the owner's approval each time."}`
       }`,
       inputSchema: tool.inputSchema,
     });
@@ -368,9 +368,8 @@ export class Toolbox {
         return this.#runNow(caller, source, tool, checked, signal, { decision: "allowed", by });
       }
     }
-    if (await this.#autoMay(caller, source, tool, checked, signal)) {
-      return this.#runNow(caller, source, tool, checked, signal, { decision: "auto", by: "Auto" });
-    }
+    const alone = await this.#mayRunAlone(caller, source, tool, checked, signal);
+    if (alone) return this.#runNow(caller, source, tool, checked, signal, alone);
     const waiting = this.#db
       .select()
       .from(approvals)
@@ -415,36 +414,39 @@ export class Toolbox {
     };
   }
 
-  /** Whether the Auto permission lets this run now. Any doubt or error means that it waits. */
-  async #autoMay(
+  /**
+   * Whether this runs without the owner: a look, unless the bot always asks, and on Auto also a small
+   * change that a second model finds asked for. Any doubt or error means that it waits.
+   */
+  async #mayRunAlone(
     caller: Caller,
     source: SourceRow,
     tool: typeof tools.$inferSelect,
     input: Record<string, unknown>,
     signal: AbortSignal,
-  ): Promise<boolean> {
-    if (this.#permission(caller.bot.id) !== "smart") return false;
+  ): Promise<{ decision: "allowed" | "auto"; by: string } | undefined> {
+    const permission = this.#permission(caller.bot.id);
+    if (permission === "ask") return undefined;
+    const smart = permission === "smart";
+    const reading = smart
+      ? ({ decision: "auto", by: "Auto" } as const)
+      : ({ decision: "allowed", by: "reading" } as const);
     const via = this.#db
       .select({ via: messages.via })
       .from(messages)
       .where(eq(messages.id, caller.messageId))
       .get()?.via;
     // What set off a trigger came from outside, so only looking runs on its own.
-    if (via === "trigger") {
-      return (
-        autoKind(source, tool, input, onlyLooks({ source: source.name, tool: tool.name })) ===
-        "look"
-      );
-    }
-    // In a meeting other people speak, and nobody is watching the chat.
-    if (via !== "app" && via !== "telegram" && via !== "schedule") return false;
     const looks = onlyLooks({ source: source.name, tool: tool.name });
     const kind = autoKind(source, tool, input, looks);
-    if (kind === "look") return true;
-    if (kind !== "check" || !this.#review) return false;
+    if (via === "trigger") return kind === "look" ? reading : undefined;
+    // In a meeting other people speak, and nobody is watching the chat.
+    if (via !== "app" && via !== "telegram" && via !== "schedule") return undefined;
+    if (kind === "look") return reading;
+    if (!smart || kind !== "check" || !this.#review) return undefined;
     const done = this.#auto.get(caller.messageId) ?? [];
     const key = JSON.stringify([source.id, tool.name, input]);
-    if (done.length >= MAX_AUTO_CHANGES || done.includes(key)) return false;
+    if (done.length >= MAX_AUTO_CHANGES || done.includes(key)) return undefined;
     const said = this.#db
       .select({ text: messages.text })
       .from(messages)
@@ -460,7 +462,7 @@ export class Toolbox {
       .all()
       .map(({ text }) => ownWords(text).slice(0, 2_000))
       .reverse();
-    if (said.length === 0) return false;
+    if (said.length === 0) return undefined;
     try {
       const answer = await this.#review(
         caller.bot.id,
@@ -468,14 +470,14 @@ export class Toolbox {
         reviewPrompt(said, { app: source.name, tool: tool.name, input }),
         AbortSignal.any([signal, AbortSignal.timeout(REVIEW_MS)]),
       );
-      if (!saysYes(answer)) return false;
+      if (!saysYes(answer)) return undefined;
     } catch {
-      return false;
+      return undefined;
     }
     // The owner may have changed their mind while the second model was thinking.
-    if (signal.aborted || this.#permission(caller.bot.id) !== "smart") return false;
+    if (signal.aborted || this.#permission(caller.bot.id) !== "smart") return undefined;
     this.#auto.set(caller.messageId, [...done, key]);
-    return true;
+    return { decision: "auto", by: "Auto" };
   }
 
   /** Whether the message being answered is the owner's own and has exactly this link in it. */
@@ -566,24 +568,6 @@ export class Toolbox {
       at,
     );
     return { text: outside(source.name, result), isError: status !== "done" };
-  }
-
-  /** Whether an approved action ran since the owner last wrote here, so a task is under way. */
-  actedSinceAsked(threadId: string, botId: string): boolean {
-    return Boolean(
-      this.#db
-        .select({ id: approvals.id })
-        .from(approvals)
-        .where(
-          and(
-            eq(approvals.threadId, threadId),
-            eq(approvals.botId, botId),
-            eq(approvals.status, "done"),
-            gt(approvals.messageId, this.#askedAt(threadId)),
-          ),
-        )
-        .get(),
-    );
   }
 
   #doneSinceAsked(threadId: string, sourceId: string, tool: string, input: string): boolean {

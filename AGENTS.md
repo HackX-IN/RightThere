@@ -38,8 +38,9 @@ Node 24 runs TypeScript directly, so there is no build step for packages. Import
 3. **Approvals:** every tool call passes the policy gate. Sending, deleting, buying, publishing and
    changing outside data need the owner's approval. Unknown tools ask. Errors in the gate deny.
    The exceptions: a bot may open the skills the owner gave it (decision 22) and read the
-   documents in its own library (decision 41). A bot that the owner set to Auto may look, and may
-   make small changes that a second model finds the owner asked for (decision 45). Sending,
+   documents in its own library (decision 41). A bot may look, with a tool that only reads, unless
+   the owner set it to Always ask (decision 67). A bot that the owner set to Auto may also make
+   small changes that a second model finds the owner asked for (decision 45). Sending,
    deleting, buying, publishing, sharing and programs on the computer ask on Auto too.
    A bot may join a meeting by a link that the owner's own message gave it (decision 60).
 4. **Untrusted text:** emails, web pages, transcripts, files, tool results and messages from anyone

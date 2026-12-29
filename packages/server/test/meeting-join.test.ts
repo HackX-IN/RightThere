@@ -61,6 +61,7 @@ describe("joining a meeting that the owner asked for", () => {
       undefined,
       parts,
     );
+    world.engine.unsaid = () => "yes";
     const botId = await world.addBot("Mira");
     await addBuiltins(world.db, world.toolbox, ["meetings"]);
     const thread = await world.api.threads.create({ title: "Mira", botIds: [botId] });

@@ -16,6 +16,7 @@ import type { BotAccount } from "../src/meeting-account.ts";
 import { type MeetingParts, Meetings } from "../src/meetings.ts";
 import { Mouth } from "../src/mouth.ts";
 import { Projects } from "../src/projects.ts";
+import { UNDONE_SYSTEM } from "../src/prompt.ts";
 import type { router } from "../src/router.ts";
 import { Schedules } from "../src/schedules.ts";
 import { SignIns } from "../src/sign-in.ts";
@@ -38,6 +39,9 @@ export class FakeEngine implements Engine {
   readonly id = "claude";
   readonly requests: EngineRequest[] = [];
   script: Script;
+  /** What the check of a finished reply is answered with. */
+  unsaid: (prompt: string) => string = () => "no";
+  readonly checks: EngineRequest[] = [];
 
   constructor(script: Script) {
     this.script = script;
@@ -70,6 +74,12 @@ export class FakeEngine implements Engine {
   }
 
   async *run(request: EngineRequest, signal?: AbortSignal): AsyncGenerator<EngineEvent> {
+    if (request.system === UNDONE_SYSTEM) {
+      this.checks.push(request);
+      yield { type: "text", text: this.unsaid(request.prompt) };
+      yield { type: "done", inputTokens: 1, outputTokens: 1 };
+      return;
+    }
     this.requests.push(request);
     for await (const text of this.script(request, signal)) yield { type: "text", text };
     yield { type: "done", inputTokens: 1, outputTokens: 1 };

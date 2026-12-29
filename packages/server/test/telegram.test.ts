@@ -232,7 +232,7 @@ describe("a bot at Telegram", () => {
     await expect
       .poll(() => fake.texts())
       .toEqual([
-        "Here:\n\nSpending\nAug: Food 1, Travel 3\nSep: Food 2, Travel 4\n\n```js\na ** b\n```\n\nThe app shows a chart here.",
+        "Here:\n\nSpending\nAug: Food 1, Travel 3\nSep: Food 2, Travel 4\n\na ** b\n\nThe app shows a chart here.",
       ]);
   });
 
@@ -317,7 +317,7 @@ describe("approving at Telegram", () => {
     const find = () => world.fake.sent.findIndex(({ body }) => body.reply_markup);
     await expect.poll(find).toBeGreaterThan(0);
     const [deny, allow] = world.fake.sent[find()]?.body.reply_markup.inline_keyboard[0] ?? [];
-    expect(world.fake.sent[find()]?.body.text).toContain('"to": "ana"');
+    expect(world.fake.sent[find()]?.body.text).toContain("to: ana");
     expect(world.fake.sent[find()]?.body.text).toMatch(
       /Please answer before \w{3}.{1,3}\d\d:\d\d\.$/,
     );

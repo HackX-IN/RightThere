@@ -39,7 +39,7 @@ const MODES = {
   },
   auto: {
     label: "My rules",
-    about: "Runs what you allowed for each tool. Asks for everything else.",
+    about: "Reads on its own and runs what you allowed. Asks before anything else.",
     icon: ListChecks,
   },
   ask: { label: "Always ask", about: "Waits for your OK before every tool.", icon: ShieldCheck },
