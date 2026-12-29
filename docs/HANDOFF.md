@@ -25,7 +25,8 @@ Snapshot of the work. Rewrite it with the `handoff` skill; do not append to it.
   window has not been used on a Windows PC. Submission 1 (Store ID 9NLXNXJZN283) is a draft in Partner
   Center with every section complete (age rating 3+/Everyone; not submitted). Next: the owner reviews it
   and presses "Submit for certification".
-- **1.0.0** is the version (28 December): `v1.0.0` is released by the Installers workflow. The Mac app
+- **1.0.1** is the version (29 December), released by tag `v1.0.1` with the changes of 29 December. The
+  Microsoft Store draft still holds the 1.0.0 package. From 1.0.0: The Mac app
   is signed ad-hoc and the image carries "READ ME - How to Open" (`pack/make.ts`, `scripts/build-dmg.sh`);
   the website downloads the installers directly. Not tried: the released installers on a clean PC or Mac.
 - 28 December: a bot joins Google Meet only. ClickUp SyncUps are taken out (decision 65); the

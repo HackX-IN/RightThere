@@ -43,7 +43,7 @@ paid gateways. Composio is an optional connector with the owner’s own account 
 | 5. Release    | Docker Compose, HTTPS guide, installers, Mac testing                                                               | A clean server works from the docs alone                                             |
 | 6. Optional   | One shared Linux computer for bots, using WSL containers or Apple virtualization                                   | Decided after release                                                                |
 
-State on 2026-12-28: Phases 1 to 5 are built and version 1.0.0 is released. Still open:
+State on 2026-12-29: Phases 1 to 5 are built and version 1.0.1 is released. Still open:
 installing on a Windows PC without Node, the released macOS build, and hosting on a real server. Zoom
 refuses bots, and Teams is not offered until a real call passes. Phase 6 waits until the owner asks for it.
 
