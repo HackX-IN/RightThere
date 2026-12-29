@@ -2,6 +2,17 @@
 
 The version is `X.Y.Z`. A new `X` may change how things work; `Y` adds, `Z` fixes.
 
+## 1.0.1
+
+Released on 29 December 2026.
+
+- Searching and reading run without asking, unless a bot is set to "Always ask". Creating, changing,
+  sending, deleting and paying ask as before.
+- A bot that only says it is doing something is caught and gets a second turn, and it can see which of
+  its earlier replies did nothing.
+- After you decline a request, or it times out, the bot says so in its own words and a trigger's flow stops.
+- Telegram approvals read as plain names and values, and replies show bold, code and tables.
+
 ## 1.0.0
 
 The first official release, on 28 December 2026. It is 0.9.0 with these changes:
