@@ -54,6 +54,14 @@ Snapshot of the work. Rewrite it with the `handoff` skill; do not append to it.
   launch post is still closed to new members. Product Hunt went live on 29 December and had 0 points
   on 30 December. The DEV article is published. 30 December: posted that the app is on the Microsoft Store, on
   LinkedIn and X. Open, for the owner: Peerlist Launchpad (identity check, ₹999). Not Hacker News: it forbids generated text. Texts: `brag-output/posts/launch-1.0.md`.
+- 30 December, where to list the app next. Open: https://github.com/e2b-dev/awesome-ai-agents/pull/2587, which
+  waits for the owner to sign e2b's contributor agreement and then comment "@cla-bot check"; that list has about
+  1,600 open requests, so it may never be merged. Ready but not submitted: branch `add-rightthere` on the fork
+  `HackX-IN/open-source-mac-os-apps`; that list wants at least 5 stars and the repo has 1. Needs the owner's
+  sign-in: AlternativeTo, OpenAlternative. Free and
+  smaller: Changelog News, Fazier, Uneed (50 days' wait). Show HN only if the owner writes it. Not yet:
+  awesome-windows (needs 50 stars; the repo has 1). The Store listing's Keywords field is empty; fill it after
+  the current certification.
 - Looked at and put off: a bot that talks in Zoom, Teams and Slack through the owner's own app. It needs a
   virtual microphone that users install themselves; listening works without one.
 - 27 December: the repository is public. `v0.9.0` is released by the Installers workflow on its tag,
