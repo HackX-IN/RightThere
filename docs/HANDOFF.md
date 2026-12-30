@@ -23,10 +23,10 @@ Snapshot of the work. Rewrite it with the `handoff` skill; do not append to it.
 - 28 December: a Microsoft Store package is prepared (decision 66; `pack/msix.ts`, workflow "Store
   package"). The workflow built it, installed it and got an answer from the app on a Windows runner; its
   window has not been used on a Windows PC. The app is live in the
-  Store (30 December, Store ID 9NLXNXJZN283) with version 1.0.0. The website and README link
-  to it. 1.0.2 (run 52754064706) was
-  sent for certification on 30 December and publishes by itself when it passes (Microsoft says hours, up to
-  3 business days). For each release: run "Store package", then start an update in Partner Center; the owner
+  Store (Store ID 9NLXNXJZN283) with version 1.0.2 since 30 December. The website and README link to it.
+  A listing-only update with six screenshots, the product video with captions and a hero image was sent for
+  certification on 30 December and publishes by itself when it passes (Microsoft says hours, up to 3 business
+  days). Its files are in `brag-output/store/`. For each release: run "Store package", then start an update in Partner Center; the owner
   adds the file, which is too big for Claude to upload. The Store build has no update check of its own.
 - **1.0.2** is the version (29 December), released by tag `v1.0.2`. The Installers workflow now takes
   an installer that the same commit already built, so run it by hand on main, then push the tag. CI
@@ -45,16 +45,15 @@ Snapshot of the work. Rewrite it with the `handoff` skill; do not append to it.
   a live flow and "Try it now" (decision 64). Pages and feeds were read from the real internet. **Not tried
   for real:** reading the account's address, and the calendar, Slack and GitHub look-ups, whose names come
   from Composio's docs. Mac not run.
-- Product video, public on the owner's channel: https://youtu.be/z7MuLtzYVIQ. Two Shorts are scheduled for
-  30 December and 1 January, 19:30 in India. **To do from 29 December** (daily upload limit): upload
-  `2-spending.mp4` for 3 January and `4-every-morning.mp4` for 5 January. The older uploads with a sound
+- Product video, public on the owner's channel: https://youtu.be/z7MuLtzYVIQ. Four Shorts are scheduled,
+  19:30 in India: 30 December, 1, 3 and 5 January. The older uploads with a sound
   fault are deleted. Community posts: a poll is live, two picture posts are scheduled for 31 December and
   2 January. Videos, posts and texts are only on the owner's PC (`brag-output/`, ignored by git).
 - 28 December, 1.0 launch: posted on LinkedIn, X, Peerlist and Reddit (r/SideProject, r/AlphaAndBetaUsers,
   r/ClaudeAI; the owner posted those). Indie Hackers has a product page and three labelled AI comments; its
-  launch post is still closed to new members. Product Hunt was set to go live on 29 December, 13:31 in India. Open,
-  for the owner: Peerlist Launchpad (identity check, ₹999) and the DEV article (drafted in chat, not known to
-  be posted). Not Hacker News: it forbids generated text. Texts: `brag-output/posts/launch-1.0.md`.
+  launch post is still closed to new members. Product Hunt went live on 29 December and had 0 points
+  on 30 December. The DEV article is published. 30 December: posted that the app is on the Microsoft Store, on
+  LinkedIn and X. Open, for the owner: Peerlist Launchpad (identity check, ₹999). Not Hacker News: it forbids generated text. Texts: `brag-output/posts/launch-1.0.md`.
 - Looked at and put off: a bot that talks in Zoom, Teams and Slack through the owner's own app. It needs a
   virtual microphone that users install themselves; listening works without one.
 - 27 December: the repository is public. `v0.9.0` is released by the Installers workflow on its tag,
