@@ -24,9 +24,10 @@ Snapshot of the work. Rewrite it with the `handoff` skill; do not append to it.
   package"). The workflow built it, installed it and got an answer from the app on a Windows runner; its
   window has not been used on a Windows PC. The app is live in the
   Store (30 December, Store ID 9NLXNXJZN283) with version 1.0.0. The website and README link
-  to it. The 1.0.2 package is built (run 52754064706) and answered on the runner; it is not uploaded yet.
-  Next: the owner signs in to Partner Center, starts an update, swaps in the 1.0.2 package and submits it. The
-  Store build has no update check of its own.
+  to it. 1.0.2 (run 52754064706) was
+  sent for certification on 30 December and publishes by itself when it passes (Microsoft says hours, up to
+  3 business days). For each release: run "Store package", then start an update in Partner Center; the owner
+  adds the file, which is too big for Claude to upload. The Store build has no update check of its own.
 - **1.0.2** is the version (29 December), released by tag `v1.0.2`. The Installers workflow now takes
   an installer that the same commit already built, so run it by hand on main, then push the tag. CI
   skips changes of docs alone. The released 1.0.2 installer was installed on the owner's Windows PC on 30 December and its window opened; nothing in it was tried.
