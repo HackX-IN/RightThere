@@ -57,8 +57,10 @@ Snapshot of the work. Rewrite it with the `handoff` skill; do not append to it.
 - 30 December, where to list the app next. Open: https://github.com/e2b-dev/awesome-ai-agents/pull/2587, which
   waits for the owner to sign e2b's contributor agreement and then comment "@cla-bot check"; that list has about
   1,600 open requests, so it may never be merged. Ready but not submitted: branch `add-rightthere` on the fork
-  `HackX-IN/open-source-mac-os-apps`; that list wants at least 5 stars and the repo has 1. Needs the owner's
-  sign-in: AlternativeTo, OpenAlternative. Free and
+  `HackX-IN/open-source-mac-os-apps`; that list wants at least 5 stars and the repo has 1. AlternativeTo:
+  submitted 30 December, in its free queue of several thousand apps (status on its "My submissions" page; the
+  $25 fast review was not bought). OpenClaw and Khoj are suggested as its
+  alternatives and nothing is missing from the listing. Needs the owner's sign-in: OpenAlternative. Free and
   smaller: Changelog News, Fazier, Uneed (50 days' wait). Show HN only if the owner writes it. Not yet:
   awesome-windows (needs 50 stars; the repo has 1). The Store listing's Keywords field is empty; fill it after
   the current certification.
