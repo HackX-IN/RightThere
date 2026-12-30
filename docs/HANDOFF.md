@@ -22,14 +22,21 @@ Snapshot of the work. Rewrite it with the `handoff` skill; do not append to it.
   the workflow has not run with this, and the first-open steps were not tried on a downloaded copy.
 - 28 December: a Microsoft Store package is prepared (decision 66; `pack/msix.ts`, workflow "Store
   package"). The workflow built it, installed it and got an answer from the app on a Windows runner; its
-  window has not been used on a Windows PC. Submission 1 (Store ID 9NLXNXJZN283) is a draft in Partner
-  Center with every section complete (age rating 3+/Everyone; not submitted). Next: the owner reviews it
-  and presses "Submit for certification".
+  window has not been used on a Windows PC. The app is live in the
+  Store (30 December, Store ID 9NLXNXJZN283) with version 1.0.0. The website and README link
+  to it. The 1.0.2 package is built (run 52754064706) and answered on the runner; it is not uploaded yet.
+  Next: the owner signs in to Partner Center, starts an update, swaps in the 1.0.2 package and submits it. The
+  Store build has no update check of its own.
 - **1.0.2** is the version (29 December), released by tag `v1.0.2`. The Installers workflow now takes
   an installer that the same commit already built, so run it by hand on main, then push the tag. CI
-  skips changes of docs alone. The Store draft still holds the 1.0.0 package.
+  skips changes of docs alone. The released 1.0.2 installer was installed on the owner's Windows PC on 30 December and its window opened; nothing in it was tried.
 - From 1.0.0: The Mac app is signed ad-hoc and the image carries "READ ME - How to Open" (`pack/make.ts`, `scripts/build-dmg.sh`);
   the website downloads the installers directly. Not tried: the released installers on a clean PC or Mac.
+- 28 December, GitHub rules: nobody can force-push or delete `main`. Everyone but the owner needs a pull
+  request with the five CI checks passed, and cannot move or delete `v*` tags. Tests of any outside pull
+  request wait for the owner's approval. There are no collaborators.
+- GitHub sometimes has no free Mac runner and drops the Mac jobs after 15 minutes, which skips a release:
+  use "Re-run failed jobs" on the run.
 - 28 December: a bot joins Google Meet only. ClickUp SyncUps are taken out (decision 65); the
   code is in `0c59456`. ClickUp as a connected app stays.
 - 28 December, pushed: a drop area for dragged files; one Google account for meetings (decision 62); triggers
@@ -37,10 +44,16 @@ Snapshot of the work. Rewrite it with the `handoff` skill; do not append to it.
   a live flow and "Try it now" (decision 64). Pages and feeds were read from the real internet. **Not tried
   for real:** reading the account's address, and the calendar, Slack and GitHub look-ups, whose names come
   from Composio's docs. Mac not run.
-- Product video on the owner's channel: the first upload, https://youtu.be/ZaYGtEKNWrA, has a sound fault in
-  the right ear. The corrected one is https://youtu.be/z7MuLtzYVIQ. Four Shorts link to it and go public on
-  30 December and 1, 3 and 5 January, 19:30 in India. Videos, posts and pictures are only on the owner's PC
-  (`brag-output/`, ignored by git).
+- Product video, public on the owner's channel: https://youtu.be/z7MuLtzYVIQ. Two Shorts are scheduled for
+  30 December and 1 January, 19:30 in India. **To do from 29 December** (daily upload limit): upload
+  `2-spending.mp4` for 3 January and `4-every-morning.mp4` for 5 January. The older uploads with a sound
+  fault are deleted. Community posts: a poll is live, two picture posts are scheduled for 31 December and
+  2 January. Videos, posts and texts are only on the owner's PC (`brag-output/`, ignored by git).
+- 28 December, 1.0 launch: posted on LinkedIn, X, Peerlist and Reddit (r/SideProject, r/AlphaAndBetaUsers,
+  r/ClaudeAI; the owner posted those). Indie Hackers has a product page and three labelled AI comments; its
+  launch post is still closed to new members. Product Hunt was set to go live on 29 December, 13:31 in India. Open,
+  for the owner: Peerlist Launchpad (identity check, ₹999) and the DEV article (drafted in chat, not known to
+  be posted). Not Hacker News: it forbids generated text. Texts: `brag-output/posts/launch-1.0.md`.
 - Looked at and put off: a bot that talks in Zoom, Teams and Slack through the owner's own app. It needs a
   virtual microphone that users install themselves; listening works without one.
 - 27 December: the repository is public. `v0.9.0` is released by the Installers workflow on its tag,

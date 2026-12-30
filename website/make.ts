@@ -9,6 +9,7 @@ const here = import.meta.dirname;
 const root = join(here, "..");
 const out = join(here, "dist");
 const REPO = "https://github.com/HackX-IN/RightThere";
+const STORE = "https://apps.microsoft.com/detail/9NLXNXJZN283";
 const { version } = JSON.parse(
   readFileSync(join(root, "packages/desktop/package.json"), "utf8"),
 ) as { version: string };
@@ -182,6 +183,7 @@ for (const { file, title } of pages) {
       "{{mac}}",
       `${REPO}/releases/download/v{{version}}/RightThere-{{version}}-arm64.dmg`,
     )
+    .replaceAll("{{store}}", STORE)
     .replaceAll("{{version}}", version)
     .replaceAll("{{repo}}", REPO);
   writeFileSync(join(out, `${file}.html`), layout(file, title, body));

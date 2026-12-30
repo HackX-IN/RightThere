@@ -8,6 +8,7 @@
 
 [Website](https://hackx-in.github.io/RightThere/) ·
 [Download](https://github.com/HackX-IN/RightThere/releases/latest) ·
+[Microsoft Store](https://apps.microsoft.com/detail/9NLXNXJZN283) ·
 [Guide](https://hackx-in.github.io/RightThere/docs.html) ·
 [Changelog](CHANGELOG.md)
 
@@ -27,7 +28,11 @@ computer, or on your own server.
 
 ## Download and install
 
-Get the installer for Windows (64-bit) or macOS (Apple Silicon) from the
+On Windows, the simplest way is the
+[Microsoft Store](https://apps.microsoft.com/detail/9NLXNXJZN283): it opens without a warning. A new
+version can reach the Store a few days later than the release here.
+
+Or get the installer for Windows (64-bit) or macOS (Apple Silicon) from the
 [latest release](https://github.com/HackX-IN/RightThere/releases/latest). The
 installers are not signed, so your system warns you:
 
