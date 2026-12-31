@@ -247,6 +247,51 @@ export class Apps implements ToolSource {
     return windows;
   }
 
+  /** Why a bot may not use a program, or nothing. The owner's list is read again each time. */
+  whyNot(program: Program, botId: string): string | undefined {
+    return this.#whyNot(program, this.#never(botId));
+  }
+
+  /**
+   * The one window of a program, for a bot that wants to be let into it. Nobody has said yes yet, so a
+   * bot that asks for the wrong one does not hear which others there are.
+   */
+  async find(program: string, title: string, botId: string, signal?: AbortSignal) {
+    const wanted = program.trim();
+    const byName = this.whyNot({ path: wanted }, botId);
+    if (byName) throw new RefusedError(byName);
+    const windows = await this.#windows(signal);
+    const same = (text: string) => nameOf(text).toLowerCase() === nameOf(wanted).toLowerCase();
+    const named = windows.filter(
+      (one) =>
+        same(one.path) ||
+        one.names?.some(same) ||
+        one.title.toLowerCase().endsWith(` - ${wanted.toLowerCase()}`),
+    );
+    const found = named.filter((one) =>
+      one.title.toLowerCase().includes(title.trim().toLowerCase()),
+    );
+    const [first] = found;
+    if (!first) {
+      throw new NotStartedError(
+        "No such window is open. Open the program first, or ask the owner.",
+      );
+    }
+    // One of them may be forbidden. Which one was meant is not guessed.
+    for (const one of found) {
+      const why = this.whyNot(one, botId);
+      if (why) throw new RefusedError(why);
+    }
+    const [exact, ...others] = found.filter((one) => one.title === title);
+    if (exact && others.length === 0) return exact;
+    if (found.length > 1) {
+      throw new NotStartedError(
+        "This program has several such windows. Ask the owner which title.",
+      );
+    }
+    return first;
+  }
+
   /** What the owner may pick for the list of a bot, without what no bot may use anyway. */
   async startable(signal?: AbortSignal): Promise<{ name: string; id: string }[]> {
     const { programs = [], refused } = await this.#ask({ action: "startable" }, signal);

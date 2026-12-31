@@ -345,7 +345,10 @@ export const approvals = sqliteTable(
   ],
 );
 
-/** What bots did or tried to do. It holds no arguments and no content, and outlives its chat. */
+/**
+ * What bots did or tried to do. It holds no arguments and no content, and outlives its chat. What a
+ * card said is in the approval it points to, and is gone when the owner deletes the chat.
+ */
 export const auditLog = sqliteTable(
   "audit_log",
   {
@@ -360,8 +363,11 @@ export const auditLog = sqliteTable(
     /** Who decided: a rule, or the owner and where they answered. */
     by: text().notNull(),
     result: text({ enum: ["none", "started", "done", "failed", "unknown"] }).notNull(),
+    approvalId: text().references(() => approvals.id, { onDelete: "set null" }),
+    /** Of what the owner answered: the same action always has the same one. */
+    hash: text(),
   },
-  (table) => [index("audit_log_at").on(table.at)],
+  (table) => [index("audit_log_at").on(table.at), index("audit_log_approval").on(table.approvalId)],
 );
 
 export type ScheduleRule =

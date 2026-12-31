@@ -44,7 +44,7 @@ export function autoKind(
 ): AutoKind {
   const builtin = source.kind === "builtin";
   // Programs on the computer are asked about every time (decision 38).
-  if (builtin && source.name === "apps") return "ask";
+  if (builtin && ["apps", "screen"].includes(source.name)) return "ask";
   const { kind, target = "" } = source;
   const actions = isComposio({ kind, target }) ? composioActions(tool.name, input) : undefined;
   // Composio runs what it is handed, so each action is judged as a tool of its own (decision 45).

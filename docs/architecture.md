@@ -58,6 +58,14 @@ against the plan: tell the owner and stop. Never switch to paid billing by itsel
 Anthropic through its SDK, and OpenAI, Gemini, OpenRouter and local servers through the chat
 completions API they share.
 
+## The screen, the mouse and the keyboard
+
+`screen.ts` offers the tools and holds the grant of one window; `screen-rules.ts` has the rules without
+side effects. `hands.ts` starts a helper (`hands-windows.*` or `hands-mac.js`) and checks every line it
+says. `control.ts` decides who has the mouse: a bot settles, acts, is paused by a touch, and goes on or
+stops. The toolbox asks `judge` of the screen before each step, also inside a batch, and runs the steps
+of a chat one after another. Nothing here is saved but the names of the steps.
+
 ## Project folders
 
 `projects.ts` keeps the folders the owner chose and which bots know each. `project-map.ts` makes a

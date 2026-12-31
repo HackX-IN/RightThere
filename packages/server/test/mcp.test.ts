@@ -164,7 +164,7 @@ it("explains a broken list of programs instead of guessing", async () => {
   ] as const) {
     writeFileSync(join(dir, "programs.json"), text);
     expect(await api.tools.programs()).toMatchObject({
-      names: [],
+      programs: [],
       problem: expect.stringContaining(problem),
     });
   }

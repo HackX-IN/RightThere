@@ -19,6 +19,18 @@ export interface CallResult {
   images?: ToolImage[];
 }
 
+export interface Judged {
+  /** What the owner is shown, with what RightThere itself knows about the call. */
+  input: Record<string, unknown>;
+  /**
+   * "look": it only looks inside what was granted. "act": covered when the owner allowed the whole
+   * task. "ask": always a card of its own.
+   */
+  needs: "look" | "act" | "ask";
+  /** Names what was granted, so that a grant for one thing never counts for another. */
+  grant: string;
+}
+
 /** Something that can act: an MCP server, an imported API, or a part of RightThere itself. */
 export interface ToolSource {
   list(signal?: AbortSignal): Promise<ToolInfo[]>;
@@ -33,7 +45,19 @@ export interface ToolSource {
     botId?: string,
     /** The owner approved it, so it may take far longer than a look. */
     long?: boolean,
+    /** The chat it is for. */
+    threadId?: string,
   ): Promise<CallResult>;
+  /**
+   * For our own tools that work inside something the owner granted: how this one call is to be treated.
+   * Throws `NotStartedError` when it may not even be asked for.
+   */
+  judge?(
+    tool: string,
+    input: Record<string, unknown>,
+    caller: { threadId: string; botId: string },
+    signal?: AbortSignal,
+  ): Promise<Judged>;
   /**
    * Says why an action cannot work, before the owner is asked to allow it. Only what is certain now:
    * it runs again when the action runs.
@@ -42,6 +66,11 @@ export interface ToolSource {
   /** Called when the source says that its list of tools is different now. */
   onToolsChanged?(listener: () => void): void;
   close(): Promise<void>;
+}
+
+/** It began and did not end as it should. The message is ours, so the bot may read it. */
+export class PartlyError extends Error {
+  override name = "PartlyError";
 }
 
 export class NotStartedError extends Error {

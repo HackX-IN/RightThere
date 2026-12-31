@@ -1,7 +1,7 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { ShieldCheck } from "lucide-react";
 import { useState } from "react";
-import { deed, readable } from "../chat/actions.tsx";
+import { deed, Input, readable } from "../chat/actions.tsx";
 import { api } from "../lib/api.ts";
 import { separatorTime } from "../lib/time.ts";
 import { Button } from "../ui/button.tsx";
@@ -25,6 +25,11 @@ const RESULTS: Record<Entry["result"], { text: string; dot: string } | null> = {
   done: { text: "Done", dot: "bg-success" },
   failed: { text: "Failed", dot: "bg-danger" },
   unknown: { text: "May have happened", dot: "bg-warning" },
+};
+
+const decided = ({ decision, by }: Entry) => {
+  if (decision === "allowed" && by.startsWith("owner, ")) return "You allowed it for this task";
+  return `${DECISIONS[decision]}${by.startsWith("owner, in ") ? by.slice("owner,".length) : ""}`;
 };
 
 export function ActivityLog({ of = "" }: { of?: string }) {
@@ -78,7 +83,22 @@ export function ActivityLog({ of = "" }: { of?: string }) {
             <li key={entry.id}>
               <SettingsRow
                 label={`${entry.bot}: ${deed(entry.source, entry.tool)}`}
-                description={`${readable(entry.source).replace(/^./, (letter) => letter.toUpperCase())} · ${DECISIONS[entry.decision]} · ${separatorTime(entry.at)}`}
+                description={
+                  <>
+                    {`${readable(entry.source).replace(/^./, (letter) => letter.toUpperCase())} · ${decided(entry)} · ${separatorTime(entry.at)}`}
+                    {entry.shown ? (
+                      <details className="mt-1">
+                        <summary className="cursor-pointer text-label">What you were shown</summary>
+                        <div className="mt-1.5 text-body-sm text-ink">
+                          <Input input={entry.shown} />
+                          <p className="mt-1.5 font-mono text-label text-ink-tertiary wrap-anywhere">
+                            SHA-256 {entry.hash}
+                          </p>
+                        </div>
+                      </details>
+                    ) : null}
+                  </>
+                }
                 control={
                   result ? (
                     <span className="flex items-center gap-2 text-body-sm text-ink-secondary">

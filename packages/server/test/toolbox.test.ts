@@ -80,6 +80,7 @@ it("does nothing until the owner approves, then does it once and tells the bot",
     expect.any(String),
     // Approved, so it may take longer than a look.
     true,
+    threadId,
   );
   expect(engine.requests.at(-1)?.prompt).toContain("It worked.");
   await expect(api.approvals.approve({ id })).rejects.toThrow("no longer waiting");
@@ -398,6 +399,7 @@ it("shows the owner what is hidden in an action, but runs it unchanged", async (
     expect.any(AbortSignal),
     expect.anything(),
     true,
+    expect.any(String),
   );
 });
 

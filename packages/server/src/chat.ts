@@ -7,6 +7,7 @@ import {
 } from "@rightthere/llm";
 import { and, asc, desc, eq, gt, gte, inArray, lt } from "drizzle-orm";
 import { saysYes } from "./auto.ts";
+import type { Control } from "./control.ts";
 import type { Db } from "./db.ts";
 import type { Events } from "./events.ts";
 import { clip, extract, isDocument } from "./extract.ts";
@@ -106,6 +107,9 @@ export class Chat {
   readonly #summaries = new Map<string, { controller: AbortController; finished: Promise<void> }>();
   /** For replies with some actions settled and others still waiting for the owner. */
   readonly #timers = new Map<number, NodeJS.Timeout>();
+  #control: Control | undefined;
+  /** How often the owner stopped a bot at the mouse and keyboard, by chat. */
+  readonly #controlStops = new Map<string, number>();
   /** Checks of finished replies that only said they were doing something. */
   readonly #checks = new Map<number, { controller: AbortController; finished: Promise<void> }>();
   /** Replies that were queued only because nothing had been asked. */
@@ -442,8 +446,44 @@ export class Chat {
 
   /** Carries out what a bot asked for, then lets the bot go on with the result. */
   async approve(approvalId: string, by: string): Promise<void> {
-    const done = await this.#toolbox.approve(approvalId, by);
-    this.#goOn(done.messageId);
+    const where = eq(approvals.id, approvalId);
+    const row = this.#db.select().from(approvals).where(where).get();
+    const threadId = row?.threadId ?? "";
+    const release = this.#control?.hold(threadId);
+    const stops = this.#controlStops.get(threadId);
+    try {
+      const done = await this.#toolbox.approve(approvalId, by);
+      // The owner stopped the bot meanwhile, so the result starts nothing new.
+      if (this.#controlStops.get(threadId) === stops) this.#goOn(done.messageId);
+    } finally {
+      release?.();
+    }
+  }
+
+  /** Lets the owner take the mouse and the keyboard back. A stop there ends the whole task here. */
+  useControl(control: Control): void {
+    this.#control = control;
+    control.onStop((threadId, reason) => {
+      this.#controlStops.set(threadId, (this.#controlStops.get(threadId) ?? 0) + 1);
+      for (const messageId of this.#toolbox.withdrawAll(threadId)) {
+        clearTimeout(this.#timers.get(messageId));
+        this.#timers.delete(messageId);
+      }
+      // Without a reply that runs, the last message of the bot says it.
+      const { id } =
+        this.#db
+          .select({ id: messages.id })
+          .from(messages)
+          .where(and(eq(messages.threadId, threadId), eq(messages.author, "bot")))
+          .orderBy(desc(messages.id))
+          .limit(1)
+          .get() ?? {};
+      if (id) {
+        const error = `stopped_${reason}`;
+        this.#db.update(messages).set({ error }).where(eq(messages.id, id)).run();
+      }
+      this.stop(threadId);
+    });
   }
 
   /** The bot may still have to go on with other actions of the same reply. */
@@ -503,6 +543,8 @@ export class Chat {
 
   /** Stops the running reply and everything queued, in one thread or everywhere. */
   stop(threadId?: string): void {
+    const using = this.#control?.state()?.threadId;
+    if (using && (!threadId || threadId === using)) this.#control?.stop(using);
     for (const { controller } of this.#checks.values()) controller.abort(new ChatError("Stopped."));
     this.#db
       .update(messages)
@@ -568,7 +610,14 @@ export class Chat {
       const controller = new AbortController();
       // Starts on the next tick, after the thread is marked as active below.
       const finished = Promise.resolve()
-        .then(() => this.#run(message, controller.signal))
+        .then(async () => {
+          const release = this.#control?.hold(message.threadId);
+          try {
+            await this.#run(message, controller.signal);
+          } finally {
+            release?.();
+          }
+        })
         .then(
           () => {
             this.#active.delete(message.threadId);
@@ -617,7 +666,11 @@ export class Chat {
           this.#events.typing(threadId, id, part.text);
         }
       };
-      const reachable = this.#toolbox.forReply({ bot, threadId, messageId: id }, signal);
+      const caller = { bot, threadId, messageId: id };
+      // Its steps are chosen from pictures, so a model that sees none is not offered it.
+      const usesScreen =
+        this.#toolbox.has(bot.id, "screen") && !!(await this.#seesImages(bot, signal));
+      const reachable = this.#toolbox.forReply(caller, signal, usesScreen ? [] : ["screen"]);
       // The notes of a meeting are written from what other people said, so nothing can be acted on.
       const given = message.via === "meeting" ? { ...reachable, specs: [] } : reachable;
       const skillsOf = this.#skills(bot.id);
@@ -640,6 +693,7 @@ export class Chat {
       );
       const { room, approvedImages, ...prompt } = await this.#buildPrompt(message, bot, signal, {
         hasTools: given.specs.length > 0 || library.length > 0,
+        usesScreen: usesScreen && given.specs.length > 0,
         documents: library,
         skills: onDemand
           ? skillsOf.map(({ name, description }) => ({ name, description }))
@@ -934,6 +988,7 @@ export class Chat {
     signal: AbortSignal,
     given: {
       hasTools: boolean;
+      usesScreen: boolean;
       documents: { name: string; chars: number }[];
       skills: { name: string; description: string; body?: string }[];
     },

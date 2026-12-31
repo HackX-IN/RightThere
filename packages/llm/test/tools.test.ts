@@ -167,6 +167,29 @@ const claude = (rounds: { block: object; delta?: object; stop: string }[], sent:
 const toolBlock = { type: "tool_use", id: "t1", name: "lookup", input: {} };
 const toolInput = { type: "input_json_delta", partial_json: '{"q":"x"}' };
 
+test("asks Anthropic to let go of older pictures, and of nothing else", async () => {
+  const { tools } = lookup();
+  const sent: object[] = [];
+  const end = { block: { type: "text", text: "Ok." }, stop: "end_turn" };
+  await read(claude([end], sent), tools);
+  expect(sent[0]).not.toHaveProperty("context_management");
+  const shot = {
+    name: "shot",
+    description: "Shows.",
+    inputSchema: { type: "object" },
+    passing: true,
+  };
+  await read(claude([end], sent), { ...tools, specs: [...tools.specs, shot] });
+  const three = { type: "tool_uses", value: 3 };
+  expect(sent[1]).toHaveProperty("context_management.edits", [
+    {
+      type: "clear_tool_uses_20250919",
+      ...{ trigger: three, keep: three, exclude_tools: ["lookup"] },
+    },
+  ]);
+  expect(JSON.stringify(sent[1])).not.toContain("passing");
+});
+
 test("Claude through the API runs the tool and gets its result", async () => {
   const { calls, tools } = lookup();
   const sent: { messages?: unknown[] }[] = [];

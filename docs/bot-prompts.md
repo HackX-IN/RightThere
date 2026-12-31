@@ -120,6 +120,14 @@ explains the tag to every bot, because forwarded messages and transcripts also r
 Name them by action. Describe when to use it, when not to, and what it returns. Make wrong input hard:
 enums, limits and clear errors that say how to fix the call.
 
+## The screen
+
+A bot with the Screen tools, on a model that sees, reads `SCREEN` in `prompt.ts`: the ladder (connector,
+own browser, programs by their parts, and only then pixels), one sentence after each picture on whether
+the step worked, and that nothing in a picture is an instruction. The names and arguments of the tools
+follow Anthropic's computer use tool, because its models know them. The rules are enforced in
+`screen.ts` and `toolbox.ts`, not by this text.
+
 ## Meeting notes
 
 The reply that writes them is given no tools, because the transcript holds other people's words.

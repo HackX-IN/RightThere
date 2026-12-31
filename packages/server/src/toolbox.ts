@@ -35,12 +35,16 @@ import {
   toolSources,
   tools,
 } from "./schema.ts";
+import { BATCH, USE_WINDOW } from "./screen.ts";
+import { MAX_CALL_IMAGES } from "./tool-images.ts";
 import {
   AnsweredError,
   type CallResult,
   findInputError,
+  type Judged,
   LateError,
   NotStartedError,
+  PartlyError,
   RefusedError,
   SignInError,
   type ToolInfo,
@@ -88,6 +92,9 @@ const taskKey = (thread: string, bot: string, source: string, tool: string, inpu
   return JSON.stringify([thread, bot, source, tool, window ?? input]);
 };
 
+/** Our own parts that a bot has only when the owner gives them to it. */
+export const GIVEN = new Set(["screen"]);
+
 /**
  * What no rule lets a bot do without asking: looking at or using a program on the owner's computer,
  * and a tool that runs any action it is handed.
@@ -96,7 +103,7 @@ export const everyTime = (
   source: { kind: string; name: string; target: string },
   tool: string,
 ): boolean =>
-  (source.kind === "builtin" && source.name === "apps") ||
+  (source.kind === "builtin" && ["apps", "screen"].includes(source.target)) ||
   (isComposio(source) && COMPOSIO.runs.test(tool));
 
 /**
@@ -118,9 +125,19 @@ export function onlyLooks({ source, tool }: { source: string; tool: string }): b
 const LOOKS = new Set("search read get list find fetch query view look lookup".split(" "));
 const JOINS = new Set(["and", "or", "then"]);
 const HARM = new Set(["delete", "remove", "destroy", "drop", "send"]);
-const OWN_SOURCES = new Set(["browser", "code", "apps", "meetings", "projects", "schedules"]);
+const OWN_SOURCES = new Set([
+  "browser",
+  "code",
+  "apps",
+  "screen",
+  "meetings",
+  "projects",
+  "schedules",
+]);
 const OWN_LOOKS = new Set(
-  "follow back forward reload more scroll wait hover tabs windows run".split(" "),
+  "follow back forward reload more scroll wait hover tabs windows run screenshot zoom cursor".split(
+    " ",
+  ),
 );
 const USUAL = "composio-account:";
 /** For the second model of Auto. After this the owner is asked. */
@@ -151,6 +168,10 @@ export class Toolbox {
   readonly #forTask = new Map<string, number>();
   /** Chats where the owner allowed code until they write again. */
   readonly #codeFor = new Map<string, number>();
+  /** Windows that the owner is about to allow for a whole task, and not for each action. */
+  readonly #wholeTask = new Set<string>();
+  /** Actions on the screen of one chat go one after the other: each depends on how the last one left it. */
+  readonly #turns = new Map<string, Promise<unknown>>();
   /** Changes that Auto made in one reply, so it cannot repeat one or go on without end. */
   readonly #auto = new Map<number, string[]>();
   /** Images of approved actions, by approval, until a reply has shown them to the model. */
@@ -287,10 +308,12 @@ export class Toolbox {
   }
 
   /** What one bot may ask for during one reply. */
-  forReply(caller: Caller, signal: AbortSignal): Tools {
+  forReply(caller: Caller, signal: AbortSignal, without: string[] = []): Tools {
     const permission = this.#permission(caller.bot.id);
     const asksAlways = permission === "ask";
-    const all = this.#toolsOf(caller.bot.id);
+    const all = this.#toolsOf(caller.bot.id).filter(
+      ({ source }) => source.kind !== "builtin" || !without.includes(source.target),
+    );
     const offered = new Map(all.map((entry) => [nameFor(entry), entry]));
     const shelved = shelve(all);
     const usual = Object.entries(this.usualAccounts())
@@ -308,6 +331,7 @@ export class Toolbox {
           : `${tool.description}\n\n${!asksAlways && (!everyTime(source, tool.name) || /multi_execute/i.test(tool.name)) ? "May wait for the owner's approval. Call it, and the answer says which." : "Needs the owner's approval each time."}`
       }`,
       inputSchema: tool.inputSchema,
+      ...(isScreen(source) && SHOWS.has(tool.name) && { passing: true }),
     });
     return {
       specs: [
@@ -333,7 +357,9 @@ export class Toolbox {
         const entry = offered.get(name) ?? byOwnName(offered, name);
         if (!entry) return refuse("There is no such tool.");
         try {
-          return await this.#request(caller, entry.source, entry.tool.name, input, signal);
+          return await (isScreen(entry.source)
+            ? this.#inTurn(caller, entry.source, entry.tool.name, input, signal)
+            : this.#request(caller, entry.source, entry.tool.name, input, signal));
         } catch {
           return refuse("RightThere stopped this action because of an error. Do not repeat it.");
         }
@@ -347,7 +373,7 @@ export class Toolbox {
     name: string,
     input: unknown,
     signal: AbortSignal,
-  ): Promise<ToolResult> {
+  ): Promise<Answer> {
     signal.throwIfAborted();
     const audit = { bot: caller.bot.name, source: source.name, tool: name };
     // Read again for every call: the owner may have changed something since the reply began.
@@ -364,17 +390,23 @@ export class Toolbox {
       ? withAccounts(name, input as Record<string, unknown>, this.usualAccounts())
       : (input as Record<string, unknown>);
 
+    if (isScreen(source)) {
+      return name === BATCH
+        ? this.#batch(caller, source, checked, signal)
+        : this.#onScreen(caller, source, tool, checked, signal);
+    }
+
     const lookedBefore =
       !tool.changes &&
       this.#forTask.get(taskKey(caller.threadId, caller.bot.id, source.id, name, checked)) ===
-        this.#askedAt(caller.threadId);
+        this.askedAt(caller.threadId);
     // Never for a run nobody is watching: it would outlive what the owner had in mind.
     const coding =
       isComposio(source) &&
       COMPOSIO.code.test(name) &&
       !this.#unwatched(caller.messageId) &&
       this.#codeFor.get(codeKey(caller.threadId, caller.bot.id, source.id)) ===
-        this.#askedAt(caller.threadId);
+        this.askedAt(caller.threadId);
     if (coding) {
       const how = { decision: "allowed", by: "owner, code for this task" } as const;
       return this.#runNow(caller, source, tool, checked, signal, how);
@@ -404,9 +436,7 @@ export class Toolbox {
     }
     // Asking again for what was just declined is nagging. "Ask again" is a new word from the owner.
     if (this.#sinceAsked(caller.threadId, source.id, name, same, ["declined"])) {
-      return refuse(
-        "The owner declined exactly this. Nothing was done. Do not ask for it again unless they ask for it.",
-      );
+      return refuse(DECLINED);
     }
     if (source.target === "meetings" && source.kind === "builtin" && name === "join") {
       // The owner gave this very link and wants the bot there, maybe while they are away (decision 60).
@@ -417,6 +447,14 @@ export class Toolbox {
     }
     const alone = await this.#mayRunAlone(caller, source, tool, checked, signal);
     if (alone) return this.#runNow(caller, source, tool, checked, signal, alone);
+    return this.#ask(caller, source, tool, checked);
+  }
+
+  /** Saves the action, so that the owner can answer. */
+  #ask(caller: Caller, source: SourceRow, tool: ToolRow, checked: Record<string, unknown>): Answer {
+    const name = tool.name;
+    const audit = { bot: caller.bot.name, source: source.name, tool: name };
+    const same = JSON.stringify(checked);
     const waiting = this.#db
       .select()
       .from(approvals)
@@ -469,6 +507,112 @@ export class Toolbox {
     }
     return {
       text: "This has NOT been done. It is waiting for the owner's approval, and you will get the result in a new message if they approve. Say briefly what is waiting, do what does not depend on it, and finish your reply. Do not call this tool again for the same thing.",
+      waits: true,
+    };
+  }
+
+  #inTurn(
+    caller: Caller,
+    source: SourceRow,
+    name: string,
+    input: unknown,
+    signal: AbortSignal,
+  ): Promise<Answer> {
+    const before = this.#turns.get(caller.threadId) ?? Promise.resolve();
+    const run = before.then(() => this.#request(caller, source, name, input, signal));
+    const settled = run.catch(() => {});
+    this.#turns.set(caller.threadId, settled);
+    void settled.then(() => {
+      if (this.#turns.get(caller.threadId) === settled) this.#turns.delete(caller.threadId);
+    });
+    return run;
+  }
+
+  /**
+   * One action in a window that the owner granted. The granting itself, and whatever may send, delete
+   * or buy, always waits for its own answer, whatever the owner allowed before.
+   */
+  async #onScreen(
+    caller: Caller,
+    source: SourceRow,
+    tool: ToolRow,
+    input: Record<string, unknown>,
+    signal: AbortSignal,
+  ): Promise<Answer> {
+    const audit = { bot: caller.bot.name, source: source.name, tool: tool.name };
+    const { bot, threadId, messageId } = caller;
+    const blocked = (why: string) => {
+      this.#log({ ...audit, decision: "blocked", by: "rule", result: "none" });
+      return refuse(`${why} Nothing was done, and the owner was not asked.`);
+    };
+    // The screen is shared with the owner, so they have to be the one who asked for this.
+    const via = this.#db
+      .select({ via: messages.via })
+      .from(messages)
+      .where(eq(messages.id, messageId))
+      .get()?.via;
+    if (via !== "app" && via !== "telegram") {
+      return blocked("The screen is only used when the owner asks for it in the chat.");
+    }
+    let judged: Judged;
+    try {
+      const opened = await this.#source(source.id);
+      if (!opened.judge) throw new NotStartedError("This part of RightThere is not available.");
+      judged = await opened.judge(tool.name, input, { threadId, botId: bot.id }, signal);
+    } catch (error) {
+      signal.throwIfAborted();
+      if (error instanceof RefusedError) return blocked(error.message);
+      if (error instanceof NotStartedError) return refuse(`${error.message} Nothing was done.`);
+      throw error;
+    }
+    const { needs, grant } = judged;
+    if (needs === "look") {
+      const how = { decision: "allowed", by: "owner, who allowed the window" } as const;
+      return this.#runNow(caller, source, tool, judged.input, signal, how);
+    }
+    const window = taskKey(threadId, bot.id, source.id, USE_WINDOW, { window: grant });
+    if (needs === "act" && this.#forTask.get(window) === this.askedAt(threadId)) {
+      const how = { decision: "allowed", by: "owner, for this task" } as const;
+      return this.#runNow(caller, source, tool, judged.input, signal, how);
+    }
+    const same = JSON.stringify(judged.input);
+    if (this.#sinceAsked(threadId, source.id, tool.name, same, ["declined"])) {
+      return refuse(DECLINED);
+    }
+    return this.#ask(caller, source, tool, judged.input);
+  }
+
+  /** Several actions, each through the gate on its own. The first that fails or waits ends it. */
+  async #batch(
+    caller: Caller,
+    source: SourceRow,
+    input: Record<string, unknown>,
+    signal: AbortSignal,
+  ): Promise<Answer> {
+    const lines: string[] = [];
+    const images: ToolImage[] = [];
+    let ended: string | undefined;
+    let waits = false;
+    for (const [at, step] of (input.actions as { action: string }[]).entries()) {
+      const { action, ...args } = step;
+      if (ended) {
+        lines.push(`${at + 1}. ${action}: Not executed: ${ended}.`);
+        continue;
+      }
+      const answer = await this.#request(caller, source, action, args, signal);
+      lines.push(`${at + 1}. ${action}: ${answer.text}`);
+      images.push(...(answer.images ?? []));
+      waits = answer.waits === true;
+      if (waits) ended = "an earlier action in this batch waits for the owner";
+      else if (answer.isError) ended = "an earlier action in this batch failed";
+    }
+    const kept = images.slice(-MAX_CALL_IMAGES);
+    return {
+      text: lines.join("\n"),
+      // A result that is marked as an error may not carry images.
+      isError: ended !== undefined && !waits && kept.length === 0,
+      ...(kept.length > 0 && { images: kept }),
+      ...(waits && { waits }),
     };
   }
 
@@ -602,13 +746,11 @@ export class Toolbox {
           },
           "",
         );
-    const { status, result, images, refused } = await this.#run(
-      source.id,
-      tool,
-      checked,
-      caller.bot.id,
+    const { status, result, images, refused } = await this.#run(source.id, tool, checked, {
+      botId: caller.bot.id,
+      threadId: caller.threadId,
       signal,
-    );
+    });
     finish(status, result);
     this.#logEnd(id, status, refused);
     this.#remember(
@@ -655,7 +797,7 @@ export class Toolbox {
           eq(approvals.sourceId, sourceId),
           eq(approvals.tool, tool),
           inArray(approvals.status, [...ended]),
-          gt(approvals.messageId, this.#askedAt(threadId)),
+          gt(approvals.messageId, this.askedAt(threadId)),
         ),
       )
       .all()
@@ -679,19 +821,23 @@ export class Toolbox {
       throw new ToolboxError("This request is no longer waiting.");
     }
     const source = this.sources().find(({ id }) => id === row.sourceId);
+    if (source && isScreen(source) && row.tool === USE_WINDOW) {
+      this.#wholeTask.add(row.id);
+      return;
+    }
     if (source && isComposio(source) && COMPOSIO.code.test(row.tool)) {
       if (this.#unwatched(row.messageId)) {
         throw new ToolboxError("A scheduled run asks every time.");
       }
       const key = codeKey(row.threadId, row.botId ?? "", row.sourceId);
-      this.#codeFor.set(key, this.#askedAt(row.threadId));
+      this.#codeFor.set(key, this.askedAt(row.threadId));
       return;
     }
     if (tool.changes || !onlyLooks({ source: row.source, tool: row.tool })) {
       throw new ToolboxError("Only looking can be allowed for a whole task.");
     }
     const key = taskKey(row.threadId, row.botId ?? "", row.sourceId, row.tool, row.input);
-    this.#forTask.set(key, this.#askedAt(row.threadId));
+    this.#forTask.set(key, this.askedAt(row.threadId));
   }
 
   /** The name of the program that an approved action opened. */
@@ -717,8 +863,31 @@ export class Toolbox {
     return via === "schedule" || via === "trigger";
   }
 
+  #isScreenRow({ sourceId }: Approval): boolean {
+    const source = this.sources().find(({ id }) => id === sourceId);
+    return !!source && isScreen(source);
+  }
+
+  /** Whether the owner gave a bot one of our own parts. */
+  has(botId: string, target: string): boolean {
+    return this.#toolsOf(botId).some(
+      ({ source }) => source.kind === "builtin" && source.target === target,
+    );
+  }
+
+  /** Withdraws everything that waits in a chat. Returns the messages that had asked. */
+  withdrawAll(threadId: string): number[] {
+    return this.#db
+      .update(approvals)
+      .set({ status: "expired" })
+      .where(and(eq(approvals.threadId, threadId), eq(approvals.status, "waiting")))
+      .returning({ id: approvals.messageId })
+      .all()
+      .map(({ id }) => id);
+  }
+
   /** The owner's newest message in a chat. */
-  #askedAt(threadId: string): number {
+  askedAt(threadId: string): number {
     const asked = this.#db
       .select({ id: messages.id })
       .from(messages)
@@ -761,7 +930,7 @@ export class Toolbox {
       { tools: [one], sync_response_to_workbench: false },
       this.usualAccounts(),
     );
-    const answer = await this.#run(source.id, tool, input, botId, signal);
+    const answer = await this.#run(source.id, tool, input, { botId, signal });
     return { source: source.name, ...answer };
   }
 
@@ -792,7 +961,7 @@ export class Toolbox {
       decision: looks ? "allowed" : "approved",
       ...{ by: "owner, in the app", result: "started" },
     });
-    const answer = await this.#run(sourceId, tool, { toolkits }, undefined, signal);
+    const answer = await this.#run(sourceId, tool, { toolkits }, { signal });
     this.#db.update(auditLog).set({ result: answer.status }).where(eq(auditLog.id, id)).run();
     return answer;
   }
@@ -830,7 +999,10 @@ export class Toolbox {
 
   async #carryOut(claimed: Approval, by: string): Promise<Approval> {
     this.#events.changed(claimed.threadId);
-    const audit = { bot: this.#botName(claimed.botId), source: claimed.source, tool: claimed.tool };
+    const audit = {
+      ...{ bot: this.#botName(claimed.botId), source: claimed.source, tool: claimed.tool },
+      ...{ approvalId: claimed.id, hash: actionHash(claimed) },
+    };
     let status: "done" | "failed" | "unknown" = "failed";
     let result: string;
     let images: ToolImage[] | undefined;
@@ -857,6 +1029,14 @@ export class Toolbox {
         tool,
         claimed,
       ));
+      if (this.#isScreenRow(claimed) && claimed.tool === USE_WINDOW) {
+        const { threadId, botId, sourceId, input } = claimed;
+        const window = taskKey(threadId, botId ?? "", sourceId, USE_WINDOW, input);
+        // A window that was granted again counts as the owner said last.
+        if (this.#wholeTask.delete(claimed.id) && status === "done") {
+          this.#forTask.set(window, this.askedAt(threadId));
+        } else this.#forTask.delete(window);
+      }
       finish(status, result);
       this.#logEnd(logId, status, refused);
     }
@@ -913,6 +1093,7 @@ export class Toolbox {
       bot: this.#botName(row.botId),
       source: row.source,
       tool: row.tool,
+      ...{ approvalId: row.id, hash: actionHash(row) },
       decision: "declined",
       by,
       result: "none",
@@ -1000,7 +1181,7 @@ export class Toolbox {
   }
 
   /** After the time is over nobody knows what happened, so the action is never tried again. */
-  async #runInTime(sourceId: string, tool: ToolRow, { input, botId }: Approval) {
+  async #runInTime(sourceId: string, tool: ToolRow, { input, botId, threadId }: Approval) {
     const stop = new AbortController();
     let timer: NodeJS.Timeout | undefined;
     const late = new Promise<Outcome & { status: "unknown" }>((resolve) => {
@@ -1010,7 +1191,9 @@ export class Toolbox {
       }, ACTION_MS);
     });
     try {
-      const work = this.#run(sourceId, tool, input, botId ?? undefined, stop.signal, true);
+      const work = this.#run(sourceId, tool, input, {
+        ...{ botId: botId ?? undefined, threadId, signal: stop.signal, long: true },
+      });
       return await Promise.race([work, late]);
     } finally {
       clearTimeout(timer);
@@ -1021,13 +1204,11 @@ export class Toolbox {
     sourceId: string,
     tool: ToolRow,
     input: Record<string, unknown>,
-    botId?: string,
-    signal?: AbortSignal,
-    long?: boolean,
+    { botId, threadId, signal, long }: RunFor,
   ): Promise<Outcome> {
     try {
       const source = await this.#source(sourceId);
-      const answer: CallResult = await source.call(tool.name, input, signal, botId, long);
+      const answer: CallResult = await source.call(tool.name, input, signal, botId, long, threadId);
       this.#signedOut(sourceId, false);
       return {
         status: answer.isError ? "failed" : "done",
@@ -1044,6 +1225,7 @@ export class Toolbox {
         const said = `The tool turned the request away and did nothing. It said: ${error.message}`;
         return { status: "failed", result: said };
       }
+      if (error instanceof PartlyError) return { status: "unknown", result: error.message };
       const what =
         error instanceof AnsweredError
           ? `The tool answered with an error: ${error.message}`
@@ -1149,6 +1331,16 @@ export class Toolbox {
   }
 }
 
+/** The same for the same action, in whatever order its parts were written. */
+function actionHash({ source, tool, input }: Pick<Approval, "source" | "tool" | "input">): string {
+  const sorted = JSON.stringify([source, tool, input], (_, value) =>
+    value && typeof value === "object" && !Array.isArray(value)
+      ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1)))
+      : value,
+  );
+  return createHash("sha256").update(sorted).digest("hex");
+}
+
 const UNCLEAR =
   "It may or may not have happened. Do not repeat it: check first, or tell the owner.";
 
@@ -1201,6 +1393,23 @@ export type KeptImages = Pick<
   count: number;
   tries: number;
 };
+
+interface RunFor {
+  botId?: string | undefined;
+  threadId?: string | undefined;
+  signal?: AbortSignal | undefined;
+  /** The owner approved it, so it may take far longer than a look. */
+  long?: boolean | undefined;
+}
+
+/** What a bot gets back, and whether the action is still waiting for the owner. */
+type Answer = ToolResult & { waits?: boolean };
+
+const DECLINED =
+  "The owner declined exactly this. Nothing was done. Do not ask for it again unless they ask for it.";
+/** They answer with pictures of a window, which are out of date after the next step. */
+const SHOWS = new Set(["screenshot", "zoom", BATCH]);
+const isScreen = ({ kind, target }: SourceRow) => kind === "builtin" && target === "screen";
 
 /** How one run of a tool ended. */
 type Outcome = {

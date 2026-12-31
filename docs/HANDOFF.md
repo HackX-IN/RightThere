@@ -16,11 +16,17 @@ Snapshot of the work. Rewrite it with the `handoff` skill; do not append to it. 
   - Older images are dropped for OpenAI-style providers, never for the Anthropic API: newer Claude models
     refuse a changed history. Long results reach Claude Code whole, no longer as a file in its folder.
 - Feature 1 (decision 70): a list per bot of programs it may never use, and blocking by what a file says it is
-  (`packages/server/src/programs.ts`). Tested with fakes. The Windows helper was only compiled here, against
-  the real Windows libraries; the Mac one was only parsed.
-- Last check, 31 December, Linux container: lint and types pass, 738 of 739 tests, 55 of 55 journeys. The
-  failing test, "runs behind the browser's own sandbox", failed before the change too: that container turns
-  the sandbox off. Windows and macOS were not run with this change.
+  (`programs.ts`). Tested with fakes.
+- Features 2 and 3 with U7 (decisions 71, 72): a bot sees and uses one window; touching the mouse pauses it, Esc
+  twice stops it. `screen.ts`, `screen-rules.ts`, `hands.ts`, `control.ts`. **Never run on a real screen.** The
+  gate, the pause, batches, scaling and the cards are tested against a made-up window and helper. The Windows
+  helper was only compiled, the Mac one only parsed. No real model has used the tools.
+  - Only the last 3 screenshots stay in context for the Anthropic API (asked of its server, never tried for real)
+    and OpenAI-style providers. Claude Code and Codex keep all of them: their programs decide.
+  - Not built: a cheaper model for the pixel steps, and pictures of the whole screen.
+- Last check, 31 December, Linux container: lint and types pass; all tests but one, "runs behind the browser's own
+  sandbox", which fails there before the change too; 57 journeys, of which "a page made by a bot runs apart"
+  failed once in a partial run and passed in the others. Windows and macOS were not run.
 
 ## Proven with the real service
 
@@ -43,13 +49,15 @@ Snapshot of the work. Rewrite it with the `handoff` skill; do not append to it. 
 1. On the owner's PC, run `pnpm check` on the branch. It should be all green.
 2. The owner runs `pnpm conformance --runs 3 --save` (it uses their plan). Done when `docs/engines.md` and the
    model menu show the numbers. Then propose turning large tool sets off for engines that fail.
-3. The brief goes on in this order: Feature 2 (take over, instant Stop), Feature 3 (computer use) with U7
-   (safety), U3 to U6 (filters, tool search, learning, speed), Feature 4 (guide mode), Feature 5 (voice). The
-   owner said on 31 December to go on without stopping and to commit each item. The brief is the owner's file
-   and not in the repo: ask for it. Approvals by voice need the owner's yes to their own decision first.
-4. On Windows: `node packages/server/test/apps-live.ts calculator`. It now also starts a renamed copy of the
+3. Try the hands, with Paint open: `node packages/server/test/hands-live.ts Paint` on Windows, and with a drawing
+   program on a Mac. Done when it draws a box, its own clicks do not pause it, and both times are written here.
+   Then turn on Connectors, Screen for one bot and ask it for a drawing, also at 125 % and on a second monitor.
+4. The brief goes on with U3 to U6 (filters, tool search, learning, speed), Feature 4 (guide mode), Feature 5
+   (voice). The owner said to go on without stopping and to commit each item. The brief is the owner's file and not
+   in the repo: ask for it. Approvals by voice need the owner's yes to their own decision first.
+5. On Windows: `node packages/server/test/apps-live.ts calculator`. It now also starts a renamed copy of the
    command prompt and checks that it is refused. On a Mac: copy Terminal.app, rename it, and ask a bot for it.
-5. Older: faster replies in meetings; one real Meet call with the Leave button; signing (`docs/release.md`).
+6. Older: faster replies in meetings; one real Meet call with the Leave button; signing (`docs/release.md`).
 
 ## Waiting on the owner
 

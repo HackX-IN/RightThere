@@ -243,3 +243,12 @@ it("says how many images did not fit", async () => {
   expect(filesSent(bot).at(-1)).toBe(4);
   expect(bot.engine.requests.at(-1)?.prompt).toContain("holds only so many images: 1.");
 });
+
+it("holds many small screenshots in one reply, until a large picture comes", () => {
+  const small = new ImageRoom();
+  expect(small.take(Array(90).fill(picture()))).toHaveLength(80);
+  // Claude takes more than 20 only when none has a side over 2000 pixels.
+  const mixed = new ImageRoom();
+  expect(mixed.take([...Array(15).fill(picture()), picture(png(2001, 1))])).toHaveLength(16);
+  expect(mixed.take(Array(10).fill(picture()))).toHaveLength(4);
+});

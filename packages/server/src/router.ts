@@ -27,6 +27,7 @@ import {
 } from "./schema.ts";
 import { aboutThread } from "./thread-about.ts";
 import { approvalRoutes, auditRoutes, toolRoutes } from "./tool-router.ts";
+import { GIVEN } from "./toolbox.ts";
 import { visible } from "./visible.ts";
 import { readVoice, writeDown } from "./voice-message.ts";
 import { meetingRoutes, voiceRoutes } from "./voice-router.ts";
@@ -183,7 +184,8 @@ export const router = {
           .select()
           .from(toolSources)
           .where(eq(toolSources.kind, "builtin"))
-          .all()) {
+          .all()
+          .filter(({ target }) => !GIVEN.has(target))) {
           db.insert(botToolSources).values({ botId: bot.id, sourceId }).run();
         }
         events.changed();
@@ -530,6 +532,17 @@ export const router = {
     stop: base
       .input(z.object({ threadId: id.optional() }))
       .handler(({ context: { chat }, input }) => chat.stop(input.threadId)),
+  },
+
+  /** Who has the mouse and the keyboard right now. The policy gate has no say in these. */
+  control: {
+    state: base.handler(({ context: { control } }) => control?.state() ?? null),
+    resume: base
+      .input(z.object({ threadId: id }))
+      .handler(({ context: { control }, input }) => control?.resume(input.threadId)),
+    stop: base
+      .input(z.object({ threadId: id }))
+      .handler(({ context: { control }, input }) => control?.stop(input.threadId)),
   },
 
   documents: {

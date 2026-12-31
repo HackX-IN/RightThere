@@ -132,7 +132,11 @@ for (const path of [
   "packages/desktop/src/splash.html",
   "packages/server/drizzle",
   "packages/server/src/apps-mac.js",
+  "packages/server/src/apps-windows.cs",
   "packages/server/src/apps-windows.ps1",
+  "packages/server/src/hands-mac.js",
+  "packages/server/src/hands-windows.cs",
+  "packages/server/src/hands-windows.ps1",
   "packages/web/dist",
 ]) {
   cpSync(join(root, path), join(stage, path), { recursive: true });

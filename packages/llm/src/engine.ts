@@ -60,6 +60,8 @@ export interface ToolSpec {
   description: string;
   /** JSON Schema of an object. */
   inputSchema: Record<string, unknown>;
+  /** What it gives back is soon out of date, such as a picture of a window. Old ones may be let go. */
+  passing?: boolean;
 }
 
 /** A picture that a tool gave back. It is only ever held in memory. */

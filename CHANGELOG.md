@@ -4,6 +4,11 @@ The version is `X.Y.Z`. A new `X` may change how things work; `Y` adds, `Z` fixe
 
 ## Next
 
+- A bot can see and use one window with the mouse and keyboard, when nothing else can do the task. You
+  allow each window, for one task or action by action. It is off until you turn it on under Connectors,
+  Screen. Touch the mouse or keyboard to pause it; press Esc twice to stop it.
+- Activity shows what you were shown and where you answered.
+- A program that downloads itself needs a full version in `programs.json` before you can add it.
 - Each bot can have a list of programs it may never look at or use, under Tools, Programs. Terminals,
   browsers and password managers are now recognized when their file was renamed, too.
 - Bots see images that a connected tool gives back, when their model can see. Images are never saved.

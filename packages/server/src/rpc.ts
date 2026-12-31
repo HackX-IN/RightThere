@@ -6,6 +6,7 @@ import { BackupError } from "./backup.ts";
 import type { BrowserTools } from "./browser.ts";
 import type { BrowserViews } from "./browser-view.ts";
 import { type Chat, ChatError } from "./chat.ts";
+import type { Control } from "./control.ts";
 import type { Db } from "./db.ts";
 import type { Ears } from "./ears.ts";
 import type { Events } from "./events.ts";
@@ -42,6 +43,8 @@ export interface Services {
   browserViews?: BrowserViews;
   /** Only on Windows and macOS. */
   apps?: Apps;
+  /** Only where a bot can use the mouse and the keyboard. */
+  control?: Control;
   /** Makes our own tools known again after a backup replaced the database. */
   addBuiltins?: () => Promise<void>;
   dataDir: string;

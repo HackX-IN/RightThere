@@ -1,4 +1,5 @@
 // Adapted from Rakazo (https://github.com/elie222/rakazo), commit a167bc0, and OpenMausBot (https://github.com/milind-soni/openmausbot), commit 5998f3b, both Apache-2.0. Changed for RightThere; see NOTICE.
+
 import { ArrowUp, Mic, Square } from "lucide-react";
 import {
   type RefObject,
@@ -27,6 +28,7 @@ import {
   useAccepts,
 } from "./attachments.ts";
 import { CameraDialog } from "./camera.tsx";
+import { ControlBar } from "./control-bar.tsx";
 import { DropZone } from "./drop-zone.tsx";
 import { insertMention, mentionQuery } from "./mentions.ts";
 import { linksIn, withAddresses } from "./paste-links.ts";
@@ -249,6 +251,7 @@ export function Composer({
       className="relative z-30 mx-auto w-full max-w-[45rem] min-w-0 border-0 px-4 pt-0 pb-3.5 max-[52rem]:max-w-none"
     >
       {dropping ? <div aria-hidden="true" className="drop-wash" /> : null}
+      <ControlBar />
       <ApprovalBar key={waiting[0]?.id} waiting={waiting} />
       {fileProblem ? (
         <p role="alert" className="mb-2 px-1 text-body-sm text-ink-secondary">

@@ -12,6 +12,7 @@ import {
   errorText,
   type ToolSource,
   useBots,
+  useConnectedModels,
   useSave,
   useTools,
 } from "../lib/api.ts";
@@ -308,7 +309,8 @@ function AddPage({
   const first = kind === "openapi" && !read;
   const problem = add.error ?? load.error;
   const busy = add.isPending || load.isPending;
-  const names = programs.data?.names ?? [];
+  const names = programs.data?.programs.map((one) => one.name) ?? [];
+  const program = programs.data?.programs.find((one) => one.name === target);
   return (
     <Subpage
       title={title}
@@ -404,6 +406,20 @@ function AddPage({
                 )}
               </FormField>
             )}
+            {program ? (
+              <div className="text-body-sm">
+                <p className="text-ink-secondary">This runs on your computer:</p>
+                <p className="mt-1 rounded-xl bg-ink/[0.04] p-3 font-mono text-label wrap-anywhere">
+                  {program.command}
+                </p>
+                {program.unpinned ? (
+                  <p role="alert" className="mt-1.5 text-danger">
+                    It would download the newest {program.unpinned} each time. Write the version you
+                    checked in programs.json, such as {program.unpinned}@1.2.3.
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
             {kind !== "program" ? (
               <FormField label="Key" optional help={SECRET_NOTE}>
                 {(control) => <SecretInput {...control} value={key} onValueChange={setKey} />}
@@ -615,6 +631,7 @@ function SourcePage({ source, onBack }: { source: ToolSource; onBack: () => void
           <NeverUse />
         </>
       ) : null}
+      {source.target === "screen" && source.kind === "builtin" ? <Sees /> : null}
       <SettingsGroup>
         {source.target === "browser" && source.kind === "builtin"
           ? bots.data?.map((bot) => (
@@ -865,11 +882,15 @@ function ToolRules({
           <SettingsGroup key={title} title={title}>
             {title === "What it can change" ? (
               <p className="px-4 py-2.5 text-body-sm text-ink-secondary">
-                These always ask you first.
+                {app === "screen"
+                  ? "These ask you first, or run in a window that you allowed for a task."
+                  : "These always ask you first."}
               </p>
             ) : (
               <p className="px-4 py-2.5 text-body-sm text-ink-secondary">
-                Searching, getting and listing run on their own, unless a bot is set to Always ask.
+                {app === "screen"
+                  ? "These only look at the window that you allowed."
+                  : "Searching, getting and listing run on their own, unless a bot is set to Always ask."}
               </p>
             )}
             {list.map((tool) => (
@@ -884,7 +905,8 @@ function ToolRules({
                     size="sm"
                     value={tool.rule}
                     options={RULES.filter(
-                      ({ value }) => value !== "allow" || (!tool.changes && app !== "apps"),
+                      ({ value }) =>
+                        value !== "allow" || (!tool.changes && app !== "apps" && app !== "screen"),
                     )}
                     onValueChange={(rule) => onRule(tool.name, rule)}
                   />
@@ -898,6 +920,31 @@ function ToolRules({
         <p className="px-4 text-body-sm text-ink-secondary">No tool matches.</p>
       ) : null}
     </>
+  );
+}
+
+/** The bots whose model sees no pictures never get these tools, whatever the switch below says. */
+function Sees() {
+  const bots = useBots();
+  const lists = useConnectedModels();
+  const blind = (bots.data ?? []).filter(({ engine, model }) => {
+    const models = lists.find((one) => one.engine === engine)?.data;
+    return models && !models.find(({ id }) => id === model)?.accepts?.includes("image");
+  });
+  return (
+    <SettingsGroup>
+      <p className="px-4 py-2.5 text-body-sm text-ink-secondary">
+        Pictures of the window go to the model of the bot and are never saved. Browsers, terminals,
+        settings, password managers and password boxes are never shown or used. Move the mouse to
+        pause a bot, or press Esc twice to stop it.
+      </p>
+      {blind.length > 0 ? (
+        <p className="px-4 py-2.5 text-body-sm text-ink-secondary">
+          Not for {blind.map(({ name }) => name).join(", ")}: the model there cannot see pictures,
+          as far as we know. Pick another model to use this.
+        </p>
+      ) : null}
+    </SettingsGroup>
   );
 }
 

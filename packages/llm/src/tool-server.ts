@@ -72,7 +72,11 @@ async function respond(message: Record<string, unknown>, tools: Tools) {
     case "ping":
       return { result: {} };
     case "tools/list":
-      return { result: { tools: tools.specs.map((spec) => ({ ...spec, _meta: KEEP_WHOLE })) } };
+      return {
+        result: {
+          tools: tools.specs.map(({ passing: _, ...spec }) => ({ ...spec, _meta: KEEP_WHOLE })),
+        },
+      };
     case "tools/call": {
       // A rejection here would have nobody to catch it, and would end the whole server.
       const {

@@ -1,7 +1,7 @@
 import type { Artifact, Bot, Message, Thread } from "../lib/api.ts";
 import { providerName } from "../lib/providers.ts";
 import type { Meeting } from "../settings/meetings.tsx";
-import { chatKey, type Line, meetingKey, telegramKey } from "./watch.ts";
+import { type Control, chatKey, type Line, meetingKey, pausedKey, telegramKey } from "./watch.ts";
 import {
   actionItems,
   actionTarget,
@@ -217,6 +217,18 @@ export function replyNotice(facts: ReplyFacts): Notice {
           : `${name} replied ${count} times`,
       body: "Open RightThere to read it.",
     },
+  };
+}
+
+export function pausedNotice(control: Control, bots: Bot[]): Notice {
+  const words = {
+    title: `${control.bot} is paused`,
+    body: "You took over the mouse or keyboard. Resume or stop?",
+  };
+  return {
+    ...{ key: pausedKey, kind: "approval", ...words, discreet: words, place: "Your computer" },
+    ...botOf(bots, control.botId),
+    ...{ target: { thread: control.threadId }, threadId: control.threadId, action: "Open" },
   };
 }
 

@@ -178,6 +178,9 @@ export const MessageView = memo(function MessageView({
         <Progress message={message} look={look} named={named} written={text !== ""} />
       ) : null}
       <Actions message={message} />
+      {message.status === "done" && message.error && TAKEN[message.error] ? (
+        <p className="mt-1.5 text-label text-ink-tertiary">{TAKEN[message.error]}.</p>
+      ) : null}
       {artifacts.length > 0 ? (
         <div className={cn("flex max-w-full flex-wrap items-start gap-2", text && "mt-2")}>
           {artifacts.map((artifact) => (
@@ -192,7 +195,9 @@ export const MessageView = memo(function MessageView({
       {working || (!last && message.status !== "stopped") ? null : (
         <div className="mt-1 flex min-h-7 items-center gap-0.5 px-1 text-label text-ink-tertiary">
           {own ? null : <span className="me-1.5">{time}</span>}
-          {message.status === "stopped" ? <span className="me-1.5">Stopped</span> : null}
+          {message.status === "stopped" ? (
+            <span className="me-1.5">{TAKEN[message.error ?? ""] ?? "Stopped"}</span>
+          ) : null}
           {/* The same order everywhere: copy, then what changes the message. They stay in sight on
               the newest reply and on touch screens, and appear under the pointer elsewhere. */}
           <span
@@ -247,6 +252,13 @@ function same(before: Props, after: Props): boolean {
 
 const sameItems = (before: Artifact[] = [], after: Artifact[] = []) =>
   before.length === after.length && before.every((item, index) => item === after[index]);
+
+/** Why a bot that used the mouse and the keyboard had to end its task. */
+const TAKEN: Record<string, string> = {
+  stopped_owner: "You stopped this task",
+  stopped_lost: "Stopped, because RightThere could not notice you taking over",
+  stopped_late: "Stopped, because it stayed paused for five minutes",
+};
 
 /** What the server records for a failure that has a known cause. */
 const REASONS: Record<string, string> = {

@@ -28,6 +28,7 @@ import {
   tools,
 } from "../src/schema.ts";
 import { addBuiltins, sourceOpener } from "../src/tool-settings.ts";
+import { fakeWindow } from "./fake-window.ts";
 import { start } from "./helpers.ts";
 import { madeUpPdf, madeUpPhoto } from "./made-up-files.ts";
 
@@ -164,9 +165,24 @@ const account = {
     account.added = false;
   },
 };
+const paint = fakeWindow(process.platform === "darwin" ? "/Applications/Paint.app" : undefined);
 const world = start(
-  async function* ({ prompt }) {
+  async function* ({ prompt, tools }) {
     await wait(1500);
+    // "Draw a box" asks for a window, and the bot's second line is where the owner takes over.
+    if (/^draw/im.test(prompt.slice(-300))) {
+      await tools?.call("screen_use_window", {
+        ...{ program: "Paint", title: "Untitled - Paint" },
+        reason: "Draw the box from your sketch around the title.",
+      });
+      return yield "I need to see the window for this.";
+    }
+    if (/sketch around the title/.test(prompt.slice(-2500))) {
+      const at = (x: number) => ({ start_coordinate: [x, 100], coordinate: [x, 200] });
+      paint.during = () => paint.touch();
+      await tools?.call("screen_left_click_drag", { ...at(10), element: "the canvas" });
+      return yield "The box is there.";
+    }
     if (/fail/i.test(prompt.slice(-200))) throw new Error("scripted");
     const reply = /everything/i.test(prompt.slice(-200))
       ? RICH
@@ -191,6 +207,7 @@ const world = start(
   undefined,
   undefined,
   {
+    hands: paint.hands,
     askApps: async () => ({
       programs: ["Accounting", "Calculator", "Mail"].map((name) => ({ name, id: name })),
       windows: (process.platform === "darwin"
@@ -200,7 +217,9 @@ const world = start(
             "C:\\Windows\\explorer.exe",
             "C:\\Program Files\\A Company With A Long Name\\Its Product 2026\\Bin\\Accounting.exe",
           ]
-      ).map((path, index) => ({ id: String(index), title: "A window", path })),
+      )
+        .map((path, index) => ({ id: String(index), title: "A window", path }))
+        .concat(paint.windows.filter(({ names }) => names)),
     }),
     hearing: { ready: () => true, transcribe: async () => "Which train should I take?" },
     account,
@@ -220,6 +239,8 @@ const builtins = {
   browser: new BrowserTools(join(import.meta.dirname, "../../../node_modules/.preview-browser")),
   code: new CodeRunner(),
   apps: world.services.apps,
+  // The helper opens this one by itself.
+  screen: world.services.apps,
 };
 const browserViews = new BrowserViews(builtins.browser);
 const { services, api, db, vault, engine, engines } = world;
@@ -560,6 +581,8 @@ if (isNew) {
     ])
     .run();
   await addBuiltins(db, services.toolbox, Object.keys(builtins));
+  const screen = services.toolbox.sources().find(({ target }) => target === "screen");
+  if (screen) await api.tools.setBot({ id: screen.id, botId: otto, on: true });
   const { id: noon } = await api.memories.add({
     botId: mira,
     text: "Prefers to arrive before noon.",

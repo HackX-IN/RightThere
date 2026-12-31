@@ -167,7 +167,10 @@ export class CodexCliEngine implements Engine {
         approvalPolicy: "never",
         baseInstructions: request.system,
         ...(tools?.specs.length && {
-          dynamicTools: tools.specs.map((spec) => ({ type: "function", ...spec })),
+          dynamicTools: tools.specs.map(({ passing: _, ...spec }) => ({
+            type: "function",
+            ...spec,
+          })),
         }),
       });
       const threadId = asObject(started.thread)?.id;

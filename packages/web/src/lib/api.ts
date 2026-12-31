@@ -126,6 +126,9 @@ export const useMemories = (botId: string) =>
 export const useArtifacts = (threadId: string) =>
   useQuery({ queryKey: ["artifacts", threadId], queryFn: () => api.artifacts.list({ threadId }) });
 
+/** The bot that has the mouse and the keyboard right now. */
+export const useControl = () =>
+  useQuery({ queryKey: ["control"], queryFn: () => api.control.state() });
 export const useVoice = () => useQuery({ queryKey: ["voice"], queryFn: () => api.voice.state() });
 export const useMeetings = () =>
   useQuery({ queryKey: ["meetings"], queryFn: () => api.meetings.list() });

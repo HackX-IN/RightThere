@@ -21,7 +21,8 @@ import {
   useRef,
   useState,
 } from "react";
-import { api, errorText, type Message, useSave, useTools } from "../lib/api.ts";
+import { api, errorText, type Message, useBots, useSave, useTools } from "../lib/api.ts";
+import { providerName } from "../lib/providers.ts";
 import { ruleText } from "../lib/rule.ts";
 import { clock } from "../lib/time.ts";
 import { composioWords } from "../notices/words.ts";
@@ -52,6 +53,22 @@ const DEEDS: Record<string, string> = {
   "apps open": "open a program",
   "apps click": "press something in a program",
   "apps fill": "type into a program",
+  "screen use_window": "see and use a window",
+  "screen screenshot": "look at the window",
+  "screen zoom": "look closer at the window",
+  "screen left_click": "click in the window",
+  "screen right_click": "right-click in the window",
+  "screen middle_click": "middle-click in the window",
+  "screen double_click": "double-click in the window",
+  "screen triple_click": "triple-click in the window",
+  "screen left_click_drag": "drag in the window",
+  "screen mouse_move": "move the mouse",
+  "screen scroll": "scroll the window",
+  "screen type": "type into the window",
+  "screen key": "press a key in the window",
+  "screen hold_key": "hold a key in the window",
+  "screen wait": "wait for the window",
+  "screen cursor_position": "see where the mouse is",
   "browser download": "save a file from the page",
   "browser upload": "add a saved file to the page",
   "schedules add": "add a schedule",
@@ -129,7 +146,10 @@ function Value({ name, value }: { name: string; value: unknown }): ReactNode {
   ));
 }
 
-const LABELS: Record<string, string> = { rule: "When", task: "What it does", url: "Link" };
+const LABELS: Record<string, string> = {
+  ...{ rule: "When", task: "What it does", url: "Link" },
+  ...{ target: "On", element: "It says", window: "Window", coordinate: "Place" },
+};
 
 /** Short enough to sit beside its name. */
 const brief = (value: unknown) =>
@@ -334,7 +354,9 @@ export function useWaiting(threadId: string) {
     return message.actions.flatMap((action) => {
       const step = (steps.get(message.authorName) ?? 0) + 1;
       steps.set(message.authorName, step);
-      return action.status === "waiting" ? [{ ...action, bot: message.authorName, step }] : [];
+      return action.status === "waiting"
+        ? [{ ...action, bot: message.authorName, botId: message.botId, step }]
+        : [];
     });
   });
 }
@@ -363,6 +385,8 @@ const RISKS = {
 };
 /** Said instead of the line above: these reach further than one app's own tool does. */
 const PROGRAM = "Works in a program on your computer, as you. Check which one first.";
+const WINDOW =
+  "It uses your mouse and keyboard in this window only, for up to 60 steps or 15 minutes. Touch either to pause it.";
 const SCHEDULE = "Schedules run only while RightThere is open.";
 
 /** "in 25 minutes", or the day and time for one that waits longer. */
@@ -412,6 +436,7 @@ export function ApprovalBar({ waiting }: { waiting: ReturnType<typeof useWaiting
     card.current?.focus();
   }, [action?.id]);
   const tools = useTools();
+  const bots = useBots();
   const approve = useSave((id: string) => api.approvals.approve({ id }));
   const forTask = useSave((id: string) => api.approvals.approve({ id, forTask: true }));
   const decline = useSave((id: string) => api.approvals.decline({ id }));
@@ -435,8 +460,10 @@ export function ApprovalBar({ waiting }: { waiting: ReturnType<typeof useWaiting
     ? inside.every(({ reads }) => reads)
       ? "look"
       : riskOf(action.source, inside.map(({ name }) => name).join(" "), false)
-    : riskOf(action.source, action.tool, harmless);
-  const program = action.source === "apps";
+    : riskOf(action.source, `${action.tool} ${action.input.target ?? ""}`, harmless);
+  const program = action.source === "apps" || action.source === "screen";
+  const window = action.source === "screen" && action.tool === "use_window";
+  const engine = bots.data?.find(({ id }) => id === action.botId)?.engine;
   const code = !!source && isComposio(source) && COMPOSIO.code.test(action.tool);
   const RiskIcon =
     program || risk === "lasting" ? TriangleAlert : risk === "look" ? Eye : PencilLine;
@@ -475,7 +502,9 @@ export function ApprovalBar({ waiting }: { waiting: ReturnType<typeof useWaiting
         </span>
         <span className="min-w-0 flex-1">
           <span className="block text-body-lg leading-snug font-semibold wrap-anywhere">
-            {action.bot} wants to {deed(action.source, action.tool, action.input)}
+            {window
+              ? `Let ${action.bot} use “${action.input.title}” for this task?`
+              : `${action.bot} wants to ${deed(action.source, action.tool, action.input)}`}
           </span>
           <span className="mt-0.5 flex flex-wrap items-center gap-x-3 text-label text-ink-tertiary">
             <span>{source ? sourceLabel(source) : readable(action.source)}</span>
@@ -505,7 +534,11 @@ export function ApprovalBar({ waiting }: { waiting: ReturnType<typeof useWaiting
       ) : null}
       {open ? (
         <Whole>
-          <Input input={action.input} />
+          <Input
+            input={
+              window ? { reason: action.input.reason, program: action.input.program } : action.input
+            }
+          />
         </Whole>
       ) : null}
       <div
@@ -513,7 +546,14 @@ export function ApprovalBar({ waiting }: { waiting: ReturnType<typeof useWaiting
       >
         <RiskIcon aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
         <div>
-          <p>{program ? PROGRAM : RISKS[risk]}</p>
+          <p>{window ? WINDOW : program ? PROGRAM : RISKS[risk]}</p>
+          {window ? (
+            <p className="text-ink-secondary">
+              Pictures of this window go to the model behind{" "}
+              {engine ? providerName(engine) : "this bot"} and are never saved. Sending, deleting
+              and buying still ask you, and so does whatever has no readable name.
+            </p>
+          ) : null}
           {code ? (
             <p className="text-ink-secondary">
               Code can send or delete in your connected apps. Allowing it for this task runs more
@@ -574,7 +614,7 @@ export function ApprovalBar({ waiting }: { waiting: ReturnType<typeof useWaiting
               Allow code for this task
             </Button>
           ) : null}
-          {risk === "look" && !inside ? (
+          {risk === "look" && !inside && !window ? (
             <Button
               data-answer
               variant="outline"
@@ -584,10 +624,25 @@ export function ApprovalBar({ waiting }: { waiting: ReturnType<typeof useWaiting
               Allow for this task
             </Button>
           ) : null}
-          <Button data-answer disabled={busy || !settled} onClick={() => approve.mutate(action.id)}>
+          <Button
+            data-answer
+            variant={window ? "outline" : "default"}
+            disabled={busy || !settled}
+            onClick={() => approve.mutate(action.id)}
+          >
             <Check aria-hidden="true" />
-            Allow once
+            {window ? "Ask for every action" : "Allow once"}
           </Button>
+          {window ? (
+            <Button
+              data-answer
+              disabled={busy || !settled}
+              onClick={() => forTask.mutate(action.id)}
+            >
+              <Check aria-hidden="true" />
+              Allow for this task
+            </Button>
+          ) : null}
         </div>
       </div>
     </section>

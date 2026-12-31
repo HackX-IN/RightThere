@@ -132,6 +132,13 @@ const OWN: Record<string, string> = {
   "apps.open": "open a program",
   "apps.click": "press something in a program",
   "apps.fill": "type into a program",
+  "screen.use_window": "see and use a window",
+  "screen.left_click": "click something in a window",
+  "screen.double_click": "click something in a window",
+  "screen.right_click": "click something in a window",
+  "screen.left_click_drag": "drag something in a window",
+  "screen.type": "type into a window",
+  "screen.key": "press a key in a window",
 };
 const VERBS =
   /^(add|archive|book|buy|cancel|create|delete|edit|make|move|open|order|post|publish|remove|send|share|start|update|write)$/;

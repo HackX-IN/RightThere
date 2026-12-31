@@ -8,8 +8,10 @@ const MAX_BASE64 = Math.ceil(MAX_IMAGE_BYTES / 3) * 4;
 /** Claude refuses the whole request for one image with a longer side. */
 const MAX_SIDE = 8000;
 export const MAX_CALL_IMAGES = 4;
-/** Images and files of one reply. Above 20 Claude allows only much smaller images. */
+/** Images and files of one reply. Claude takes 100, and above 20 only images of at most 2000 pixels. */
 const MAX_REPLY_IMAGES = 20;
+const MAX_SMALL_IMAGES = 80;
+const SMALL_SIDE = 2000;
 /** All images and files of one reply. As base64 it stays under Claude's 32 MB for a request. */
 const MAX_REPLY_BYTES = 22 * MB;
 
@@ -69,21 +71,34 @@ function jpegSize(data: Uint8Array) {
   return undefined;
 }
 
+function isSmall({ data }: { data: Uint8Array }): boolean {
+  const type = typeOf(data);
+  const size =
+    type === "image/png" ? pngSize(data) : type === "image/jpeg" ? jpegSize(data) : undefined;
+  return !!size && Math.max(size.width, size.height) <= SMALL_SIDE;
+}
+
 /** Counts the images of one reply, so that they cannot outgrow what a provider takes. */
 export class ImageRoom {
   #count: number;
+  #small = true;
   #bytes: number;
 
   /** `files` go to the model beside the prompt already. */
   constructor(files: { data: Uint8Array }[] = []) {
-    this.#count = MAX_REPLY_IMAGES - files.length;
+    this.#count = files.length;
+    this.#small = files.every(isSmall);
     this.#bytes = files.reduce((left, { data }) => left - data.byteLength, MAX_REPLY_BYTES);
   }
 
   take(images: ToolImage[]): ToolImage[] {
-    return images.filter(({ data }) => {
-      if (this.#count <= 0 || data.byteLength > this.#bytes) return false;
-      this.#count--;
+    return images.filter((image) => {
+      const { data } = image;
+      const small = this.#small && isSmall(image);
+      const most = small ? MAX_SMALL_IMAGES : MAX_REPLY_IMAGES;
+      if (this.#count >= most || data.byteLength > this.#bytes) return false;
+      this.#count++;
+      this.#small = small;
       this.#bytes -= data.byteLength;
       return true;
     });

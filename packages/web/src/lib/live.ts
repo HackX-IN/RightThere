@@ -90,6 +90,7 @@ export function useLive(): boolean {
               draw(text.length);
             } else if (event.type === "working") {
               void queryClient.invalidateQueries({ queryKey: ["work", event.threadId] });
+              void queryClient.invalidateQueries({ queryKey: ["control"] });
             } else soon(event.threadId);
           }
         } catch (error) {

@@ -4,12 +4,15 @@ import { createORPCClient } from "@orpc/client";
 import { RPCLink } from "@orpc/client/fetch";
 import type { RouterClient } from "@orpc/server";
 import type { Engine, EngineEvent, EngineRequest, ModelInfo } from "@rightthere/llm";
+import { eq } from "drizzle-orm";
 import { createApp } from "../src/app.ts";
 import { Apps, type AskApps, neverOf } from "../src/apps.ts";
 import { Chat } from "../src/chat.ts";
+import { Control, type ControlTimes } from "../src/control.ts";
 import { openDatabase } from "../src/db.ts";
 import { Ears, type Hearing } from "../src/ears.ts";
 import { Events } from "../src/events.ts";
+import type { HandsLike } from "../src/hands.ts";
 import { Listening } from "../src/listening.ts";
 import type { JoinMeeting } from "../src/meet.ts";
 import type { BotAccount } from "../src/meeting-account.ts";
@@ -19,6 +22,8 @@ import { Projects } from "../src/projects.ts";
 import { EXPLAIN_SYSTEM, UNDONE_SYSTEM } from "../src/prompt.ts";
 import type { router } from "../src/router.ts";
 import { Schedules } from "../src/schedules.ts";
+import { bots } from "../src/schema.ts";
+import { Screen } from "../src/screen.ts";
 import { SignIns } from "../src/sign-in.ts";
 import { Telegram } from "../src/telegram.ts";
 import type { TelegramCall, TelegramFile } from "../src/telegram-api.ts";
@@ -109,6 +114,9 @@ export function start(
     voices?: MeetingParts["voices"];
     addBuiltins?: () => Promise<void>;
     askApps?: AskApps;
+    /** Stands in for the mouse, the keyboard and the screen. */
+    hands?: HandsLike;
+    controlTimes?: Partial<ControlTimes>;
     quietMs?: number;
     onlyBotsMs?: number;
     settleMs?: number;
@@ -123,9 +131,34 @@ export function start(
   const engine = new FakeEngine(script);
   const engines: Record<string, Engine> = { fake: engine };
   const signIns = new SignIns(vault);
-  const toolbox = new Toolbox(db, events, open ?? sourceOpener(vault, signIns, dataDir));
+  const apps = new Apps(
+    parts.askApps,
+    async () => {},
+    (botId) => neverOf(db, botId),
+  );
+  const { hands } = parts;
+  const control = hands && new Control(events, hands.watch, parts.controlTimes);
+  const screen =
+    control &&
+    new Screen(
+      {
+        ...{
+          apps,
+          hands,
+          control,
+          nameOf: (id) => db.select().from(bots).where(eq(bots.id, id)).get()?.name ?? "",
+        },
+        askedAt: (threadId) => toolbox.askedAt(threadId),
+      },
+      "win32",
+    );
+  const openSource = open ?? sourceOpener(vault, signIns, dataDir);
+  const toolbox = new Toolbox(db, events, async (row) =>
+    screen && row.kind === "builtin" && row.target === "screen" ? screen : openSource(row),
+  );
   const toolSettings = new ToolSettings(db, vault, toolbox, signIns, dataDir);
   const chat = new Chat(db, engines, events, toolbox);
+  if (control) chat.useControl(control);
   const ears = new Ears(join(dataDir, "models"));
   const mouth = new Mouth(join(dataDir, "voice"));
   const voices = new Voices(vault, () => Promise.reject(new Error("No network in tests.")), mouth);
@@ -150,13 +183,9 @@ export function start(
   chat.useProjects((botId) => projects.notes(botId));
   const noRoom: JoinMeeting = () => Promise.reject(new Error("No browser in tests."));
   const listening = new Listening();
-  const apps = new Apps(
-    parts.askApps,
-    async () => {},
-    (botId) => neverOf(db, botId),
-  );
   const services = {
     apps,
+    ...(control && { control }),
     db,
     vault,
     chat,

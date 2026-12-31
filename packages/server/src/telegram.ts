@@ -20,6 +20,7 @@ import {
   telegramSent,
   telegramUsers,
 } from "./schema.ts";
+import { USE_WINDOW } from "./screen.ts";
 import {
   callTelegram,
   fetchTelegramFile,
@@ -646,8 +647,15 @@ export class Telegram {
       const code = action.source === COMPOSIO.id && COMPOSIO.code.test(action.tool);
       const note = code
         ? "\n\n“Code for this task” runs more code without asking until you write again. Code can also send or delete."
-        : "";
+        : action.source === "screen" && action.tool === USE_WINDOW
+          ? "\n\nThe bot sees this window and uses your mouse and keyboard in it, for up to 60 steps or 15 minutes. Sending, deleting and buying still ask you."
+          : "";
       if (code) buttons.push({ text: "Code for this task", callback_data: `t:${action.id}` });
+      const window = action.source === "screen" && action.tool === USE_WINDOW;
+      if (window) {
+        allow.text = "Ask for every action";
+        buttons.push({ text: "Allow for this task", callback_data: `t:${action.id}` });
+      }
       const text = `${shown.text}${note}\n\nPlease answer before ${until}.`;
       // The owner must see all of what they allow. A long action is answered in the app.
       const fits = text.length <= MAX_TEXT;

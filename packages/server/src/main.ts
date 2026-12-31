@@ -20,9 +20,11 @@ import { BrowserTools } from "./browser.ts";
 import { BROWSER_PATH, BrowserViews } from "./browser-view.ts";
 import { Chat } from "./chat.ts";
 import { CodeRunner } from "./code-runner.ts";
+import { Control } from "./control.ts";
 import { copyDaily, openOwnData } from "./db.ts";
 import { Ears } from "./ears.ts";
 import { Events } from "./events.ts";
+import { Hands } from "./hands.ts";
 import { LISTEN_PATH, Listening } from "./listening.ts";
 import { meetJoiner } from "./meet.ts";
 import { BotAccount } from "./meeting-account.ts";
@@ -32,6 +34,7 @@ import { Projects, projectTools } from "./projects.ts";
 import { createEngines } from "./providers.ts";
 import { Schedules, scheduleTools } from "./schedules.ts";
 import { bots } from "./schema.ts";
+import { Screen } from "./screen.ts";
 import { serverOrigin } from "./server-origin.ts";
 import { SignIns } from "./sign-in.ts";
 import { refuse } from "./socket.ts";
@@ -86,11 +89,19 @@ const apps =
   process.platform === "win32" || process.platform === "darwin"
     ? new Apps(undefined, undefined, (botId) => neverOf(db, botId))
     : undefined;
+const hands = new Hands();
+const control = apps && new Control(events, hands.watch);
+const nameOf = (botId: string) =>
+  db.select({ name: bots.name }).from(bots).where(eq(bots.id, botId)).get()?.name ?? "A bot";
+const screen =
+  control &&
+  new Screen({ apps, hands, control, nameOf, askedAt: (threadId) => toolbox.askedAt(threadId) });
 const builtins = {
   schedules: scheduleTools(db, () => schedules),
   browser,
   code: new CodeRunner(),
   ...(apps && { apps }),
+  ...(screen && { screen }),
   meetings: meetingTools(() => meetings),
   projects: projectTools(() => projects),
 };
@@ -98,6 +109,7 @@ const toolbox = new Toolbox(db, events, sourceOpener(vault, signIns, dataDir, bu
 const toolSettings = new ToolSettings(db, vault, toolbox, signIns, dataDir);
 await toolSettings.retireDirect();
 const chat = new Chat(db, engines, events, toolbox);
+if (control) chat.useControl(control);
 const schedules = new Schedules(db, chat, events);
 const projects = new Projects(db, events, dataDir);
 chat.useProjects((botId) => projects.notes(botId));
@@ -166,6 +178,7 @@ const app = createApp({
     browser,
     browserViews,
     ...(apps && { apps }),
+    ...(control && { control }),
     addBuiltins: addOwnTools,
     dataDir,
     reports,

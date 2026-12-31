@@ -1,10 +1,10 @@
 import { ORPCError } from "@orpc/server";
-import { desc, lt } from "drizzle-orm";
+import { desc, eq, getTableColumns, lt } from "drizzle-orm";
 import { z } from "zod";
 import { ACCOUNT_ID, COMPOSIO_APPS } from "./app-catalog.ts";
 import { readComposioAnswer } from "./composio.ts";
 import { base, id } from "./rpc.ts";
-import { auditLog } from "./schema.ts";
+import { approvals, auditLog } from "./schema.ts";
 import { MAX_DESCRIPTION } from "./tool-settings.ts";
 
 const AUDIT_PAGE = 100;
@@ -165,8 +165,9 @@ export const auditRoutes = {
     .input(z.object({ before: z.int().positive().optional() }))
     .handler(({ context: { db }, input }) =>
       db
-        .select()
+        .select({ ...getTableColumns(auditLog), shown: approvals.input })
         .from(auditLog)
+        .leftJoin(approvals, eq(approvals.id, auditLog.approvalId))
         .where(input.before ? lt(auditLog.id, input.before) : undefined)
         .orderBy(desc(auditLog.id))
         .limit(AUDIT_PAGE)
