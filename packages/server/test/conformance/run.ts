@@ -12,6 +12,7 @@ import { readMeasured } from "../../src/measured.ts";
 import { createEngines } from "../../src/providers.ts";
 import * as schema from "../../src/schema.ts";
 import { loadVaultKey, Vault } from "../../src/vault.ts";
+import { filterTasks } from "./filters.ts";
 import { document, HEADINGS, row, summarise } from "./report.ts";
 import { measureAll } from "./runner.ts";
 import { TASKS } from "./tasks.ts";
@@ -30,6 +31,7 @@ const HELP = `Measures how well models work with tools. It uses your own plans a
   --model <id>      only with one engine. Left out, the first one the provider offers
   --effort <level>  how hard the model thinks, where the provider has levels
   --task <name>     only this task. Can be given several times
+  --filters         30 sentences that have to become the right search, instead of the tasks
   --runs <number>   how often each task runs, 1 to 20. Default 1
   --save            keep the numbers for the app's model menu and docs/engines.md`;
 
@@ -40,6 +42,7 @@ const { values } = parseArgs({
     effort: { type: "string" },
     task: { type: "string", multiple: true },
     runs: { type: "string", default: "1" },
+    filters: { type: "boolean", default: false },
     save: { type: "boolean", default: false },
     help: { type: "boolean", default: false },
   },
@@ -58,10 +61,13 @@ const runs = Number(values.runs);
 if (!Number.isInteger(runs) || runs < 1 || runs > 20) fail("--runs takes a number from 1 to 20.");
 const wanted = values.engine?.split(",").map((name) => name.trim());
 if (values.model && wanted?.length !== 1) fail("--model needs exactly one --engine.");
-const tasks = TASKS.filter(({ name }) => !values.task || values.task.includes(name));
-const unknownTask = values.task?.find((name) => !TASKS.some((task) => task.name === name));
-if (unknownTask) fail(`There is no task "${unknownTask}": ${TASKS.map((t) => t.name).join(", ")}.`);
-if (values.save && values.task) fail("--save needs every task, so leave --task out.");
+const all = values.filters ? filterTasks() : TASKS;
+const tasks = all.filter(({ name }) => !values.task || values.task.includes(name));
+const unknownTask = values.task?.find((name) => !all.some((task) => task.name === name));
+if (unknownTask) fail(`There is no task "${unknownTask}": ${all.map((t) => t.name).join(", ")}.`);
+if (values.save && (values.task || values.filters)) {
+  fail("--save needs the usual tasks, so leave --task and --filters out.");
+}
 
 const engines = createEngines(ownersVault());
 const unknown = wanted?.find((name) => !Object.hasOwn(engines, name));

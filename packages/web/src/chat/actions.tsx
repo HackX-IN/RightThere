@@ -1,5 +1,6 @@
 // Adapted from OpenMausBot (https://github.com/milind-soni/openmausbot), commit 5998f3b, Apache-2.0. Changed for RightThere; see NOTICE.
 import { COMPOSIO, composioActions, isComposio } from "@rightthere/server/app-catalog";
+import { actionLine } from "@rightthere/server/plain-words";
 import { useQuery } from "@tanstack/react-query";
 import {
   Check,
@@ -534,6 +535,11 @@ export function ApprovalBar({ waiting }: { waiting: ReturnType<typeof useWaiting
       ) : null}
       {open ? (
         <Whole>
+          {program || Object.keys(action.input).length === 0 ? null : (
+            <p dir="auto" className="mb-2 font-medium wrap-anywhere">
+              {actionLine(action.source, action.tool, action.input)}
+            </p>
+          )}
           <Input
             input={
               window ? { reason: action.input.reason, program: action.input.program } : action.input

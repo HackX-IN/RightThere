@@ -13,6 +13,7 @@ import { createApp } from "../src/app.ts";
 import { BrowserTools } from "../src/browser.ts";
 import { BrowserViews } from "../src/browser-view.ts";
 import { CodeRunner } from "../src/code-runner.ts";
+import { RULE_SYSTEM } from "../src/owner-rules.ts";
 import { createEngines } from "../src/providers.ts";
 import { scheduleTools } from "../src/schedules.ts";
 import {
@@ -167,8 +168,9 @@ const account = {
 };
 const paint = fakeWindow(process.platform === "darwin" ? "/Applications/Paint.app" : undefined);
 const world = start(
-  async function* ({ prompt, tools }) {
+  async function* ({ prompt, system, tools }) {
     await wait(1500);
+    if (system === RULE_SYSTEM) return yield '{"limit":"ask","over":5000}';
     // "Draw a box" asks for a window, and the bot's second line is where the owner takes over.
     if (/^draw/im.test(prompt.slice(-300))) {
       await tools?.call("screen_use_window", {
@@ -582,6 +584,13 @@ if (isNew) {
     .run();
   await addBuiltins(db, services.toolbox, Object.keys(builtins));
   const screen = services.toolbox.sources().find(({ target }) => target === "screen");
+  const text = "Never write to my landlord, rent@example.com";
+  const landlord = {
+    limit: "never" as const,
+    does: ["send" as const],
+    words: ["rent@example.com"],
+  };
+  await api.rules.add({ botId: null, text, rule: landlord });
   if (screen) await api.tools.setBot({ id: screen.id, botId: otto, on: true });
   const { id: noon } = await api.memories.add({
     botId: mira,

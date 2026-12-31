@@ -1,6 +1,7 @@
 // Adapted from OpenMausBot (https://github.com/milind-soni/openmausbot), commit 5998f3b, Apache-2.0. Changed for RightThere; see NOTICE.
 
 import { COMPOSIO, isComposio } from "@rightthere/server/app-catalog";
+import { ruleLine } from "@rightthere/server/plain-words";
 import { useQuery } from "@tanstack/react-query";
 import { Check, ChevronRight, Code2, Globe, Plus, Search, SquareTerminal, X } from "lucide-react";
 import { type ReactNode, useState } from "react";
@@ -134,6 +135,7 @@ export function ToolSettings() {
           own.
         </p>
       ) : null}
+      {query ? null : <OwnerRules />}
       {guide ? (
         <Subpage
           title={`Connect ${COMPOSIO.name}`}
@@ -920,6 +922,127 @@ function ToolRules({
         <p className="px-4 text-body-sm text-ink-secondary">No tool matches.</p>
       ) : null}
     </>
+  );
+}
+
+/** Limits in the owner's own words. They see what a sentence became before it counts. */
+function OwnerRules() {
+  const bots = useBots().data ?? [];
+  const rules = useQuery({ queryKey: ["rules"], queryFn: () => api.rules.list() });
+  const [text, setText] = useState("");
+  const [botId, setBotId] = useState("");
+  const wanted = { botId: botId || null, text: text.trim() };
+  const draft = useSave(() => api.rules.draft(wanted));
+  const clear = () => {
+    draft.reset();
+    setText("");
+  };
+  const add = useSave(
+    () => (draft.data ? api.rules.add({ ...wanted, rule: draft.data }) : Promise.resolve()),
+    clear,
+  );
+  const remove = useSave((id: string) => api.rules.remove({ id }));
+  if (bots.length === 0) return null;
+  const problem = draft.error ?? add.error ?? remove.error;
+  const who = (id: string | null) => bots.find((bot) => bot.id === id)?.name ?? "Every bot";
+  return (
+    <SettingsGroup
+      title="Your rules"
+      action={
+        <OptionSelect
+          aria-label="Bot that a new rule is for"
+          size="sm"
+          className="w-36"
+          value={botId}
+          options={[
+            { value: "", label: "Every bot" },
+            ...bots.map(({ id, name }) => ({ value: id, label: name })),
+          ]}
+          onValueChange={(next) => {
+            setBotId(next);
+            draft.reset();
+          }}
+        />
+      }
+    >
+      {rules.data?.map((rule) => (
+        <SettingsRow
+          key={rule.id}
+          label={<span dir="auto">{rule.text}</span>}
+          description={`${who(rule.botId)}: ${ruleLine(rule.rule)}`}
+          control={
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label={`Remove the rule ${rule.text}`}
+              disabled={remove.isPending}
+              onClick={() => remove.mutate(rule.id)}
+            >
+              <X />
+            </Button>
+          }
+        />
+      ))}
+      <form
+        className="px-4 py-3"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (wanted.text.length > 2) draft.mutate(undefined);
+        }}
+      >
+        <div className="flex items-center gap-2">
+          <Input
+            aria-label="New rule"
+            placeholder="Never email my landlord, rent@example.com"
+            autoComplete="off"
+            maxLength={300}
+            value={text}
+            onChange={(event) => {
+              setText(event.target.value);
+              draft.reset();
+            }}
+          />
+          <Button
+            type="submit"
+            variant="secondary"
+            size="sm"
+            disabled={wanted.text.length < 3 || draft.isPending}
+          >
+            {draft.isPending ? "Reading" : "Check"}
+          </Button>
+        </div>
+        {draft.data ? (
+          <div role="status" className="mt-3 rounded-xl bg-ink/[0.04] p-3 text-body-sm">
+            <p>
+              {who(wanted.botId)}: {ruleLine(draft.data)}.
+            </p>
+            <div className="mt-2 flex gap-2">
+              <Button
+                type="button"
+                size="sm"
+                disabled={add.isPending}
+                onClick={() => add.mutate(undefined)}
+              >
+                Save this rule
+              </Button>
+              <Button type="button" size="sm" variant="ghost" onClick={clear}>
+                Discard
+              </Button>
+            </div>
+          </div>
+        ) : null}
+        {problem ? (
+          <p role="alert" className="mt-2 text-body-sm text-danger">
+            {errorText(problem, "That did not work.")}
+          </p>
+        ) : null}
+        <p className="mt-2 text-body-sm text-pretty text-ink-secondary">
+          A rule can only forbid something or make a bot ask. It looks at what a tool is given, so
+          name people by the address or name used there. On web pages it knows only the names of
+          buttons and what is typed.
+        </p>
+      </form>
+    </SettingsGroup>
   );
 }
 

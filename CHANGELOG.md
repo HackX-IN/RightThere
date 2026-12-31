@@ -7,6 +7,10 @@ The version is `X.Y.Z`. A new `X` may change how things work; `Y` adds, `Z` fixe
 - A bot can see and use one window with the mouse and keyboard, when nothing else can do the task. You
   allow each window, for one task or action by action. It is off until you turn it on under Connectors,
   Screen. Touch the mouse or keyboard to pause it; press Esc twice to stop it.
+- Write a rule in your own words, such as "never email my landlord", under Connectors, Your rules. It can
+  only forbid something or make a bot ask, and counts after you read and saved it.
+- Cards, the work panel and Activity say in plain words what a tool is asked, so a wrong filter shows.
+- Bots no longer count days themselves, and correct a wrong call once instead of trying again and again.
 - Activity shows what you were shown and where you answered.
 - A program that downloads itself needs a full version in `programs.json` before you can add it.
 - Each bot can have a list of programs it may never look at or use, under Tools, Programs. Terminals,

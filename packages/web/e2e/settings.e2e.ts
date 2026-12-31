@@ -366,3 +366,25 @@ it("the owner says which programs one bot may never use", async () => {
   await remove.click();
   await expect.poll(never).toEqual({ Kit: [], Ada: [] });
 });
+
+it("the owner's sentence becomes a rule only after they read it and save it", async () => {
+  const { page, api } = await openApp({
+    reply: async function* () {
+      yield '{"limit":"never","does":["send"],"words":["rent@example.com"]}';
+    },
+  });
+  const dialog = await openSettings(page, "Connectors");
+  const field = dialog.getByRole("textbox", { name: "New rule" });
+  await field.fill("Never email my landlord");
+  await dialog.getByRole("button", { name: "Check" }).click();
+  await dialog.getByText("Never allow sending that mentions “rent@example.com”").waitFor();
+  expect(await api.rules.list()).toEqual([]);
+  // Other words are another rule, so the old answer goes.
+  await field.press("End");
+  await field.press("!");
+  await expect.poll(() => dialog.getByRole("button", { name: "Save this rule" }).count()).toBe(0);
+  await dialog.getByRole("button", { name: "Check" }).click();
+  await dialog.getByRole("button", { name: "Save this rule" }).click();
+  await dialog.getByRole("button", { name: "Remove the rule Never email my landlord!" }).click();
+  await expect.poll(() => api.rules.list()).toEqual([]);
+});

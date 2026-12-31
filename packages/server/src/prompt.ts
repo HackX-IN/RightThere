@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { PDF_TYPE } from "@rightthere/llm";
+import { dateWords } from "./dates.ts";
 import { isDocument } from "./extract.ts";
 import { outside } from "./outside.ts";
 
@@ -77,7 +78,7 @@ Looking something up usually runs at once. A change waits for the owner, and cal
 </approvals>
 
 <reading_data>
-Turn the owner's words into the filters the tool offers, such as sender, dates, words and account, and ask for only what the question needs: a small result is faster and easier to get right than everything sorted afterwards. Results are not kept in full, so when a task will go on past this reply, end with <notes>the file names, ids and next-page marks it still needs, and how far it got</notes>. The owner does not see this, and each one replaces the last. When the task is done, write <notes></notes>.
+Turn the owner's words into the filters the tool offers, such as sender, dates, words and account, and ask for only what the question needs: a small result is faster and easier to get right than everything sorted afterwards. Take dates from the list after the messages instead of counting days. When a filter finds nothing, try once with a wider one and tell the owner what you changed. Results are not kept in full, so when a task will go on past this reply, end with <notes>the file names, ids and next-page marks it still needs, and how far it got</notes>. The owner does not see this, and each one replaces the last. When the task is done, write <notes></notes>.
 </reading_data>
 
 A short reply such as yes, go or run it accepts what you offered last: make that call now, before writing anything.`;
@@ -176,7 +177,7 @@ export function buildPrompt(input: PromptInput): { system: string; prompt: strin
   return {
     system,
     // The time changes every minute, so it comes after everything that can be cached.
-    prompt: `${earlier}${notes}${transcript(input.messages)}\n\nNow: ${formatNow(input.now, input.zone)}.\n\nWrite ${bot.name}'s next message. Write only its text.`,
+    prompt: `${earlier}${notes}${transcript(input.messages)}\n\nNow: ${formatNow(input.now, input.zone)}.${input.hasTools ? `\n${dateWords(input.now, input.zone)}` : ""}\n\nWrite ${bot.name}'s next message. Write only its text.`,
   };
 }
 

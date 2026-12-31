@@ -10,6 +10,7 @@ import {
   uniqueIndex,
 } from "drizzle-orm/sqlite-core";
 import { DOCUMENT_TYPES } from "./extract.ts";
+import type { OwnerRule } from "./owner-rules.ts";
 import type { NeverProgram } from "./programs.ts";
 
 const now = sql`(unixepoch() * 1000)`;
@@ -345,6 +346,19 @@ export const approvals = sqliteTable(
   ],
 );
 
+/** Limits in the owner's own words. Without a bot, a rule is for all of them. */
+export const ownerRules = sqliteTable(
+  "owner_rules",
+  {
+    id: id(),
+    botId: text().references(() => bots.id, { onDelete: "cascade" }),
+    text: text().notNull(),
+    rule: text({ mode: "json" }).$type<OwnerRule>().notNull(),
+    createdAt: createdAt(),
+  },
+  (table) => [index("owner_rules_bot").on(table.botId)],
+);
+
 /**
  * What bots did or tried to do. It holds no arguments and no content, and outlives its chat. What a
  * card said is in the approval it points to, and is gone when the owner deletes the chat.
@@ -368,6 +382,21 @@ export const auditLog = sqliteTable(
     hash: text(),
   },
   (table) => [index("audit_log_at").on(table.at), index("audit_log_approval").on(table.approvalId)],
+);
+
+/** What an action was asked to do, for the owner to check. It goes with the chat, unlike the log. */
+export const auditWords = sqliteTable(
+  "audit_words",
+  {
+    auditId: integer()
+      .primaryKey()
+      .references(() => auditLog.id, { onDelete: "cascade" }),
+    messageId: integer()
+      .notNull()
+      .references(() => messages.id, { onDelete: "cascade" }),
+    text: text().notNull(),
+  },
+  (table) => [index("audit_words_message").on(table.messageId)],
 );
 
 export type ScheduleRule =

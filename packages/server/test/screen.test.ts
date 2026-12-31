@@ -190,8 +190,8 @@ it("stops a batch at the step that fails, and at the one that has to wait", asyn
     results[0]?.text.match(/Not executed: an earlier action in this batch failed/g),
   ).toHaveLength(2);
   expect(results[1]?.text).toContain("3. key: Not executed: an earlier action in this batch waits");
-  expect(results[2]?.text).toContain("Correct the arguments");
-  expect(results[3]?.text).toContain("Correct the arguments");
+  expect(results[2]?.text).toMatch(/The arguments are wrong again|Correct the arguments/);
+  expect(results[3]?.text).toMatch(/The arguments are wrong again|Correct the arguments/);
   expect(world.window.acts().map(({ action }) => action)).toEqual(["click", "press"]);
   expect(await world.waiting()).toMatchObject([{ tool: "left_click" }]);
 });

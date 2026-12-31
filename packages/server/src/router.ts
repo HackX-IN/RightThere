@@ -26,7 +26,7 @@ import {
   toolSources,
 } from "./schema.ts";
 import { aboutThread } from "./thread-about.ts";
-import { approvalRoutes, auditRoutes, toolRoutes } from "./tool-router.ts";
+import { approvalRoutes, auditRoutes, ruleRoutes, toolRoutes } from "./tool-router.ts";
 import { GIVEN } from "./toolbox.ts";
 import { visible } from "./visible.ts";
 import { readVoice, writeDown } from "./voice-message.ts";
@@ -700,6 +700,7 @@ export const router = {
   },
   diagnostics: diagnosticsRoutes,
   audit: auditRoutes,
+  rules: ruleRoutes,
 
   events: base.handler(({ context: { events }, signal }) => events.listen(signal)),
 };

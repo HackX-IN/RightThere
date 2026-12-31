@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { ToolImage, ToolResult, Tools } from "@rightthere/llm";
-import { and, asc, desc, eq, gt, inArray, like, lt } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNull, like, lt, or } from "drizzle-orm";
 import {
   APP_LOOKS,
   COMPOSIO,
@@ -24,12 +24,16 @@ import type { Db } from "./db.ts";
 import type { Events } from "./events.ts";
 import { LiveWork } from "./live-work.ts";
 import { outside, ownWords, shortened } from "./outside.ts";
+import { judgeRules } from "./owner-rules.ts";
+import { actionLine } from "./plain-words.ts";
 import {
   approvals,
   auditLog,
+  auditWords,
   bots,
   botToolSources,
   messages,
+  ownerRules,
   settings,
   stepResults,
   toolSources,
@@ -165,6 +169,8 @@ export class Toolbox {
   readonly #lapsed = new Set<string>();
   readonly #running = new Set<Promise<unknown>>();
   /** Looking that the owner allowed until their next message. Forgotten on a restart, which asks again. */
+  /** Tools that a reply called with wrong arguments: it may correct each once. */
+  readonly #wrong = new WeakMap<Caller, Set<string>>();
   readonly #forTask = new Map<string, number>();
   /** Chats where the owner allowed code until they write again. */
   readonly #codeFor = new Map<string, number>();
@@ -385,7 +391,14 @@ export class Toolbox {
       return refuse("The owner turned this tool off. Do not try another way.");
     }
     const wrong = findInputError(tool.inputSchema, input);
-    if (wrong) return refuse(`Nothing was done. Correct the arguments: ${wrong}`);
+    if (wrong) {
+      const before = this.#wrong.get(caller) ?? new Set<string>();
+      const again = before.has(name);
+      this.#wrong.set(caller, before.add(name));
+      return refuse(
+        `Nothing was done. ${again ? "The arguments are wrong again. Do not call this tool any more in this reply: say what you could not do" : "Correct the arguments and call it once more"}: ${wrong}`,
+      );
+    }
     const checked = isComposio(source)
       ? withAccounts(name, input as Record<string, unknown>, this.usualAccounts())
       : (input as Record<string, unknown>);
@@ -396,12 +409,23 @@ export class Toolbox {
         : this.#onScreen(caller, source, tool, checked, signal);
     }
 
+    const ruled = this.#ruled(caller.bot.id, source, name, checked);
+    if (ruled?.limit === "never") {
+      this.#log(
+        { ...audit, decision: "blocked", by: "owner's rule", result: "none" },
+        caller,
+        checked,
+      );
+      return refuse(forbids(ruled.text));
+    }
     const lookedBefore =
+      !ruled &&
       !tool.changes &&
       this.#forTask.get(taskKey(caller.threadId, caller.bot.id, source.id, name, checked)) ===
         this.askedAt(caller.threadId);
     // Never for a run nobody is watching: it would outlive what the owner had in mind.
     const coding =
+      !ruled &&
       isComposio(source) &&
       COMPOSIO.code.test(name) &&
       !this.#unwatched(caller.messageId) &&
@@ -413,7 +437,10 @@ export class Toolbox {
     }
     if (
       lookedBefore ||
-      (tool.rule === "allow" && !this.#asksAlways(caller.bot.id) && !everyTime(source, tool.name))
+      (!ruled &&
+        tool.rule === "allow" &&
+        !this.#asksAlways(caller.bot.id) &&
+        !everyTime(source, tool.name))
     ) {
       const by = lookedBefore ? "owner, for this task" : "rule";
       return this.#runNow(caller, source, tool, checked, signal, { decision: "allowed", by });
@@ -438,14 +465,14 @@ export class Toolbox {
     if (this.#sinceAsked(caller.threadId, source.id, name, same, ["declined"])) {
       return refuse(DECLINED);
     }
-    if (source.target === "meetings" && source.kind === "builtin" && name === "join") {
+    if (!ruled && source.target === "meetings" && source.kind === "builtin" && name === "join") {
       // The owner gave this very link and wants the bot there, maybe while they are away (decision 60).
       if (this.#ownerGave(caller, String(checked.url ?? ""))) {
         const by = "owner, who gave the link";
         return this.#runNow(caller, source, tool, checked, signal, { decision: "allowed", by });
       }
     }
-    const alone = await this.#mayRunAlone(caller, source, tool, checked, signal);
+    const alone = !ruled && (await this.#mayRunAlone(caller, source, tool, checked, signal));
     if (alone) return this.#runNow(caller, source, tool, checked, signal, alone);
     return this.#ask(caller, source, tool, checked);
   }
@@ -502,7 +529,7 @@ export class Toolbox {
               : APPROVAL_MS),
         })
         .run();
-      this.#log({ ...audit, decision: "asked", by: "rule", result: "none" });
+      this.#log({ ...audit, decision: "asked", by: "rule", result: "none" }, caller, checked);
       this.#events.changed(caller.threadId);
     }
     return {
@@ -566,12 +593,14 @@ export class Toolbox {
       throw error;
     }
     const { needs, grant } = judged;
+    const ruled = this.#ruled(bot.id, source, tool.name, judged.input);
+    if (ruled?.limit === "never") return blocked(forbids(ruled.text));
     if (needs === "look") {
       const how = { decision: "allowed", by: "owner, who allowed the window" } as const;
       return this.#runNow(caller, source, tool, judged.input, signal, how);
     }
     const window = taskKey(threadId, bot.id, source.id, USE_WINDOW, { window: grant });
-    if (needs === "act" && this.#forTask.get(window) === this.askedAt(threadId)) {
+    if (needs === "act" && !ruled && this.#forTask.get(window) === this.askedAt(threadId)) {
       const how = { decision: "allowed", by: "owner, for this task" } as const;
       return this.#runNow(caller, source, tool, judged.input, signal, how);
     }
@@ -719,11 +748,15 @@ export class Toolbox {
   ): Promise<ToolResult> {
     const name = tool.name;
     const audit = { bot: caller.bot.name, source: source.name, tool: name };
-    const id = this.#log({
-      ...audit,
-      ...how,
-      result: "started",
-    });
+    const id = this.#log(
+      {
+        ...audit,
+        ...how,
+        result: "started",
+      },
+      caller,
+      checked,
+    );
     const finish = this.work.start(caller.threadId, {
       messageId: caller.messageId,
       botId: caller.bot.id,
@@ -1010,7 +1043,13 @@ export class Toolbox {
     const tool = this.#toolsOf(claimed.botId ?? "").find(
       (entry) => entry.source.id === claimed.sourceId && entry.tool.name === claimed.tool,
     )?.tool;
-    if (!tool || !claimed.sourceId || tool.fingerprint !== claimed.fingerprint) {
+    const source = this.sources().find(({ id }) => id === claimed.sourceId);
+    // The rule may be newer than the question.
+    const ruled = source && this.#ruled(claimed.botId ?? "", source, claimed.tool, claimed.input);
+    if (ruled?.limit === "never") {
+      result = forbids(ruled.text);
+      this.#log({ ...audit, decision: "blocked", by: "owner's rule", result: "none" });
+    } else if (!tool || !claimed.sourceId || tool.fingerprint !== claimed.fingerprint) {
       result =
         "The tool was changed, turned off or removed after this was asked. Nothing was done.";
       this.#log({ ...audit, decision: "blocked", by: "rule", result: "none" });
@@ -1326,8 +1365,21 @@ export class Toolbox {
     this.#db.update(auditLog).set(end).where(eq(auditLog.id, id)).run();
   }
 
-  #log(entry: Audit): number {
-    return Number(this.#db.insert(auditLog).values(entry).run().lastInsertRowid);
+  #log(entry: Audit, caller?: Caller, input?: Record<string, unknown>): number {
+    const auditId = Number(this.#db.insert(auditLog).values(entry).run().lastInsertRowid);
+    if (caller && input) {
+      const text = actionLine(entry.source, entry.tool, input);
+      this.#db.insert(auditWords).values({ auditId, messageId: caller.messageId, text }).run();
+    }
+    return auditId;
+  }
+
+  /** What the owner's own rules say about an action. They only ever make it stricter. */
+  #ruled(botId: string, source: SourceRow, tool: string, input: Record<string, unknown>) {
+    const mine = or(isNull(ownerRules.botId), eq(ownerRules.botId, botId));
+    const rules = this.#db.select().from(ownerRules).where(mine).all();
+    const looks = onlyLooks({ source: source.name, tool });
+    return judgeRules(rules, { source, tool, input, looks });
   }
 }
 
@@ -1340,6 +1392,9 @@ function actionHash({ source, tool, input }: Pick<Approval, "source" | "tool" | 
   );
   return createHash("sha256").update(sorted).digest("hex");
 }
+
+const forbids = (rule: string) =>
+  `The owner's rule forbids this: ${JSON.stringify(rule)}. Nothing was done, and they were not asked. Do not try another way.`;
 
 const UNCLEAR =
   "It may or may not have happened. Do not repeat it: check first, or tell the owner.";

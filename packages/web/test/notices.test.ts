@@ -299,8 +299,9 @@ describe("notices", () => {
 
 it("says what a step is about, and never Composio's session number", () => {
   const step = (source: string, input: Record<string, unknown>, result = "") =>
-    stepDetail({ source, input, result });
+    stepDetail({ source, tool: "find", input, result });
   expect(step("composio", { session_id: "onto", tools: [] })).toBe("");
+  expect(step("mail", { from: "Ana", after: "2026-12-01" })).toBe("from Ana, after 1 Dec 2026");
   expect(step("browser", { query: "node lts\nmore" })).toBe("node lts");
   expect(step("browser", { ref: "3" }, "Address: https://www.example.com/a ok")).toBe(
     "example.com/a",

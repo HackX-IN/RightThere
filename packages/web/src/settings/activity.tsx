@@ -86,6 +86,11 @@ export function ActivityLog({ of = "" }: { of?: string }) {
                 description={
                   <>
                     {`${readable(entry.source).replace(/^./, (letter) => letter.toUpperCase())} · ${decided(entry)} · ${separatorTime(entry.at)}`}
+                    {entry.words ? (
+                      <span dir="auto" className="block wrap-anywhere text-ink">
+                        {entry.words}
+                      </span>
+                    ) : null}
                     {entry.shown ? (
                       <details className="mt-1">
                         <summary className="cursor-pointer text-label">What you were shown</summary>

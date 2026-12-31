@@ -2,12 +2,17 @@ import { ORPCError } from "@orpc/server";
 import { desc, eq, getTableColumns, lt } from "drizzle-orm";
 import { z } from "zod";
 import { ACCOUNT_ID, COMPOSIO_APPS } from "./app-catalog.ts";
+import { withoutThinking } from "./chat.ts";
 import { readComposioAnswer } from "./composio.ts";
+import { outside } from "./outside.ts";
+import { ownerRule, RULE_SYSTEM, readRule } from "./owner-rules.ts";
 import { base, id } from "./rpc.ts";
-import { approvals, auditLog } from "./schema.ts";
+import { approvals, auditLog, auditWords, bots, ownerRules } from "./schema.ts";
 import { MAX_DESCRIPTION } from "./tool-settings.ts";
 
 const AUDIT_PAGE = 100;
+const MAX_RULES = 50;
+const RULE_MS = 60_000;
 const secret = z
   .string()
   .trim()
@@ -160,13 +165,59 @@ export const approvalRoutes = {
     })),
 };
 
+const about = z.object({
+  /** Null is every bot. */
+  botId: id.nullable(),
+  text: z.string().trim().min(3).max(300),
+});
+
+export const ruleRoutes = {
+  list: base.handler(({ context: { db } }) =>
+    db.select().from(ownerRules).orderBy(ownerRules.createdAt).all(),
+  ),
+  /** What a sentence would become. Nothing is saved. */
+  draft: base.input(about).handler(async ({ context: { db, chat }, input, signal }) => {
+    const any = db.select({ id: bots.id }).from(bots).orderBy(bots.createdAt).get();
+    const botId = input.botId ?? any?.id;
+    if (!botId) throw new ORPCError("NOT_FOUND");
+    const late = AbortSignal.any([AbortSignal.timeout(RULE_MS), ...(signal ? [signal] : [])]);
+    const answer = await chat
+      .quick(botId, RULE_SYSTEM, outside("sentence", input.text), late)
+      .catch(() => {
+        throw new ORPCError("CONFLICT", { message: "The bot's model did not answer. Try again." });
+      });
+    const rule = readRule(withoutThinking(answer));
+    if (!rule) {
+      throw new ORPCError("CONFLICT", {
+        message: "This did not become a rule. Say what a bot must never do, or must ask you first.",
+      });
+    }
+    return rule;
+  }),
+  /** Only the owner's click gets here. What it says is checked again, and can only limit. */
+  add: base
+    .input(about.extend({ rule: ownerRule }))
+    .handler(({ context: { db, events }, input }) => {
+      if (db.select({ id: ownerRules.id }).from(ownerRules).all().length >= MAX_RULES) {
+        throw new ORPCError("CONFLICT", { message: `${MAX_RULES} rules are the most.` });
+      }
+      db.insert(ownerRules).values(input).run();
+      events.changed();
+    }),
+  remove: base.input(z.object({ id })).handler(({ context: { db, events }, input }) => {
+    db.delete(ownerRules).where(eq(ownerRules.id, input.id)).run();
+    events.changed();
+  }),
+};
+
 export const auditRoutes = {
   list: base
     .input(z.object({ before: z.int().positive().optional() }))
     .handler(({ context: { db }, input }) =>
       db
-        .select({ ...getTableColumns(auditLog), shown: approvals.input })
+        .select({ ...getTableColumns(auditLog), shown: approvals.input, words: auditWords.text })
         .from(auditLog)
+        .leftJoin(auditWords, eq(auditWords.auditId, auditLog.id))
         .leftJoin(approvals, eq(approvals.id, auditLog.approvalId))
         .where(input.before ? lt(auditLog.id, input.before) : undefined)
         .orderBy(desc(auditLog.id))

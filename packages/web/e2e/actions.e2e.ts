@@ -22,7 +22,7 @@ it("an email goes out once, and only after the owner allows it", async () => {
   const { page, sent, api } = await withMail(/409/);
   await say(page, "Write to Ana");
   const card = page.getByRole("region", { name: "Waiting for your approval" });
-  await card.getByText("ana@example.com").waitFor();
+  await card.getByText("Send email in Mail: to ana@example.com").waitFor();
   await log(page).getByText("It is ready.").waitFor();
   expect(sent).toEqual([]);
   await card.getByRole("button", { name: "Allow once" }).dblclick();
