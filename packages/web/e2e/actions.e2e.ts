@@ -49,8 +49,11 @@ it("a declined email never goes out", async () => {
   await expect.poll(() => settings.count()).toBe(0);
   await card.getByRole("button", { name: "Deny" }).click();
   await expect.poll(() => card.count()).toBe(0);
+  // The bot answers the "Deny" itself, and then the question.
+  const replies = log(page).getByText("Then I leave it.");
+  await expect.poll(() => replies.count()).toBe(1);
   await say(page, "And now?");
-  await log(page).getByText("Then I leave it.").waitFor();
+  await expect.poll(() => replies.count()).toBe(2);
   await settled(ids.Kit?.threadId ?? "");
   expect(sent).toEqual([]);
   expect((await api.audit.list({}))[0]?.decision).toBe("declined");

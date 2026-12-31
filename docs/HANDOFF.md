@@ -6,7 +6,7 @@ Snapshot of the work. Rewrite it with the `handoff` skill; do not append. Old di
 
 - **1.0.2** is released (tag `v1.0.2`, Store, website) and tried by the owner.
 - Branch `feature/agent-capabilities`, not merged: the owner's brief of 30 December (decisions 69 to 84). Every
-  feature is built. The work of 31 December is **not committed**. The owner's PC runs a test build of it, which also
+  feature is built. The work of 31 December is committed, not pushed. The owner's PC runs a test build of it, which also
   calls itself 1.0.2.
 - New on 31 December: a lighter model for steps on the screen (81), replies after a handover are read aloud, tests
   decide which models may see the screen (80), a model decides what means "stop" and names chats (82), the talk
@@ -15,26 +15,24 @@ Snapshot of the work. Rewrite it with the `handoff` skill; do not append. Old di
 
 ## Tried on the owner's Windows PC, 31 December
 
-| What                                   | How                                                                                                    | Result                                                                 |
-| -------------------------------------- | ------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------- |
-| Tools per model, 3 runs each           | `pnpm conformance` on the owner's plans                                                                | Sonnet 5.6 and Haiku 5.5: 33 of 33. GPT-6-Luna: 29 of 33               |
-| Talking                                | Desktop app started from the code, real speech and voice models, real Claude; recordings as microphone | Heard, sent, answered aloud, cut short, "stop"; the keyboard went back |
-| Approving by voice                     | The same                                                                                               | "Yes" opened Paint; the action was read out first                      |
-| Hindi                                  | Speech and Claude apart, not in the talk window                                                        | Whole sentences right with clear voices; "रुको" alone was not           |
-| Mouse in Paint                         | `test/hands-live.ts`                                                                                   | Drew; stopped 10 ms after another program moved the mouse              |
-| Pointing                               | Real chat, real Paint                                                                                  | Box around the right button                                            |
-| A bot that draws by itself             | Real chat, real Paint                                                                                  | **Not finished**: the shared mouse was on the other computer           |
-| Programs, browser, approvals, meetings | `apps-live`, `browser-live`, `approval-live`, `meeting-live` (stand-in page) in `test/`                | Pass                                                                   |
-| Manners                                | `test/behaviour-live.ts`                                                                               | 35 of 36: one "yes" to an offer was not followed up                    |
-| All settings pages                     | Light and dark, 900 px                                                                                 | No errors, nothing cut off                                             |
+| What                                   | How                                                                                     | Result                                                                                                                           |
+| -------------------------------------- | --------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| Tools per model, 3 runs each           | `pnpm conformance` on the owner's plans                                                 | Sonnet 5.6 and Haiku 5.5: 33 of 33. GPT-6-Luna: 29 of 33                                                                         |
+| Talking                                | Installed build, real speech and voice models, real Claude; recordings as microphone    | Heard, sent, answered aloud; the bubble stays above other programs. Cut short and "stop": tried in the app started from the code |
+| Approving by voice                     | The same                                                                                | "Yes" opened Paint, only after the action was read out in full                                                                   |
+| Hindi                                  | The same                                                                                | A whole question was heard and answered aloud in Hindi; "रुको" alone was not heard                                                |
+| Mouse in Paint                         | `test/hands-live.ts`                                                                    | Drew; stopped 10 ms after another program moved the mouse                                                                        |
+| Pointing                               | Real chat, real Paint                                                                   | Box around the right button                                                                                                      |
+| A bot that draws by itself             | Installed build, real chat, real Paint                                                  | Drew a rectangle and twelve lines; Esc twice stopped forty more at once                                                          |
+| Programs, browser, approvals, meetings | `apps-live`, `browser-live`, `approval-live`, `meeting-live` (stand-in page) in `test/` | Pass                                                                                                                             |
+| Manners                                | `test/behaviour-live.ts`, 4 runs, Sonnet and Haiku                                      | 80 of 80, after bots learned that the buttons are Allow and Deny                                                                 |
+| All settings pages                     | Light and dark, 900 px                                                                  | No errors, nothing cut off                                                                                                       |
 
 Earlier, with the real service: Google Meet, Telegram, Gmail, Calendar, Notion and ClickUp through Composio, Codex and
 Gemini replies, backup and restore. Mac, 26 December: chat, files, approvals, schedules and browsing.
 
 ## Not tried for real
 
-- Talking in the **installed** build with the last fixes. Its keys were registered, but no key press reached Windows,
-  not even a bare test program: probably the mouse sharing (Deskflow), then on the other computer.
 - A person at a real microphone next to a loudspeaker. All of the new work on macOS. 125 % scaling, a second monitor.
 - A password box in a newer Windows program such as Paint: the part is now found, but none was at hand.
 - Telegram cards in plain words, "Ask again", instant accounts; triggers on calendar, Slack and GitHub; several
@@ -43,12 +41,12 @@ Gemini replies, backup and restore. Mac, 26 December: chat, files, approvals, sc
 
 ## Next
 
-1. With the mouse on the Windows PC: open Paint, ask a bot with Screen on to draw a small rectangle, and allow it for
-   the task. Done when it is drawn. Then the same at 125 %.
+1. The owner decides: a press on a picture inside a named button, such as the shapes in Paint, asks again although the
+   task is allowed, because the picture itself has no name (`pressNeedsCard` in `screen-rules.ts`). Then try 125 %.
 2. In the installed app, the owner sets the keys in Settings, Voice, and talks with their own voice from another program, in English and Hindi. If the bot cuts itself short, raise
    `LOUD` in `packages/web/src/voice/talk.ts`.
 3. The same on the Mac: talk, mouse, take over. `front` in `hands-mac.js` has never run.
-4. Commit and merge when the owner says so. Then a new version number and `docs/release.md`.
+4. Push and merge when the owner says so. Then a new version number and `docs/release.md`.
 5. Older: faster replies in meetings; signing.
 
 ## Waiting on the owner

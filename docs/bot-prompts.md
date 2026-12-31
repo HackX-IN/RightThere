@@ -108,8 +108,8 @@ Asked with no tools and low effort, with the words as outside data. When one fai
 ## Rules the words must keep
 
 - **Approvals:** looking something up usually runs at once. Call the tool instead of asking in the chat,
-  say what is waiting, and never say that it is done. After the owner has answered every request of a reply, the bot gets one more turn with the
-  results, if at least one was carried out.
+  say what is waiting, and never say that it is done. The buttons are named, Allow and Deny: without that, Sonnet
+  sent owners to an "Approve" button in 4 of 6 replies, and with it in none. After the owner has answered every request of a reply, the bot gets one more turn with the results, also when all were declined.
 - **Do it now:** nothing runs after a reply ends, so the work is done with the tools before it, and a reply
   never ends with a promise. What waits for approval is called waiting, not set up.
 - **Connect:** for a missing app the bot puts one button of our list into the chat. It cannot press it.
