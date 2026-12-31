@@ -69,6 +69,10 @@ export function Shell({ bots, onSignOut }: { bots: Bot[]; onSignOut: () => void 
     return () => clearTimeout(timer);
   }, [ready]);
   const thread = list?.find(({ id }) => id === openId);
+  useEffect(() => {
+    // Only spares the first action a wait, so nothing is said when it fails.
+    if (openId) void api.threads.opened({ id: openId }).catch(() => {});
+  }, [openId]);
   const newest = list?.[0]?.id;
   const missing = list !== undefined && !thread;
   useEffect(() => {

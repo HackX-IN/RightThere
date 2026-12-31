@@ -29,6 +29,7 @@ export function withChats(
       ...tools.specs,
       {
         name: SEARCH_CHATS,
+        reads: true,
         description:
           "Searches your earlier chats with the owner and everything you remember. Use it when they refer to something said or decided before that is not in this chat. Give the few words that must have been used, in the language of the chat.",
         inputSchema: {

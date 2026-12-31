@@ -118,6 +118,8 @@ const { version } = JSON.parse(
 
 /** What somebody who helps the owner needs to know. It names nobody and holds no content. */
 export const diagnosticsRoutes = {
+  /** Where the time of the last replies went. */
+  speed: base.handler(({ context: { chat } }) => chat.speed.list()),
   read: base.handler(async ({ context, signal }) => {
     const { db, engines, dataDir, reports } = context;
     const size = (path: string) => statSync(path, { throwIfNoEntry: false })?.size ?? 0;

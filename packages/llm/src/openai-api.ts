@@ -1,4 +1,6 @@
 import { setTimeout as delay } from "node:timers/promises";
+import { runCalls } from "./calls.ts";
+import type { ToolResult } from "./engine.ts";
 import {
   type Accepts,
   type Engine,
@@ -8,7 +10,6 @@ import {
   type EngineStatus,
   type ModelInfo,
   PDF_TYPE,
-  type ToolResult,
 } from "./engine.ts";
 import { dataUrl, openAiContent } from "./files.ts";
 import {
@@ -19,6 +20,7 @@ import {
   NO_ANSWER,
   PARAGRAPH,
   parseObject,
+  TOOL_FAILED,
 } from "./parse.ts";
 
 const CHECK_TIMEOUT_MS = 15_000;
@@ -185,16 +187,17 @@ export class OpenAiApiEngine implements Engine {
           tool_calls: [...calls.values()],
         });
         const seen: object[] = [];
-        for (const { id, function: wanted } of calls.values()) {
-          signal?.throwIfAborted();
-          const input = wanted.arguments ? parseObject(wanted.arguments) : {};
-          const result: ToolResult = input
-            ? await tools.call(wanted.name, input)
-            : { text: "The arguments were not valid JSON. Nothing was done." };
-          messages.push({ role: "tool", tool_call_id: id, content: result.text });
-          for (const image of result.images ?? []) {
+        const asked = [...calls.values()].map(({ id, function: { name, arguments: given } }) => ({
+          ...{ id, name },
+          input: given ? parseObject(given) : {},
+        }));
+        const answers = await runCalls(tools, asked, signal);
+        for (const [at, { id, name }] of asked.entries()) {
+          const { text, images = [] }: ToolResult = answers[at] ?? TOOL_FAILED;
+          messages.push({ role: "tool", tool_call_id: id, content: text });
+          for (const image of images) {
             seen.push(
-              { type: "text", text: `Image from ${wanted.name}:` },
+              { type: "text", text: `Image from ${name}:` },
               { type: "image_url", image_url: { url: dataUrl(image) } },
             );
           }

@@ -150,7 +150,11 @@ it("lets a bot read only its own documents, a page or a passage at a time", asyn
   expect(request?.system).toContain("# Your library, from the owner\n\n- facts.txt");
   expect(request?.system).not.toContain("bo.txt");
   expect(request?.system).not.toContain("banana");
-  expect(tools?.specs.map(({ name }) => name)).toEqual(["read_document", "search_chats"]);
+  expect(tools?.specs.map(({ name }) => name)).toEqual([
+    "read_document",
+    "search_chats",
+    "read_more",
+  ]);
   const read = async (input: object) => (await tools?.call("read_document", input))?.text ?? "";
 
   const first = await read({ name: "facts.txt" });

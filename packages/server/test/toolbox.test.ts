@@ -497,6 +497,7 @@ describe("an app with very many tools", () => {
         "find_tools",
         "use_tool",
         "search_chats",
+        "read_more",
       ]);
       const found = await tools.call("find_tools", { query: "customer invoices" });
       expect(found.text).toContain("mail_thing_7");

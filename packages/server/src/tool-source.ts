@@ -71,6 +71,8 @@ export interface ToolSource {
    * it runs again when the action runs.
    */
   refusal?(tool: string, input: Record<string, unknown>, botId?: string): string | undefined;
+  /** Connects, so that the first action need not wait for it. Asks nothing. */
+  warm?(): Promise<void>;
   /** Called when the source says that its list of tools is different now. */
   onToolsChanged?(listener: () => void): void;
   /** Lets this source ask the owner while an action of it runs. Without this it cannot. */

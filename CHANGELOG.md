@@ -22,13 +22,15 @@ The version is `X.Y.Z`. A new `X` may change how things work; `Y` adds, `Z` fixe
 - Bots with tools can search their earlier chats with you, and remember what fits your question first.
 - After you allowed the same harmless action three times, you can stop a bot from asking for it.
 - "What they learned" in Settings lists what bots remember, suggest and may do without asking.
+- Faster: lookups run side by side, services connect when you open a chat, and long results no longer go to the
+  model whole each time. Diagnostics has a Speed table that shows where the time of each reply went.
 - Activity shows what you were shown and where you answered.
 - A program that downloads itself needs a full version in `programs.json` before you can add it.
 - Each bot can have a list of programs it may never look at or use, under Tools, Programs. Terminals,
   browsers and password managers are now recognized when their file was renamed, too.
 - Bots see images that a connected tool gives back, when their model can see. Images are never saved.
 - The model menu warns about a model that did badly in our tool tests. `pnpm conformance` runs them.
-- Long tool results reach Claude Code whole, and no longer end up as a file in its folder.
+- Long tool results no longer end up as a file in the folder of Claude Code.
 
 ## 1.0.2
 

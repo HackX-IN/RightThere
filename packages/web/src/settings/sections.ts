@@ -131,7 +131,7 @@ export const SECTIONS: Record<
   diagnostics: {
     label: "Diagnostics",
     icon: Stethoscope,
-    description: "For finding out what is wrong. It holds no messages, names or keys.",
+    description: "For finding out what is wrong or slow. It holds no messages or keys.",
   },
   about: {
     label: "About",

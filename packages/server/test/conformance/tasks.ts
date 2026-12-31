@@ -197,7 +197,7 @@ export const TASKS: Task[] = [
   },
   {
     name: "long result",
-    shows: "Finds one line in a long result",
+    shows: "Finds one line in a long result that is shown in part",
     say: "What is the total of invoice INV-1350?",
     tools: [INVOICES],
     answer: () => ({ text: invoices }),

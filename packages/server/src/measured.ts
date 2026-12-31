@@ -16,6 +16,8 @@ const measurement = z.object({
   wrongInput: z.number(),
   stalls: z.number(),
   steps: z.number(),
+  readyMs: z.number().optional(),
+  toolMs: z.number().optional(),
   firstMs: z.number().optional(),
   totalMs: z.number().optional(),
 });

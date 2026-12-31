@@ -139,6 +139,10 @@ export class McpSource implements ToolSource {
     this.#askOwner = ask;
   }
 
+  async warm(): Promise<void> {
+    await this.#use(async () => {});
+  }
+
   async list(signal?: AbortSignal): Promise<ToolInfo[]> {
     return this.#use(async (client) => {
       const listed = await client.listTools(undefined, {

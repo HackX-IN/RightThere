@@ -1,6 +1,7 @@
 import type { Accepts, Engine, EngineEvent, EngineRequest, ToolResult } from "@rightthere/llm";
 import { EngineError, NO_ANSWER } from "@rightthere/llm";
 import { EXPLAIN_SYSTEM, UNDONE_SYSTEM } from "../../src/prompt.ts";
+import type { ReplyTimes } from "../../src/speed.ts";
 import type { ToolSource } from "../../src/tool-source.ts";
 import { start } from "../helpers.ts";
 import type { Outcome, Task } from "./tasks.ts";
@@ -27,9 +28,18 @@ export interface Measured {
   stalls: number;
   /** Replies it took. */
   steps: number;
+  /** What RightThere needed before it asked the model. */
+  readyMs?: number;
+  /** All the time its tools took. */
+  toolMs?: number;
   firstMs?: number;
   totalMs: number;
 }
+
+const timesOf = (replies: ReplyTimes[]) => ({
+  readyMs: replies.at(-1)?.readyMs ?? 0,
+  toolMs: replies.flatMap(({ tools }) => tools).reduce((sum, { ms = 0 }) => sum + ms, 0),
+});
 
 const TASK_MS = 180_000;
 const MAX_ANSWERS = 6;
@@ -127,6 +137,7 @@ export async function measure(
     ...result,
     ...counts,
     ...(firstMs !== undefined && { firstMs: Math.round(firstMs) }),
+    ...timesOf(chat.speed.list()),
     totalMs: Math.round(performance.now() - began),
   });
   const late = AbortSignal.timeout(limitMs);

@@ -4,6 +4,7 @@ import { api } from "../lib/api.ts";
 import { Button } from "../ui/button.tsx";
 import { Loader } from "../ui/loader.tsx";
 import { SettingsCard, SettingsGroup, SettingsRow } from "./rows.tsx";
+import { Speed } from "./speed.tsx";
 
 export function Diagnostics() {
   const facts = useQuery({
@@ -63,6 +64,7 @@ export function Diagnostics() {
           />
         ))}
       </SettingsGroup>
+      <Speed />
       <SettingsGroup title="Last problems">
         <SettingsCard className="max-h-64 overflow-y-auto font-mono text-label whitespace-pre-wrap text-ink-secondary">
           {data.reports.join("\n") || "None since the start."}

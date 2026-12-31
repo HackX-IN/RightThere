@@ -328,6 +328,11 @@ export const router = {
     about: base
       .input(z.object({ id }))
       .handler(({ context: { db }, input }) => aboutThread(db, input.id)),
+    /** The owner looks at this chat, so the services its bots use are made ready. */
+    opened: base.input(z.object({ id })).handler(({ context: { db, toolbox }, input }) => {
+      const members = db.select().from(threadBots).where(eq(threadBots.threadId, input.id)).all();
+      toolbox.warm(members.map(({ botId }) => botId));
+    }),
     list: base.handler(({ context: { db } }) => {
       const members = db.select().from(threadBots).orderBy(threadBots.position).all();
       const newest = db

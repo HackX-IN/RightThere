@@ -71,7 +71,9 @@ const good: Record<string, Play> = {
     return "The bank is closed, so I cannot tell.";
   },
   "long result": async (_, call) => {
-    const text = await call("work_list_invoices", {});
+    const start = await call("work_list_invoices", {});
+    const id = /with id "(\w+)"/.exec(start)?.[1];
+    const text = await call("read_more", { id, find: "INV-1350" });
     return `It is ${/INV-1350 \|[^|]*\| ([\d.]+)/.exec(text)?.[1]}.`;
   },
   "find tools": async (_, call) => {

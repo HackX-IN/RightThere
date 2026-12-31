@@ -315,3 +315,15 @@ test("an OpenAI-style provider sees every image of the newest round, however man
   await read(openAi([[call], [piece({}, "stop")]], sent), showing(...shots));
   expect(JSON.stringify(sent.at(-1)).match(/base64,/g)).toHaveLength(4);
 });
+
+test("the instructions are marked for keeping, and an empty one is left out", async () => {
+  const sent: { system?: unknown }[] = [];
+  const end = { block: { type: "text", text: "Ok." }, stop: "end_turn" };
+  const engine = claude([end, end], sent);
+  await read(engine, lookup().tools);
+  expect(sent[0]?.system).toEqual([
+    { type: "text", text: "s", cache_control: { type: "ephemeral" } },
+  ]);
+  for await (const _ of engine.run({ model: "m", system: "", prompt: "Hi" }));
+  expect(sent[1]).not.toHaveProperty("system");
+});

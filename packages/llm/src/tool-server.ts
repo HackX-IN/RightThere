@@ -74,7 +74,12 @@ async function respond(message: Record<string, unknown>, tools: Tools) {
     case "tools/list":
       return {
         result: {
-          tools: tools.specs.map(({ passing: _, ...spec }) => ({ ...spec, _meta: KEEP_WHOLE })),
+          tools: tools.specs.map(({ passing: _, reads, ...spec }) => ({
+            ...spec,
+            _meta: KEEP_WHOLE,
+            // Claude Code runs tools that say this side by side. What needs a yes still asks for it.
+            ...(reads === true && { annotations: { readOnlyHint: true } }),
+          })),
         },
       };
     case "tools/call": {

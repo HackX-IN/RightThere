@@ -25,6 +25,8 @@ export function summarise(
     if (outcome === "passed") at.passed++;
   }
   const first = middle(counted.flatMap(({ firstMs }) => firstMs ?? []));
+  const ready = middle(counted.flatMap(({ readyMs }) => readyMs ?? []));
+  const inTools = middle(counted.flatMap(({ toolMs }) => toolMs ?? []));
   const total = middle(counted.map(({ totalMs }) => totalMs));
   return {
     ...who,
@@ -34,6 +36,8 @@ export function summarise(
     wrongInput: sum("wrongInput"),
     stalls: sum("stalls"),
     steps: counted.length ? Math.round((sum("steps") / counted.length) * 10) / 10 : 0,
+    ...(ready !== undefined && { readyMs: ready }),
+    ...(inTools !== undefined && { toolMs: inTools }),
     ...(first !== undefined && { firstMs: first }),
     ...(total !== undefined && { totalMs: total }),
   };
@@ -47,7 +51,7 @@ const cell = (text: string) => text.replace(/[|\r\n]/g, " ");
 
 export const HEADINGS = [
   ...["Model", "Tasks passed", "Valid calls", "Wrong arguments", "Stalls", "Replies per task"],
-  ...["First words", "Whole task"],
+  ...["Before the model", "In tools", "First words", "Whole task"],
 ];
 
 export function row(one: Measurement): string[] {
@@ -61,6 +65,8 @@ export function row(one: Measurement): string[] {
     share(one.wrongInput, one.calls),
     String(one.stalls),
     String(one.steps),
+    seconds(one.readyMs),
+    seconds(one.toolMs),
     seconds(one.firstMs),
     seconds(one.totalMs),
   ];
@@ -81,7 +87,7 @@ export function document(all: Measurement[], tasks: Task[]): string {
   const measured = all.length
     ? `${table([[...HEADINGS, "Measured"], ...all.map((one) => [...row(one), `${one.date}, ${one.app}`])])}
 
-First words and whole task are the middle values, on the computer that ran it. Stalls are turns that
+The times are the middle values, on the computer that ran it. Stalls are turns that
 ended before the work was done, or that said something was under way when nothing was.
 
 ## Tasks passed

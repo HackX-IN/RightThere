@@ -62,6 +62,8 @@ export interface ToolSpec {
   inputSchema: Record<string, unknown>;
   /** What it gives back is soon out of date, such as a picture of a window. Old ones may be let go. */
   passing?: boolean;
+  /** It only looks something up, so several of them may run at the same time. Some depend on the input. */
+  reads?: boolean | ((input: unknown) => boolean);
 }
 
 /** A picture that a tool gave back. It is only ever held in memory. */

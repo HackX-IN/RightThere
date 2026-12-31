@@ -15,6 +15,7 @@ import { clip, extract, isDocument } from "./extract.ts";
 import { type Added, filesOf, isImage } from "./files.ts";
 import { suggestChange } from "./learned.ts";
 import { documentsOf, withLibrary } from "./library.ts";
+import { withMore } from "./long-results.ts";
 import { compare, pickMemories } from "./memory.ts";
 import { findMentions } from "./mentions.ts";
 import { hasOutside, outside, shortened } from "./outside.ts";
@@ -44,6 +45,7 @@ import {
   threadBots,
   threads,
 } from "./schema.ts";
+import { Speed } from "./speed.ts";
 import { ImageRoom, NO_ROOM, UNSEEN, withImages } from "./tool-images.ts";
 import { type Approval, onlyLooks, type Toolbox } from "./toolbox.ts";
 import { VOICE_TYPE, type VoiceMessage } from "./voice-message.ts";
@@ -123,6 +125,8 @@ export class Chat {
   readonly #accepts = new Map<string, { until: number; models: Map<string, Accepts[]> }>();
   #closed = false;
   #paused = false;
+
+  readonly speed = new Speed();
 
   constructor(db: Db, engines: Record<string, Engine>, events: Events, toolbox: Toolbox) {
     this.#db = db;
@@ -645,12 +649,15 @@ export class Chat {
       this.#db.update(messages).set(values).where(eq(messages.id, id)).run();
     let text = "";
     let waitingImages: string[] = [];
+    let times: ReturnType<Speed["begin"]> | undefined;
     try {
       const bot = this.#members(threadId).find((member) => member.id === message.botId);
       if (!bot) throw new ChatError("This bot is no longer in the chat.");
       const engine = this.#engines[bot.engine];
       if (!engine) throw new ChatError("This bot's model provider is not available.");
       signal.throwIfAborted();
+      const { name, model } = bot;
+      times = this.speed.begin({ messageId: id, bot: name, engine: bot.engine, model });
       save({ status: "running", attempts: message.attempts + 1 });
       this.#toolbox.withdraw(id);
       clearTimeout(this.#timers.get(id));
@@ -700,11 +707,15 @@ export class Chat {
           : skilled;
       const tools = limited(
         searchesChats
-          ? withChats(read, {
-              ...{ db: this.#db, botId: bot.id, messageId: id },
-              allow: (input) => this.#toolbox.noteOwn(caller, SEARCH_CHATS, input),
-            })
-          : read,
+          ? withMore(
+              withChats(read, {
+                ...{ db: this.#db, botId: bot.id, messageId: id },
+                allow: (input) => this.#toolbox.noteOwn(caller, SEARCH_CHATS, input),
+              }),
+            )
+          : read.specs.length > 0
+            ? withMore(read)
+            : read,
       );
       const { room, approvedImages, ...prompt } = await this.#buildPrompt(message, bot, signal, {
         hasTools: given.specs.length > 0 || library.length > 0,
@@ -721,12 +732,15 @@ export class Chat {
         ...(bot.effort && { effort: bot.effort }),
         ...prompt,
         ...(tools.specs.length > 0 && {
-          tools: withImages(tools, room, () => this.#seesImages(bot, signal)),
+          tools: times.timed(withImages(tools, room, () => this.#seesImages(bot, signal))),
         }),
       };
+      times.ready();
       for await (const event of engine.run(request, signal)) {
-        if (event.type === "text") take(parser.push(event.text));
-        else save({ inputTokens: event.inputTokens, outputTokens: event.outputTokens });
+        if (event.type === "text") {
+          if (event.text.trim()) times.word();
+          take(parser.push(event.text));
+        } else save({ inputTokens: event.inputTokens, outputTokens: event.outputTokens });
       }
       take(parser.end());
       signal.throwIfAborted();
@@ -758,6 +772,8 @@ export class Chat {
         const reason = late.aborted ? "timeout" : describeError(error);
         save({ status: "failed", text: text.trim(), error: reason });
       }
+    } finally {
+      times?.end();
     }
     this.#events.changed(threadId);
   }
@@ -978,6 +994,7 @@ export class Chat {
         via,
       })
       .run();
+    this.speed.queued(Number(lastInsertRowid));
     return Number(lastInsertRowid);
   }
 
@@ -1435,6 +1452,7 @@ function withSkills(tools: Tools, own: Skill[]): Tools {
       ...tools.specs,
       {
         name: READ_SKILL,
+        reads: true,
         description:
           "Returns the full instructions of one of your skills. Open a skill before you start a task that its description fits.",
         inputSchema: {

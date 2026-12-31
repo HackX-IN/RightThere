@@ -1,4 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
+import { runCalls } from "./calls.ts";
 import {
   type Accepts,
   type Engine,
@@ -80,7 +81,17 @@ export class AnthropicApiEngine implements Engine {
         const body = {
           model: request.model,
           max_tokens: MAX_TOKENS,
-          system: request.system,
+          // The tools and the instructions are the same for the next reply too, so they are kept apart
+          // from what changes. Anthropic ignores the mark when they are too short to keep.
+          ...(request.system && {
+            system: [
+              {
+                type: "text" as const,
+                text: request.system,
+                cache_control: { type: "ephemeral" as const },
+              },
+            ],
+          }),
           messages,
           // Later rounds send the same start again, which the cache makes cheap.
           ...(tools && {
@@ -126,14 +137,13 @@ export class AnthropicApiEngine implements Engine {
         }
         clearTimeout(timer);
         const results: Anthropic.ToolResultBlockParam[] = [];
-        for (const block of content) {
-          if (block.type !== "tool_use") continue;
-          signal?.throwIfAborted();
-          const { text, isError = false, images = [] } = await tools.call(block.name, block.input);
+        const blocks = content.filter((block) => block.type === "tool_use");
+        const answers = await runCalls(tools, blocks, signal);
+        for (const [at, { text, isError = false, images = [] }] of answers.entries()) {
           withFiles ||= images.length > 0;
           results.push({
             type: "tool_result",
-            tool_use_id: block.id,
+            tool_use_id: blocks[at]?.id ?? "",
             // Never taken out again in a later round: the newer models tie their thinking to the exact
             // messages before it and refuse a changed history.
             content: images.length

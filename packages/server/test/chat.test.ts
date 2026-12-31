@@ -470,7 +470,7 @@ it("lets a bot with many skills open the one it needs", async () => {
   const { system = "", tools } = engine.requests[1] ?? {};
   expect(system).toContain(proofreading?.description);
   expect(system).not.toContain(proofreading?.body);
-  expect(tools?.specs.map(({ name }) => name)).toEqual(["read_skill", "search_chats"]);
+  expect(tools?.specs.map(({ name }) => name)).toEqual(["read_skill", "search_chats", "read_more"]);
   expect(answers[0]).toBe(proofreading?.body);
   expect(answers[1]).toMatch(/^You have only these skills/);
 });

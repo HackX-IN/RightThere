@@ -72,6 +72,8 @@ const MAX_WAITING = 10;
 const MAX_TOOLS_AT_ONCE = 40;
 /** An app with no more tools than this is always shown in full. */
 const SMALL_APP = 10;
+/** Each may be a program, so a bot with many does not start them all at once. */
+const MAX_WARM = 6;
 /** After this many the owner is offered to be asked no more. */
 const ALLOWED_OFTEN = 3;
 /** How long the list of a server that names a time is kept, at least and at most. */
@@ -284,6 +286,28 @@ export class Toolbox {
     await (await source?.catch(() => undefined))?.close();
   }
 
+  /**
+   * Connects to the services of these bots before they are needed, because starting one can take
+   * many seconds. Nothing is asked of them, and one that does not answer is tried again when used.
+   */
+  warm(botIds: string[]): void {
+    if (botIds.length === 0) return;
+    const rows = this.#db
+      .selectDistinct({ id: toolSources.id })
+      .from(botToolSources)
+      .innerJoin(toolSources, eq(toolSources.id, botToolSources.sourceId))
+      .where(
+        and(inArray(botToolSources.botId, botIds), inArray(toolSources.kind, ["mcp", "program"])),
+      )
+      .limit(MAX_WARM)
+      .all();
+    for (const { id } of rows) {
+      this.#source(id)
+        .then((source) => source.warm?.())
+        .catch(() => {});
+    }
+  }
+
   /** Waits for actions that are under way, then lets go of every source. */
   async close(): Promise<void> {
     await Promise.allSettled(this.#running);
@@ -350,11 +374,19 @@ export class Toolbox {
       }`,
       inputSchema: tool.inputSchema,
       ...(isScreen(source) && SHOWS.has(tool.name) && { passing: true }),
+      // Our own tools share one browser or one mouse, so they keep their order.
+      ...(source.kind !== "builtin" && looksOnly({ source, tool }, {}) && { reads: true }),
     });
     return {
       specs: [
         ...[...offered].filter(([, { source }]) => !shelved.has(source.id)).map(specOf),
-        ...(shelved.size > 0 ? lookupSpecs([...shelved.values()]) : []),
+        ...(shelved.size > 0
+          ? lookupSpecs([...shelved.values()], (given) => {
+              const { name = "", input } = (given ?? {}) as { name?: string; input?: object };
+              const entry = offered.get(name);
+              return !!entry && entry.source.kind !== "builtin" && looksOnly(entry, { ...input });
+            })
+          : []),
       ],
       call: async (asked, given) => {
         let name = asked;
@@ -1678,9 +1710,13 @@ function shelve(all: Entry[]): Map<string, string> {
   return shelved;
 }
 
-function lookupSpecs(apps: string[]) {
+const looksOnly = ({ source, tool }: Entry, input: Record<string, unknown>) =>
+  autoKind(source, tool, input, onlyLooks({ source: source.name, tool: tool.name })) === "look";
+
+function lookupSpecs(apps: string[], reads: (input: unknown) => boolean) {
   return [
     {
+      reads: true,
       name: FIND,
       description: `Finds the tools of these connected apps: ${apps.join(", ")}. They have too many to list here. Say in a few words what you want to do, with the name of the app. You get the names, descriptions and inputs of the tools that fit. Then run one with ${USE}.`,
       inputSchema: {
@@ -1690,6 +1726,7 @@ function lookupSpecs(apps: string[]) {
       },
     },
     {
+      reads,
       name: USE,
       description: `Runs a tool that ${FIND} found.`,
       inputSchema: {

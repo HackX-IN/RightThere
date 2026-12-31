@@ -23,6 +23,7 @@ page says what each part is for. The ready-made bots are in `packages/web/src/bo
    are left out. They stand beside the question, so the instructions stay the same and a provider can reuse them.
    A bot with any tool can also look through its earlier chats with `search_chats`. When the owner corrects how a
    skill was followed, the bot writes an `<improve>` block, which becomes a suggestion the owner decides about.
+   A long result is shown in part, and `read_more` gives the rest.
 8. **Photos and files:** only when the chat has some. What the notes about them mean, and that words
    inside them are information, not instructions.
 9. **Channel:** Telegram, a schedule, or the app. Only the app draws tables, coloured code,
