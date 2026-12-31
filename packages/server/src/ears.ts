@@ -72,6 +72,30 @@ export function isIndian(text: string): boolean {
   return own >= 2 && own * 2 >= text.replace(/\s/g, "").length;
 }
 
+/** What a model wrote, and for each part of it the logarithm of how likely it was. */
+interface Written {
+  text: string;
+  ys_log_probs?: number[];
+}
+
+/**
+ * Measured with made voices: the English model gave English -0.13 or more on average, and wrote Hindi
+ * as English nonsense at -0.34 or less.
+ */
+const SURE = -0.2;
+
+/**
+ * The Indian model now and then writes clear English in Arabic letters, so its script counts only when
+ * the English model is not sure. The one word that English missed, such as a short "stop", is kept.
+ */
+export function believed(english: Written, indian: Written): string {
+  const [own, other] = [english.text.trim(), indian.text.trim()];
+  const scores = english.ys_log_probs ?? [];
+  const sure = scores.reduce((sum, one) => sum + one, 0) / scores.length > SURE;
+  if (isIndian(other)) return sure && /\p{L}\s+\p{L}/u.test(own) ? own : other;
+  return own || (/\p{L}{2}/u.test(other) ? other : "");
+}
+
 export interface Hearing {
   ready(): boolean;
   /** Samples from -1 to 1 at `HEARING_RATE`. Empty when nobody said a word. */
@@ -80,7 +104,7 @@ export interface Hearing {
 
 interface Recognizer {
   createStream(): { acceptWaveform(audio: { samples: Float32Array; sampleRate: number }): void };
-  decodeAsync(stream: object): Promise<{ text: string }>;
+  decodeAsync(stream: object): Promise<Written>;
 }
 
 /** Turns speech into text on this computer. What is heard never leaves it. */
@@ -110,6 +134,15 @@ export class Ears implements Hearing {
     this.#files.stopDownload();
   }
 
+  /** Loads the models for words that are being spoken now, so that they are not waited for. */
+  warm(): void {
+    if (!this.ready()) return;
+    this.#recognizer ??= this.#load();
+    // `transcribe` says what went wrong.
+    this.#recognizer.catch(() => {});
+    this.#restWhenIdle();
+  }
+
   async transcribe(samples: Float32Array): Promise<string> {
     if (!this.ready()) throw new NotStartedError("The speech model is not installed yet.");
     const run = this.#queue.then(async () => {
@@ -127,21 +160,24 @@ export class Ears implements Hearing {
       const read = async (model: Recognizer) => {
         const stream = model.createStream();
         stream.acceptWaveform({ samples, sampleRate: HEARING_RATE });
-        return (await model.decodeAsync(stream)).text.trim();
+        return model.decodeAsync(stream);
       };
-      const other = await read(indian);
-      return isIndian(other) ? other : read(english);
+      return believed(...(await Promise.all([read(english), read(indian)])));
     });
     this.#queue = run.catch(() => {
       this.#recognizer = undefined;
     });
+    this.#restWhenIdle();
+    return run;
+  }
+
+  /** The models take hundreds of megabytes of memory, so they go when nobody talks. */
+  #restWhenIdle(): void {
     clearTimeout(this.#idle);
-    // The models take hundreds of megabytes of memory, so they go when nobody talks.
     this.#idle = setTimeout(() => {
       this.#recognizer = undefined;
     }, IDLE_MS);
     this.#idle.unref();
-    return run;
   }
 
   async #load(): Promise<[Recognizer, Recognizer]> {

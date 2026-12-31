@@ -127,7 +127,7 @@ account or program is touched. The runner is in \`packages/server/test/conforman
 | Codex | Inside the tool's result (\`inputImage\`) | The real program (0.180.0). GPT-5.6-Luna saw it on 31 December 2026. GPT-6-Luna did not and named a wrong colour, though it sees an attached image |
 | Anthropic API | Inside the tool's result | A stand-in |
 | OpenAI, Gemini, OpenRouter | In a message after the results, newest three only | A stand-in |
-| Local models | Not sent: their server does not say whether a model sees images | A stand-in |
+| Local models | Photos, when Ollama says that the model sees them; other servers do not say | A stand-in |
 
 A model gets an image only when its provider says that it sees images. Any other gets the words and a
 note that it cannot see it. The "image" task above is what proves it with a real model. A model that

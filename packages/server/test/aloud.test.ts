@@ -39,6 +39,17 @@ describe("what is read aloud", () => {
       "आज दो बैठकें हैं।",
       "पहली तीन बजे है।",
     ]);
+    const start = "Your first meeting is at three, with Ana and";
+    expect(spokenSentences(start, false).said).toEqual(["Your first meeting is at three,"]);
+    expect(spokenSentences(`${start} Bob. Then you are free. Rest. Go.`, true).said).toEqual([
+      ...["Your first meeting is at three,", "with Ana and Bob."],
+      ...["Then you are free.", "Rest."],
+    ]);
+    // Not in the middle of a link, and not for a word or two.
+    expect(
+      spokenSentences("Look at [Ana, Bob, and all the others](https://a.b", false).said,
+    ).toEqual([]);
+    expect(spokenSentences("Yes, it is done. Next", false).said).toEqual(["Yes, it is done."]);
     expect(spokenSentences("Here it is:\n```js\nrun()\n```", true).said).toEqual(["Here it is:"]);
   });
 

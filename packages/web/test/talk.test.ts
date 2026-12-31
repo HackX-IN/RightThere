@@ -46,6 +46,7 @@ function setUp(options: {
       log.push(`heard${over ? ` over "${over}"` : ""}: ${next.text}`);
       return { text: next.text, stop: next.stop ?? false };
     },
+    prepare: () => {},
     meansStop: async (text) => text === "arrête",
     ask: async (text) => {
       log.push(`asked: ${text}`);
@@ -99,8 +100,11 @@ function setUp(options: {
 
 const question = { text: "What is next?" };
 
-it("records only while the keys are down, shows the words, and then sends them", async () => {
-  const { talk, log, microphones, settle, speak } = setUp({ heard: [question] });
+/** A reply that is still being written. */
+const writing = { spoken: () => new Promise<null>(() => {}) };
+
+it("records only while the keys are down, sends the words at once, and shows them", async () => {
+  const { talk, log, microphones, settle, speak } = setUp({ heard: [question], parts: writing });
   talk.press();
   await settle();
   await speak();
@@ -109,14 +113,71 @@ it("records only while the keys are down, shows the words, and then sends them",
   await settle();
   expect(microphones[0]?.open).toBe(false);
   expect(talk.state()).toEqual({ at: "ready", text: question.text });
-  expect(log).toEqual(["heard: What is next?"]);
+  expect(log).toEqual(["heard: What is next?", "asked: What is next?"]);
   await settle(2_400);
-  expect(log).toHaveLength(1);
+  expect(talk.state()).toMatchObject({ at: "ready" });
   await settle(200);
-  expect(log.at(-1)).toBe("asked: What is next?");
+  expect(talk.state()).toEqual({ at: "thinking", asked: question.text });
 });
 
-it("sends nothing that was cancelled, at any moment before", async () => {
+it("readies the answer when the keys go down, before anything was heard", async () => {
+  const prepare = vi.fn();
+  const { talk, log } = setUp({ parts: { prepare } });
+  talk.press();
+  expect(prepare).toHaveBeenCalledTimes(1);
+  expect(log).toEqual([]);
+});
+
+it("ends the task when the owner takes the words back, and only for a moment", async () => {
+  for (const [after, stops] of [
+    [2_000, true],
+    [3_000, false],
+  ] as const) {
+    const { talk, log, settle, speak } = setUp({ heard: [question], parts: writing });
+    talk.press();
+    await settle();
+    await speak();
+    talk.release();
+    await settle(after);
+    talk.cancel();
+    await settle(10_000);
+    expect(log.includes("stopped the task")).toBe(stops);
+    expect(talk.state()).toEqual({ at: "idle" });
+  }
+});
+
+it("stops what was only just sent before it sends what the owner says instead", async () => {
+  let arrive = () => {};
+  const log: string[] = [];
+  const { talk, settle, speak } = setUp({
+    heard: [question, { text: "And tomorrow?" }],
+    parts: {
+      ...writing,
+      ask: async (text) => {
+        log.push(`asked: ${text}`);
+        await new Promise<void>((resolve) => {
+          arrive = resolve;
+        });
+        return [1];
+      },
+      stopTask: async () => log.push("stopped the task"),
+    },
+  });
+  for (let turn = 0; turn < 2; turn++) {
+    talk.press();
+    await settle();
+    await speak();
+    talk.release();
+    await settle();
+  }
+  // The first is still on its way, so a stop now would stop nothing.
+  expect(log).toEqual(["asked: What is next?"]);
+  arrive();
+  await settle();
+  expect(log).toEqual(["asked: What is next?", "stopped the task", "asked: And tomorrow?"]);
+});
+
+it("sends nothing that was cancelled before the keys went up", async () => {
   const { talk, log, microphones, settle, speak } = setUp({ heard: [question, question] });
   talk.press();
   await settle();
@@ -125,14 +186,6 @@ it("sends nothing that was cancelled, at any moment before", async () => {
   await settle(10_000);
   expect(microphones[0]?.open).toBe(false);
   expect(log).toEqual([]);
-  talk.press();
-  await settle();
-  await speak();
-  talk.release();
-  await settle(1_000);
-  talk.cancel();
-  await settle(10_000);
-  expect(log).toEqual(["heard: What is next?"]);
   expect(talk.state()).toEqual({ at: "idle" });
 });
 
@@ -380,14 +433,12 @@ it("does not ask about something that could not be said aloud", async () => {
   expect(log).not.toContain("read to the end");
 });
 
-it("sends what was no answer as a message, after showing it", async () => {
+it("sends what was no answer as a message", async () => {
   const { talk, log, settle, hold, readAll } = await asking("other");
   await readAll();
   await hold();
   talk.release();
   await settle();
-  expect(talk.state()).toEqual({ at: "ready", text: "Send it to Bob, no" });
-  await settle(2_600);
   expect(log).toContain("asked: Send it to Bob, no");
   expect(log).not.toContain("did one");
 });

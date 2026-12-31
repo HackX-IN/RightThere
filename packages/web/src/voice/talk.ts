@@ -39,6 +39,8 @@ export interface TalkParts {
     over: string,
     signal: AbortSignal,
   ) => Promise<{ text: string; stop: boolean }>;
+  /** The owner began to speak: what the answer needs is loaded meanwhile. */
+  prepare: () => void;
   /** Whether words that `hear` did not know as a stop still mean one. A model decides that. */
   meansStop: (text: string, signal: AbortSignal) => Promise<boolean>;
   /** Sends the words, and gives the replies to follow. */
@@ -80,7 +82,7 @@ export interface TalkParts {
 }
 
 const BARS = 32;
-/** Time to read what was heard and to cancel it. */
+/** Time to read what was heard and to take it back. The server does nothing but look meanwhile. */
 const PREVIEW_MS = 2_500;
 /** How long an answer to a read-back is waited for. The server has the same limit. */
 const ANSWER_MS = 30_000;
@@ -116,6 +118,10 @@ export class Talk {
   #release: ((wasHeld: boolean) => void) | undefined;
   #asking: { offer: Offer; replies: number[] } | undefined;
   #sendNow: (() => void) | undefined;
+  /** Sent, and still easy to take back. */
+  #sent: Promise<unknown> | undefined;
+  /** What was sent last is on its way or being stopped, and the next words wait for that. */
+  #busy: Promise<unknown> = Promise.resolve();
 
   constructor(parts: TalkParts) {
     this.#parts = parts;
@@ -134,6 +140,10 @@ export class Talk {
       return;
     }
     const asking = this.#asking;
+    // Saying it again replaces what was only just sent. An answer to a read-back replaces nothing.
+    if (asking) this.#sent = undefined;
+    else this.#takeBack();
+    this.#parts.prepare();
     void this.#listen(this.#begin(), asking);
   }
 
@@ -150,15 +160,26 @@ export class Talk {
     void this.#end(text, this.#begin(), true);
   }
 
-  /** Nothing more is recorded, sent or spoken. A task that already began goes on. */
+  /** Nothing more is recorded, sent or spoken. A task goes on, unless it was sent only just now. */
   cancel(): void {
+    this.#takeBack();
     this.#begin();
     this.#set({ at: "idle" });
   }
 
+  #takeBack(): void {
+    const sent = this.#sent;
+    this.#sent = undefined;
+    if (!sent) return;
+    // It may still be on its way, and a stop that overtakes it would stop nothing.
+    this.#busy = sent.then(() => this.#parts.stopTask()).catch(() => {});
+  }
+
   async stop(): Promise<void> {
     const signal = this.#begin();
+    this.#sent = undefined;
     try {
+      await this.#busy;
       await this.#parts.stopTask();
       if (!signal.aborted) await this.#end("Stopped.", signal);
     } catch (error) {
@@ -225,11 +246,17 @@ export class Talk {
       const { text, stop } = heard;
       if (stop) return void this.stop();
       this.#set({ at: "ready", text });
-      const isStop = await Promise.race([this.#aMoment(signal), this.#meansStop(text, signal)]);
+      // Answers at once unless a bot is at work here, and then the words would wait for it anyway.
+      const isStop = await this.#parts.meansStop(text, signal).catch(() => false);
       if (signal.aborted) return;
       if (isStop) return void this.stop();
-      this.#set({ at: "thinking", asked: text });
-      const replies = await this.#parts.ask(text);
+      await this.#busy;
+      if (signal.aborted) return;
+      const asked = this.#parts.ask(text);
+      this.#busy = asked.catch(() => {});
+      this.#sent = asked;
+      void this.#thinkOn(text, signal);
+      const replies = await asked;
       if (!signal.aborted) await this.#follow(replies, signal);
     } catch (error) {
       if (!signal.aborted) await this.#end(told(error, "That did not work."), signal, true);
@@ -238,17 +265,15 @@ export class Talk {
     }
   }
 
-  /** Comes only when it is a yes: anything else must not end the moment to take the words back. */
-  #meansStop(text: string, signal: AbortSignal): Promise<true> {
-    return new Promise((resolve) => {
-      this.#parts.meansStop(text, signal).then(
-        (yes) => yes && resolve(true),
-        () => {},
-      );
-    });
+  /** The words stay on the screen for a moment, unless the answer is there first. */
+  async #thinkOn(asked: string, signal: AbortSignal): Promise<void> {
+    await passed(PREVIEW_MS, signal);
+    if (signal.aborted) return;
+    this.#sent = undefined;
+    if (this.#state.at === "ready") this.#set({ at: "thinking", asked });
   }
 
-  /** Time to take something back, unless the owner is in a hurry. */
+  /** Time to take a spoken yes back, unless the owner is in a hurry. */
   async #aMoment(signal: AbortSignal): Promise<void> {
     await Promise.race([
       passed(PREVIEW_MS, signal),

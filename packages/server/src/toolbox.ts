@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { setTimeout as passed } from "node:timers/promises";
 import type { ToolImage, ToolResult, Tools } from "@rightthere/llm";
 import { and, asc, count, desc, eq, gt, inArray, isNull, like, lt, or } from "drizzle-orm";
 import {
@@ -381,7 +382,7 @@ export class Toolbox {
           : `${tool.description}\n\n${!asksAlways && (!everyTime(source, tool.name) || /multi_execute/i.test(tool.name)) ? "May wait for the owner's approval. Call it, and the answer says which." : "Needs the owner's approval each time."}`
       }`,
       inputSchema: tool.inputSchema,
-      ...(isScreen(source) && SHOWS.has(tool.name) && { passing: true }),
+      ...(isScreen(source) && tool.name !== USE_WINDOW && { passing: true }),
       // Our own tools share one browser or one mouse, so they keep their order.
       ...(source.kind !== "builtin" && looksOnly({ source, tool }, {}) && { reads: true }),
     });
@@ -480,6 +481,10 @@ export class Toolbox {
     }
 
     if (isScreen(source)) {
+      // Waits before the window is checked, so that nothing moves between the check and the press.
+      if (name !== BATCH && !looksOnly({ source, tool }, checked)) {
+        await this.#afterTakingBack(caller.messageId, signal);
+      }
       return name === BATCH
         ? this.#batch(caller, source, checked, signal)
         : this.#onScreen(caller, source, tool, checked, signal);
@@ -614,6 +619,24 @@ export class Toolbox {
     };
   }
 
+  /**
+   * An action on the screen also shows how it left the window. Otherwise the model asks for a picture
+   * after each step, and every question takes it a second or more. The picture passes the gate too.
+   */
+  async #withPicture(
+    caller: Caller,
+    source: SourceRow,
+    name: string,
+    answer: Answer,
+    signal: AbortSignal,
+  ): Promise<Answer> {
+    if (answer.isError || answer.waits || answer.images?.length) return answer;
+    if (NO_PICTURE.has(name) || pointsOnly(source, name)) return answer;
+    const seen = await this.#request(caller, source, "screenshot", {}, signal);
+    if (seen.isError || !seen.images?.length) return answer;
+    return { ...answer, text: `${answer.text}\n${seen.text}`, images: seen.images };
+  }
+
   #inTurn(
     caller: Caller,
     source: SourceRow,
@@ -622,7 +645,10 @@ export class Toolbox {
     signal: AbortSignal,
   ): Promise<Answer> {
     const before = this.#turns.get(caller.threadId) ?? Promise.resolve();
-    const run = before.then(() => this.#request(caller, source, name, input, signal));
+    const run = before.then(async () => {
+      const answer = await this.#request(caller, source, name, input, signal);
+      return this.#withPicture(caller, source, name, answer, signal);
+    });
     const settled = run.catch(() => {});
     this.#turns.set(caller.threadId, settled);
     void settled.then(() => {
@@ -818,6 +844,9 @@ export class Toolbox {
     how: { decision: "allowed" | "auto"; by: string },
   ): Promise<ToolResult> {
     const name = tool.name;
+    if (!isScreen(source) && !looksOnly({ source, tool }, checked)) {
+      await this.#afterTakingBack(caller.messageId, signal);
+    }
     const audit = { bot: caller.bot.name, source: source.name, tool: name };
     const id = this.#log(
       {
@@ -958,6 +987,18 @@ export class Toolbox {
       row.status === "done";
     if (!opened) throw new ToolboxError("No program was opened by this.");
     return String(row.input.program ?? "");
+  }
+
+  /**
+   * Spoken words are sent at once, and the owner may still take them back while they read what was
+   * heard. Until then the bot only thinks, looks and speaks. Taking back aborts `signal`.
+   */
+  async #afterTakingBack(messageId: number, signal: AbortSignal): Promise<void> {
+    const columns = { via: messages.via, at: messages.createdAt };
+    const asked = this.#db.select(columns).from(messages).where(eq(messages.id, messageId)).get();
+    if (asked?.via !== "voice") return;
+    const left = Math.min(TAKE_BACK_MS, asked.at + TAKE_BACK_MS - Date.now());
+    if (left > 0) await passed(left, undefined, { signal });
   }
 
   /** A reply that a schedule or a trigger started. */
@@ -1717,7 +1758,10 @@ type Answer = ToolResult & { waits?: boolean };
 const DECLINED =
   "The owner declined exactly this. Nothing was done. Do not ask for it again unless they ask for it.";
 /** They answer with pictures of a window, which are out of date after the next step. */
-const SHOWS = new Set(["screenshot", "zoom", BATCH]);
+/** A little longer than the page offers it: `PREVIEW_MS` in the web app's `talk.ts`. */
+const TAKE_BACK_MS = 3_000;
+/** They change nothing in a window. */
+const NO_PICTURE = new Set([USE_WINDOW, "cursor_position"]);
 /** Started by the owner's own words, now or when they wrote the schedule. */
 const OWN_TASKS = ["app", "telegram", "voice", "schedule"] as const;
 const isOwnTask = (via: string | undefined) => OWN_TASKS.some((one) => one === via);

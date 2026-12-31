@@ -224,7 +224,7 @@ function ConnectPage({
           {local ? (
             <FormField
               label="Address"
-              help="This one is right for Ollama on this computer."
+              help="This one is right for Ollama on this computer. Give it a context length of 32k or more in its settings: with less it leaves out the start of a chat."
               missing={!address.trim() && "Enter the address of the server."}
               problem={addressProblem(address, "http://localhost:11434/v1")}
               failed={failed}

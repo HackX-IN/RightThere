@@ -323,8 +323,8 @@ it("ends with the steps, and with the owner's next message", async () => {
   const world = await setUp([
     ask,
     async (use) => {
-      // Steps count, also when many come in one call.
-      const actions = Array(MAX_SCREEN_STEPS / 5).fill({ action: "cursor_position" });
+      // Steps count, also when many come in one call, and so does the picture at the end of each.
+      const actions = Array(MAX_SCREEN_STEPS / 5 - 1).fill({ action: "cursor_position" });
       for (let i = 0; i < 5; i++) results.push(await use("batch", { actions }));
       results.push(await use("cursor_position"));
       await use("use_window", paint);
@@ -340,6 +340,23 @@ it("ends with the steps, and with the owner's next message", async () => {
   expect(results.at(-1)?.images).toHaveLength(1);
   await world.say("Thanks");
   expect(results.at(-1)?.text).toContain("No window is allowed");
+});
+
+it("shows the window after each action, and once after a batch", async () => {
+  const results: ToolResult[] = [];
+  const world = await setUp([
+    ask,
+    async (use) => {
+      const actions = Array(3).fill({ action: "key", text: "Down" });
+      results.push(await use("screenshot"), await use("key", { text: "Down" }));
+      results.push(await use("batch", { actions }), await use("cursor_position"));
+    },
+  ]);
+  await world.say();
+  await world.allow(true);
+  expect(results.map(({ images }) => images?.length ?? 0)).toEqual([1, 1, 1, 0]);
+  expect(results[1]?.text).toContain("Done.");
+  expect((await world.audit()).filter(({ tool }) => tool === "screenshot")).toHaveLength(3);
 });
 
 it("waits while the owner has the mouse, and goes on with the same step", async () => {

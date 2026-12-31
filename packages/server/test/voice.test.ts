@@ -70,6 +70,34 @@ it("has a paid voice say Tamil when the owner set one up, and the local one othe
   expect(asked[0]).toContain("googleapis.com");
 });
 
+it("says why ElevenLabs refuses a key, and tries a new one before it is saved", async () => {
+  const sent: (string | null)[] = [];
+  const refusing = (detail: object) =>
+    new Voices(
+      { get: () => "saved" } as unknown as Vault,
+      (async (_url: string, init: RequestInit) => {
+        sent.push(new Headers(init.headers).get("xi-api-key"));
+        return Response.json({ detail }, { status: 401 });
+      }) as unknown as typeof fetch,
+    );
+  const list = (detail: object, key?: string) => refusing(detail).list("elevenlabs", key);
+  await expect(list({ status: "missing_permissions" })).rejects.toThrow("is limited");
+  await expect(list({ status: "quota_exceeded" })).rejects.toThrow("credits");
+  await expect(list({ status: "invalid_api_key" }, "new")).rejects.toThrow("does not accept");
+  expect(sent).toEqual(["saved", "saved", "new"]);
+});
+
+it("connects to a paid voice early, without the key", async () => {
+  const fetched = vi.fn(async () => new Response(null, { status: 404 }));
+  const voices = new Voices({ get: () => "k" } as unknown as Vault, fetched as never);
+  voices.open({ kind: "system", name: "" });
+  expect(fetched).not.toHaveBeenCalled();
+  voices.open({ kind: "elevenlabs", name: "v" });
+  const [address, init] = fetched.mock.calls[0] as unknown as [string, RequestInit];
+  expect([address, init.method]).toEqual(["https://api.elevenlabs.io", "HEAD"]);
+  expect(init).not.toHaveProperty("headers");
+});
+
 it("finds the samples in a WAV file, and refuses a strange one", () => {
   const sound = { pcm: Buffer.from([1, 2, 3, 4]), rate: 16_000 };
   const file = writeWav(sound);

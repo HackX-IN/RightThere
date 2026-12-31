@@ -5,6 +5,11 @@ import { speakable } from "./voices.ts";
 /** More than this nobody wants to hear before they can answer. The rest is in the chat. */
 export const MAX_SPOKEN = 3;
 const LONGEST = 400;
+/**
+ * The start of a long first sentence, up to a comma, is spoken while the rest is still made. Signs
+ * of a link or of emphasis could be cut in two, so nothing is cut after them.
+ */
+const FIRST_WORDS = /^([^[\]()*_`|<]{12,}?[,;:]) +(?=.{12})/s;
 
 /**
  * What of a reply is read aloud: the sentences of its first paragraph. While it is still being written
@@ -15,9 +20,12 @@ export function spokenSentences(text: string, over: boolean): { said: string[]; 
   const end = start.search(/\n\s*\n|\n?```/);
   const isWhole = over || end >= 0;
   const all = (end >= 0 ? start.slice(0, end) : start).split(/(?<=[.?!।])\s+/);
+  const [cut, firstWords] = FIRST_WORDS.exec(all[0] ?? "") ?? [];
+  if (cut && firstWords) all.splice(0, 1, firstWords, (all[0] ?? "").slice(cut.length));
   if (!isWhole) all.pop();
   const said = all.map((sentence) => speakable(sentence).slice(0, LONGEST)).filter(Boolean);
-  return { said: said.slice(0, MAX_SPOKEN), over: isWhole || said.length >= MAX_SPOKEN };
+  const most = MAX_SPOKEN + (cut ? 1 : 0);
+  return { said: said.slice(0, most), over: isWhole || said.length >= most };
 }
 
 /** A reply as far as it is written. */

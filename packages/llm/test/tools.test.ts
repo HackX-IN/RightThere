@@ -49,6 +49,16 @@ test("Claude Code reaches the tools through a server that keeps strangers out", 
   expect(calls).toEqual([["lookup", { q: "[private email]" }]]);
 });
 
+test("Claude Code started ahead reaches the tools of the reply that uses it", async () => {
+  const early = lookup("early");
+  const late = lookup("late");
+  const engine = new ClaudeCliEngine({ cli: cli("fake-claude.mjs") });
+  engine.prepare({ model: "m", system: "s", tools: early.tools });
+  expect((await read(engine, late.tools, "tool")).text).toBe("Looking.\n\n401 late");
+  expect([early.calls.length, late.calls.length]).toEqual([0, 1]);
+  await engine.close();
+});
+
 test("a tool call that breaks reaches the bot as an error and ends nothing else", async () => {
   const { tools } = lookup();
   const broken = { ...tools, call: () => Promise.reject(new Error("secret detail")) };

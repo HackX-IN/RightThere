@@ -49,7 +49,7 @@ export function TalkSettings() {
         description={
           isTaken
             ? "Another program uses these keys. Choose others."
-            : `What you said is shown for a moment, then sent to the open chat. ${canEverywhere ? "Works in every program." : "Works while this page is in front."}`
+            : `What you said goes to the open chat at once. Press Esc to take it back. ${canEverywhere ? "Works in every program." : "Works while this page is in front."}`
         }
         control={
           asking ? (

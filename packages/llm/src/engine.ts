@@ -7,10 +7,13 @@ export interface Engine {
   /** Streams one reply. Aborting the signal stops the work and rejects with the abort reason. */
   run(request: EngineRequest, signal?: AbortSignal): AsyncIterable<EngineEvent>;
   /**
-   * Gets ready for a `run` with the same model, effort and system prompt that is likely to come
-   * soon, so that its first words come sooner. Costs nothing when none comes.
+   * Gets ready for a `run` with the same model, effort, system prompt and tools that is likely to
+   * come soon, so that its first words come sooner. Costs nothing when none comes. The prompt may
+   * still lack the new words.
    */
-  prepare?(request: Omit<EngineRequest, "prompt">): void;
+  prepare?(request: Omit<EngineRequest, "prompt"> & { prompt?: string }): void;
+  /** Keeps what it read last, so a question about something else in between costs the next reply time. */
+  readonly readsAhead?: boolean;
   /** Ends what `prepare` started and removes what it wrote. */
   close?(): Promise<void>;
   /** Searches the web on the owner's plan. Left out where the provider has no such thing. */
@@ -94,6 +97,8 @@ export interface EngineRequest {
   files?: Attachment[];
   /** One of the model's `efforts`. Left out, the provider decides. */
   effort?: string;
+  /** Somebody waits for the first words. A provider with a level below `effort` may use that one. */
+  hurry?: boolean;
   /**
    * Some CLIs tell the model the email of the signed-in account. It is removed from replies unless
    * this is set. Set it only when the owner alone will see the reply.

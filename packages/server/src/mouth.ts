@@ -132,8 +132,20 @@ export class Mouth {
     return this.#steps === STEPS || this.#pace < 1;
   }
 
-  /** A name that is not one of ours, such as a system voice chosen long ago, means the default. */
-  speak(name: string, text: string, signal?: AbortSignal): Promise<Sound> {
+  /** Loads the voice for an answer that comes soon. */
+  warm(): void {
+    if (!this.ready()) return;
+    this.#engine ??= this.#load(this.#files.dir);
+    // `speak` says what went wrong.
+    this.#engine.catch(() => {});
+    this.#restWhenIdle();
+  }
+
+  /**
+   * A name that is not one of ours, such as a system voice chosen long ago, means the default. In a
+   * `hurry` it takes the fewer steps, for the first words of an answer.
+   */
+  speak(name: string, text: string, signal?: AbortSignal, hurry = false): Promise<Sound> {
     if (!this.ready()) {
       return Promise.reject(
         new NotStartedError("The voice on this computer is not installed yet."),
@@ -146,7 +158,7 @@ export class Mouth {
     const run = this.#queue.then(async () => {
       signal?.throwIfAborted();
       try {
-        return await this.#say(speaker, text);
+        return await this.#say(speaker, text, hurry);
       } catch (error) {
         // The message can hold a path with the owner's name, so only the code is written down.
         const code = (error as NodeJS.ErrnoException)?.code ?? "unknown";
@@ -157,6 +169,11 @@ export class Mouth {
       }
     });
     this.#queue = run.catch(() => {});
+    this.#restWhenIdle();
+    return run;
+  }
+
+  #restWhenIdle(): void {
     clearTimeout(this.#idle);
     this.#idle = setTimeout(() => {
       this.#engine = undefined;
@@ -164,22 +181,25 @@ export class Mouth {
       this.#steps = STEPS;
     }, IDLE_MS);
     this.#idle.unref();
-    return run;
   }
 
-  async #say(speaker: number, text: string): Promise<Sound> {
+  async #say(speaker: number, text: string, hurry: boolean): Promise<Sound> {
     this.#engine ??= this.#load(this.#files.dir);
     const engine = await this.#engine;
     const lang = /\p{Script=Devanagari}/u.test(text) ? "hi" : "en";
+    const numSteps = hurry ? FEWER_STEPS : this.#steps;
     const began = performance.now();
     const { samples, sampleRate } = await engine.generateAsync({
       text: lang === "en" ? pronounce(text) : text,
       // Electron refuses memory that the engine owns.
       enableExternalBuffer: false,
-      generationConfig: { sid: speaker, speed: 1.04, numSteps: this.#steps, extra: { lang } },
+      generationConfig: { sid: speaker, speed: 1.04, numSteps, extra: { lang } },
     });
-    this.#pace = ((performance.now() - began) / 1000) * (sampleRate / Math.max(samples.length, 1));
-    if (this.#pace > IN_TIME) this.#steps = FEWER_STEPS;
+    if (numSteps === this.#steps) {
+      this.#pace =
+        ((performance.now() - began) / 1000) * (sampleRate / Math.max(samples.length, 1));
+      if (this.#pace > IN_TIME) this.#steps = FEWER_STEPS;
+    }
     const pcm = Buffer.alloc(samples.length * 2);
     for (let i = 0; i < samples.length; i++) {
       const sample = Math.max(-1, Math.min(1, samples[i] as number));

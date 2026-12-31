@@ -209,7 +209,7 @@ const TOOLS: ToolInfo[] = [
   {
     name: BATCH,
     description:
-      "Runs several actions one after the other and stops at the first that does not work or has to wait for the owner. Use it when you already know the next steps, and end with a screenshot.",
+      "Runs several actions one after the other and stops at the first that does not work or has to wait for the owner. Use it when you already know the next steps. It ends with a picture of the window.",
     inputSchema: schema({
       actions: {
         type: "array",
@@ -631,7 +631,7 @@ export class Screen implements ToolSource {
           const changed = look !== seen.look;
           grant.seen = { ...seen, look };
           return changed
-            ? "Done. The window changed. Take a screenshot to see whether it worked."
+            ? "Done. The window changed. Look at it to see whether it worked."
             : "Done. Nothing in the window looks different, so it may not have worked.";
         }
       }

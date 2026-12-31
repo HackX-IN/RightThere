@@ -55,7 +55,7 @@ function useTalk(keys: string, chat: string | undefined) {
       const { at } = talk.state();
       const isOpen = at !== "idle" && at !== "thinking" && at !== "doing" && at !== "over";
       if (isOpen && event.key === "Escape") talk.cancel();
-      else if ((at === "ready" || at === "approved") && event.key === "Enter") talk.sendNow();
+      else if (at === "approved" && event.key === "Enter") talk.sendNow();
       else return;
       // Esc and Enter mean something in the chat too.
       event.preventDefault();
@@ -313,12 +313,12 @@ function Now({
         <Card title="You said">
           <p className={WORDS}>{state.text}</p>
           <div className="mt-2.5 flex items-center justify-end gap-2">
-            <span className={`flex-1 ${QUIET}`}>Sending in a moment</span>
+            <span className={`flex-1 ${QUIET}`}>
+              Thinking
+              <Dots />
+            </span>
             <Button variant="secondary" size="sm" onClick={() => talk.cancel()}>
               Cancel
-            </Button>
-            <Button size="sm" onClick={() => talk.sendNow()}>
-              Send
             </Button>
           </div>
         </Card>

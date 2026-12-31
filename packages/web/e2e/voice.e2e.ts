@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { log, mailbox, type Options, openApp, openSettings } from "./world.ts";
+import { log, mailbox, type Options, openApp, openSettings, untilAborted } from "./world.ts";
 
 /** Stands in for the speech model, which is a large download. */
 const hearing = { ready: () => true, transcribe: async () => "Which train should I take?" };
@@ -94,18 +94,27 @@ async function withTalk(words: string[], options: Options = {}) {
   return { ...app, panel, talk, times };
 }
 
-it("holding the keys asks a question aloud, and Esc keeps it from being sent", async () => {
-  const { page, panel, talk, api, ids } = await withTalk(["Never mind this one", "What is next?"]);
+it("holding the keys asks a question aloud, and Esc takes it back", async () => {
+  let calls = 0;
+  const { page, panel, talk, api, ids } = await withTalk(["Never mind this one", "What is next?"], {
+    reply: async function* (_, signal) {
+      if (calls++ === 0) await untilAborted(signal);
+      yield "You have two meetings. The first is at three.\n\nThe whole list.";
+    },
+  });
   const threadId = ids.Kit?.threadId ?? "";
   await talk();
   await panel.getByText("Never mind this one").waitFor();
   await page.keyboard.press("Escape");
   await expect.poll(() => panel.count()).toBe(0);
-  await page.waitForTimeout(3_000);
-  expect((await api.messages.list({ threadId })).messages).toEqual([]);
+  const statuses = async () =>
+    (await api.messages.list({ threadId })).messages.map(({ author, status }) => [author, status]);
+  await expect.poll(statuses).toEqual([
+    ["owner", "done"],
+    ["bot", "stopped"],
+  ]);
 
   await talk();
-  await panel.getByRole("button", { name: "Send", exact: true }).click();
   await log(page).getByText("What is next?").waitFor();
   await panel.getByText("You have two meetings.").waitFor();
   await log(page).getByText("The whole list.").waitFor();

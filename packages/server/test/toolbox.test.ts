@@ -816,3 +816,65 @@ it("answers the accounts from what it heard last, and says when they changed", a
   );
   vi.useRealTimers();
 });
+
+it("does nothing but look while the owner can still take spoken words back", async () => {
+  const world = await setup("mark", { to: "a" });
+  const { api, engine, source, offered, threadId, id } = world;
+  offered.push({ ...LOOK, name: "mark", description: "Marks." });
+  await api.tools.refresh({ id });
+  await api.tools.setRule({ id, tool: "mark", rule: "allow" });
+
+  await api.voice.ask({ threadId, text: "Mark it" });
+  await vi.waitFor(() => expect(engine.requests).toHaveLength(1));
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  expect(source.call).not.toHaveBeenCalled();
+  await api.voice.stop({ threadId });
+  await world.settled(threadId);
+  expect(source.call).not.toHaveBeenCalled();
+
+  const took: number[] = [];
+  engine.script = async function* ({ tools }) {
+    for (const name of ["mail_look", "mail_mark"]) {
+      const from = Date.now();
+      await tools?.call(name, { to: "a" });
+      took.push(Date.now() - from);
+    }
+    yield "Done.";
+  };
+  await api.voice.ask({ threadId, text: "Mark it" });
+  await world.settled(threadId);
+  expect(took[0]).toBeLessThan(500);
+  expect(took[1]).toBeGreaterThan(2_500);
+  expect(vi.mocked(source.call).mock.calls.map(([name]) => name)).toEqual(["look", "mark"]);
+}, 10_000);
+
+it("readies exactly the reply that spoken words will ask for", async () => {
+  const { api, engine, threadId } = await setup("look", { to: "a" });
+  const prepare = vi.fn();
+  Object.assign(engine, { prepare });
+  await api.voice.prepare({ threadId });
+  await api.voice.ask({ threadId, text: "What is next?" });
+  await vi.waitFor(() => expect(engine.requests).toHaveLength(1));
+  const same = ({ model, effort, system, tools }: (typeof engine.requests)[number]) => ({
+    ...{ model, effort, system, specs: tools?.specs },
+  });
+  expect(same(prepare.mock.calls[0]?.[0])).toEqual(same(engine.requests[0] as never));
+  expect((await api.messages.list({ threadId })).messages).toHaveLength(2);
+});
+
+it("lets a model think least for spoken words, unless the owner chose how long", async () => {
+  const { api, engine, threadId, botId } = await setup("look", { to: "a" });
+  const said = async (text: string, spoken = true) => {
+    const count = engine.requests.length;
+    if (spoken) await api.voice.ask({ threadId, text });
+    else await api.messages.send({ threadId, text });
+    const is = ({ prompt }: { prompt: string }) => prompt.includes(text);
+    await vi.waitFor(() => expect(engine.requests.slice(count).some(is)).toBe(true));
+    const { effort, hurry } = engine.requests.slice(count).find(is) ?? {};
+    return [effort, hurry];
+  };
+  expect(await said("Written", false)).toEqual([undefined, undefined]);
+  expect(await said("Aloud")).toEqual(["low", true]);
+  await api.bots.update({ id: botId, effort: "high" });
+  expect(await said("Once more")).toEqual(["high", false]);
+});

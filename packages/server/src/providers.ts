@@ -49,6 +49,7 @@ export function createEngines(vault: Vault): Record<string, Engine> {
     openrouter: openAiLike("openrouter", "https://openrouter.ai/api/v1", {
       checkPath: "/key",
       accepts: openRouterAccepts,
+      efforts: openRouterEfforts,
       // Otherwise OpenRouter may fall back to reading the PDF itself, for a fee on each page.
       pdfOptions: { plugins: [{ id: "file-parser", pdf: { engine: "native" } }] },
     }),
@@ -58,6 +59,18 @@ export function createEngines(vault: Vault): Record<string, Engine> {
       baseUrl: () => localAddress(vault.get(LOCAL_ADDRESS) ?? ""),
       key: key("local"),
       needsKey: false,
+      mayBeOllama: true,
+      readsAhead: true,
+      accepts: (_model, { capabilities }) =>
+        Array.isArray(capabilities)
+          ? capabilities.includes("vision")
+            ? ["image"]
+            : []
+          : undefined,
+      efforts: ({ capabilities }) =>
+        Array.isArray(capabilities) && capabilities.includes("thinking")
+          ? OLLAMA_EFFORTS
+          : undefined,
       // A home computer can take minutes to load a model or read a long chat.
       idleTimeoutMs: 10 * 60_000,
     }),
@@ -75,6 +88,16 @@ export function openAiAccepts(model: string): Accepts[] | undefined {
   return /^(gpt-(4o|4\.1|4-turbo|[56])|o1|o3|o4-mini)(?![0-9a-z])/.test(model)
     ? ["image", "pdf"]
     : undefined;
+}
+
+/** https://docs.ollama.com/api/openai-compatibility */
+const OLLAMA_EFFORTS = ["none", "low", "medium", "high"];
+
+function openRouterEfforts({ reasoning }: Record<string, unknown>): string[] | undefined {
+  const efforts = (reasoning as { supported_efforts?: unknown } | null | undefined)
+    ?.supported_efforts;
+  // The least first, as the other providers list them.
+  return Array.isArray(efforts) ? efforts.toReversed() : undefined;
 }
 
 function openRouterAccepts(

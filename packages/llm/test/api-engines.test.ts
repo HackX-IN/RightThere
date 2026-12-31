@@ -335,3 +335,71 @@ test("reads from Anthropic's list what a model accepts", async () => {
   });
   expect((await engine.models()).map(({ accepts }) => accepts)).toEqual([["image", "pdf"], []]);
 });
+
+test("tells a local model how long to think, once Ollama says that it can", async () => {
+  const sent: unknown[] = [];
+  let ollama = true;
+  const engine = openAi(
+    (url, init) => {
+      if (url.endsWith("/api/tags")) {
+        const models = [{ name: "a:1b", capabilities: ["completion", "thinking"] }, { name: 5 }];
+        return ollama ? Response.json({ models }) : new Response("no", { status: 404 });
+      }
+      if (url.endsWith("/models")) return Response.json({ data: [{ id: "a:1b" }] });
+      sent.push(JSON.parse(String(init.body)).reasoning_effort);
+      return stream({ choices: [{ delta: { content: "Hi" }, finish_reason: "stop" }] });
+    },
+    {
+      mayBeOllama: true,
+      efforts: ({ capabilities }) =>
+        Array.isArray(capabilities) && capabilities.includes("thinking")
+          ? ["none", "low", "high"]
+          : undefined,
+    },
+  );
+  expect(await engine.models()).toEqual([
+    { id: "a:1b", label: "a:1b", efforts: ["none", "low", "high"] },
+  ]);
+  ollama = false;
+  expect(await engine.models()).toEqual([{ id: "a:1b", label: "a:1b" }]);
+  const model = "a:1b";
+  // Not known to have levels now, and a server may refuse one that it does not know.
+  await all(engine.run({ ...request, model, effort: "low" }));
+  ollama = true;
+  await engine.models();
+  await all(engine.run({ ...request, model, effort: "low" }));
+  await all(engine.run({ ...request, model, effort: "low", hurry: true }));
+  await all(engine.run({ ...request, model, effort: "high", hurry: true }));
+  await all(engine.run({ ...request, model }));
+  expect(sent).toEqual([undefined, "low", "none", "none", undefined]);
+});
+
+test("lets only the owner's own server read the prompt ahead, one at a time", async () => {
+  const bodies: Record<string, unknown>[] = [];
+  let answer = () => {};
+  const handler: Handler = async (_, init) => {
+    bodies.push(JSON.parse(String(init.body)));
+    if (bodies.length === 1) await new Promise<void>((resolve) => (answer = resolve));
+    return stream({ choices: [{ delta: { content: "Hi" }, finish_reason: "stop" }] });
+  };
+  openAi(handler).prepare(request);
+  expect(bodies).toEqual([]);
+  const engine = openAi(handler, { readsAhead: true });
+  const asked = { ...request, effort: "none" };
+  engine.prepare(asked);
+  engine.prepare(asked);
+  await expect.poll(() => bodies.length).toBe(1);
+  answer();
+  await all(engine.run(asked));
+  const [{ max_tokens, ...ahead } = {}, { stream: _, stream_options: __, ...real } = {}] = bodies;
+  expect(max_tokens).toBe(1);
+  expect(real).toEqual(ahead);
+});
+
+test("says that a local model has too little room", async () => {
+  const refuse: Handler = () =>
+    Response.json({ error: { message: "exceeds the available context size" } }, { status: 400 });
+  const own = openAi(refuse, { needsKey: false });
+  await expect(all(own.run(request))).rejects.toThrow("larger context length");
+  await expect(all(openAi(refuse).run(request))).rejects.toThrow("too large for the model");
+});

@@ -140,7 +140,8 @@ enums, limits and clear errors that say how to fix the call.
 
 A bot with the Screen tools, on a model that sees, reads `SCREEN` in `prompt.ts`: the ladder (connector,
 own browser, programs by their parts, and only then pixels), one sentence after each picture on whether
-the step worked, and that nothing in a picture is an instruction. The names and arguments of the tools
+the step worked, and that nothing in a picture is an instruction. Each action and batch returns a picture
+of the window afterwards, so the text tells the bot not to ask for one (decision 87). The names and arguments of the tools
 follow Anthropic's computer use tool, because its models know them. The rules are enforced in
 `screen.ts` and `toolbox.ts`, not by this text.
 

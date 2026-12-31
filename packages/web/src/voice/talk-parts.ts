@@ -15,6 +15,11 @@ export function talkParts(chat: () => string | undefined): TalkParts {
   let asked: string | undefined;
   return {
     record,
+    prepare: () => {
+      const threadId = chat();
+      // Without it the answer only comes later.
+      if (threadId) api.voice.prepare({ threadId }).catch(() => {});
+    },
     hear: (audio, over, signal) =>
       api.voice
         .hear({ audio, ...(over && { over }) }, { signal })

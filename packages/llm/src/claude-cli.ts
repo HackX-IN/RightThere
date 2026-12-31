@@ -14,9 +14,18 @@ import {
   type FoundOnWeb,
   isEffort,
   type ModelInfo,
+  type Tools,
 } from "./engine.ts";
 import { claudeContent } from "./files.ts";
-import { asObject, count, isMissingFile, PARAGRAPH, parseObject, withoutEmails } from "./parse.ts";
+import {
+  asObject,
+  count,
+  isMissingFile,
+  PARAGRAPH,
+  parseObject,
+  TOOL_FAILED,
+  withoutEmails,
+} from "./parse.ts";
 import { EmailRedactor, withoutAccount } from "./redact.ts";
 import { startToolServer, type ToolServer } from "./tool-server.ts";
 
@@ -145,7 +154,10 @@ export class ClaudeCliEngine implements Engine {
   prepare(request: Omit<EngineRequest, "prompt">): void {
     const key = spareKey(request);
     const cli = this.#findCli();
-    if (!cli || !key || this.#spares.has(key) || this.#spares.size >= MAX_SPARES) return;
+    if (!cli || !key || this.#spares.has(key)) return;
+    // The newest is the likeliest to be used.
+    const [oldest] = this.#spares.keys();
+    if (oldest && this.#spares.size >= MAX_SPARES) void this.#drop(oldest);
     const ready = this.#startAhead(cli, { ...request, prompt: "" });
     const timer = setTimeout(() => void this.#drop(key), SPARE_MS);
     timer.unref();
@@ -164,11 +176,21 @@ export class ClaudeCliEngine implements Engine {
     await mkdir(cwd);
     const system = request.revealAccountEmail ? request.system : request.system + EMAIL_RULE;
     await writeFile(systemFile, system, { mode: 0o600 });
-    const child = startCli(cli, claudeArgs(request, systemFile), { cwd, env: this.#env() });
-    // Listened to from now on: an error that nobody hears would end the whole server.
-    child.once("error", () => {});
-    child.stdin.on("error", () => {});
-    return { folder, child };
+    const toolbox = request.tools?.specs.length
+      ? await offerTools(folder, request.tools.specs)
+      : undefined;
+    try {
+      const args = claudeArgs(request, systemFile, toolbox?.mcpFile);
+      const child = startCli(cli, args, { cwd, env: this.#env() });
+      // Listened to from now on: an error that nobody hears would end the whole server.
+      child.once("error", () => {});
+      child.stdin.on("error", () => {});
+      return { folder, child, ...(toolbox && { toolbox }) };
+    } catch (error) {
+      toolbox?.server.close();
+      await removeFolder(folder);
+      throw error;
+    }
   }
 
   async #drop(key: string): Promise<void> {
@@ -177,6 +199,7 @@ export class ClaudeCliEngine implements Engine {
     clearTimeout(spare?.timer);
     const ready = await spare?.ready.catch(() => undefined);
     if (!ready) return;
+    ready.toolbox?.server.close();
     await stopCli(ready.child);
     await removeFolder(ready.folder);
   }
@@ -191,6 +214,7 @@ export class ClaudeCliEngine implements Engine {
     const ready = await spare.ready.catch(() => undefined);
     if (!ready) return undefined;
     if (ready.child.exitCode === null && ready.child.signalCode === null) return ready;
+    ready.toolbox?.server.close();
     await removeFolder(ready.folder);
     return undefined;
   }
@@ -206,7 +230,7 @@ export class ClaudeCliEngine implements Engine {
     const folder = spare?.folder ?? (await mkdtemp(join(tmpdir(), "rightthere-claude-")));
     let child: ReturnType<typeof startCli> | undefined = spare?.child;
     let idleTimer: NodeJS.Timeout | undefined;
-    let toolServer: ToolServer | undefined;
+    let toolbox = spare?.toolbox;
     let onAbort: (() => void) | undefined;
     try {
       const systemFile = join(folder, "system.md");
@@ -225,38 +249,25 @@ export class ClaudeCliEngine implements Engine {
       redactor.catch(() => {});
 
       let calls = 0;
-      let mcpFile: string | undefined;
       const tools = request.tools;
       if (tools?.specs.length) {
-        toolServer = await startToolServer({
-          specs: tools.specs,
-          call: async (name, input) => {
-            calls++;
-            clearTimeout(idleTimer);
-            try {
-              const filter = await redactor;
-              return await tools.call(
-                name,
-                filter ? withoutAccount(input, filter, request) : input,
-              );
-            } finally {
-              calls--;
-              restartIdleTimer();
-            }
-          },
-        });
-        // A file and not an argument, because other programs can read arguments.
-        mcpFile = join(folder, "mcp.json");
-        const { url, token } = toolServer;
-        const server = { type: "http", url, headers: { Authorization: `Bearer ${token}` } };
-        await writeFile(mcpFile, JSON.stringify({ mcpServers: { [TOOL_SERVER]: server } }), {
-          mode: 0o600,
+        toolbox ??= await offerTools(folder, tools.specs);
+        toolbox.use(async (name, input) => {
+          calls++;
+          clearTimeout(idleTimer);
+          try {
+            const filter = await redactor;
+            return await tools.call(name, filter ? withoutAccount(input, filter, request) : input);
+          } finally {
+            calls--;
+            restartIdleTimer();
+          }
         });
       }
 
       const running =
         spare?.child ??
-        startCli(cli, claudeArgs(request, systemFile, mcpFile), { cwd, env: this.#env() });
+        startCli(cli, claudeArgs(request, systemFile, toolbox?.mcpFile), { cwd, env: this.#env() });
       child = running;
       let timedOut = false;
       const restartIdleTimer = () => {
@@ -319,7 +330,7 @@ export class ClaudeCliEngine implements Engine {
     } finally {
       clearTimeout(idleTimer);
       if (onAbort) signal?.removeEventListener("abort", onAbort);
-      toolServer?.close();
+      toolbox?.server.close();
       if (child) await stopCli(child);
       await removeFolder(folder);
     }
@@ -427,14 +438,44 @@ function readSearch(stdout: string): FoundOnWeb | undefined {
 }
 
 type Spare = {
-  ready: Promise<{ folder: string; child: ReturnType<typeof startCli> }>;
+  ready: Promise<{ folder: string; child: ReturnType<typeof startCli>; toolbox?: Toolbox }>;
   timer: NodeJS.Timeout;
 };
 
-/** Only a plain question fits a CLI started ahead: tools and files change how it is started. */
+interface Toolbox {
+  server: ToolServer;
+  mcpFile: string;
+  /** Who answers the calls. Until then every call fails. */
+  use(call: Tools["call"]): void;
+}
+
+async function offerTools(folder: string, specs: Tools["specs"]): Promise<Toolbox> {
+  let answer: Tools["call"] = async () => TOOL_FAILED;
+  const server = await startToolServer({ specs, call: (name, input) => answer(name, input) });
+  // A file and not an argument, because other programs can read arguments.
+  const mcpFile = join(folder, "mcp.json");
+  const { url, token } = server;
+  const entry = { type: "http", url, headers: { Authorization: `Bearer ${token}` } };
+  try {
+    await writeFile(mcpFile, JSON.stringify({ mcpServers: { [TOOL_SERVER]: entry } }), {
+      mode: 0o600,
+    });
+  } catch (error) {
+    server.close();
+    throw error;
+  }
+  return {
+    ...{ server, mcpFile },
+    use: (call) => {
+      answer = call;
+    },
+  };
+}
+
+/** Files change how a CLI is started, so one that was started ahead does not fit them. */
 function spareKey({ model, effort, system, tools, files, revealAccountEmail }: SpareRequest) {
-  if (tools?.specs.length || files?.length) return undefined;
-  return JSON.stringify([model, effort, revealAccountEmail, system]);
+  if (files?.length) return undefined;
+  return JSON.stringify([model, effort, revealAccountEmail, system, tools?.specs ?? []]);
 }
 type SpareRequest = Omit<EngineRequest, "prompt">;
 

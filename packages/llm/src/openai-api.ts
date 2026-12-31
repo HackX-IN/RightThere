@@ -8,6 +8,7 @@ import {
   type EngineEvent,
   type EngineRequest,
   type EngineStatus,
+  isEffort,
   type ModelInfo,
   PDF_TYPE,
 } from "./engine.ts";
@@ -42,6 +43,12 @@ export interface OpenAiApiOptions {
   notChat?: RegExp;
   /** What a model takes besides text, from its entry in `/models`. Undefined when nobody knows. */
   accepts?: (id: string, entry: Record<string, unknown>) => Accepts[] | undefined;
+  /** How long a model can be told to think, from the same entry. Undefined when nobody knows. */
+  efforts?: (entry: Record<string, unknown>) => string[] | undefined;
+  /** Asks the server for Ollama's own list too, whose entries say what each model can do. */
+  mayBeOllama?: boolean;
+  /** Reads the prompt while the owner still speaks. Not for providers that bill it. */
+  readsAhead?: boolean;
   /** Added to a request that holds a PDF. */
   pdfOptions?: Record<string, unknown>;
   idleTimeoutMs?: number;
@@ -53,10 +60,15 @@ export interface OpenAiApiOptions {
 /** Any provider with OpenAI's chat completions API: OpenAI, Gemini, OpenRouter or a local server. */
 export class OpenAiApiEngine implements Engine {
   readonly id: string;
+  readonly readsAhead: boolean;
   readonly #options: OpenAiApiOptions;
+  #reading = false;
+  /** The levels of each model. Loaded once, because a server may refuse one that it does not know. */
+  #levels: Map<string, string[]> | undefined;
 
   constructor(options: OpenAiApiOptions) {
     this.id = options.id;
+    this.readsAhead = options.readsAhead ?? false;
     this.#options = options;
   }
 
@@ -79,21 +91,92 @@ export class OpenAiApiEngine implements Engine {
   }
 
   async models(signal?: AbortSignal): Promise<ModelInfo[]> {
-    const response = await this.#request("/models", checkSignal(signal));
+    const [response, abilities] = await Promise.all([
+      this.#request("/models", checkSignal(signal)),
+      this.#options.mayBeOllama ? this.#abilities(checkSignal(signal)) : undefined,
+    ]);
     const { data } = asObject(await response.json()) ?? {};
     if (!Array.isArray(data)) return [];
-    return data
-      .flatMap((item) => {
-        const entry = asObject(item) ?? {};
-        const { id, name } = entry;
+    const models = data
+      .flatMap((item): ModelInfo[] => {
+        const listed = asObject(item) ?? {};
+        const { id, name } = listed;
         if (typeof id !== "string") return [];
+        const entry = { ...listed, ...abilities?.get(id) };
         const short = id.replace(/^models\//, "");
         const accepts = this.#options.accepts?.(short, entry);
         const label = typeof name === "string" ? name : short;
-        return [{ id: short, label, ...(accepts && { accepts }) }];
+        const efforts = this.#options.efforts?.(entry)?.filter(isEffort) ?? [];
+        return [
+          {
+            ...{ id: short, label },
+            ...(accepts && { accepts }),
+            ...(efforts.length > 0 && { efforts }),
+          },
+        ];
       })
       .filter(({ id }) => !NOT_CHAT.test(id) && !this.#options.notChat?.test(id))
       .sort((a, b) => a.label.localeCompare(b.label));
+    this.#levels = new Map(models.map(({ id, efforts = [] }) => [id, efforts]));
+    return models;
+  }
+
+  /**
+   * A home computer reads a prompt slowly, but keeps what it has read. So it reads all but the new
+   * words while the owner still speaks. Only for the owner's own server, where this costs nothing.
+   */
+  prepare(request: Omit<EngineRequest, "prompt"> & { prompt?: string }): void {
+    if (!this.readsAhead || this.#reading || request.files?.length) return;
+    const messages = firstMessages({ ...request, prompt: request.prompt ?? "" });
+    const late = AbortSignal.timeout(this.#options.idleTimeoutMs ?? DEFAULT_IDLE_TIMEOUT_MS);
+    this.#reading = true;
+    void this.#level(request, late)
+      .then((level) =>
+        this.#request("/chat/completions", late, {
+          ...asked(request, messages, level),
+          max_tokens: 1,
+        }),
+      )
+      .then((response) => response.arrayBuffer())
+      // The reply itself will say what is wrong.
+      .catch(() => {})
+      .finally(() => {
+        this.#reading = false;
+      });
+  }
+
+  async #level(
+    { model, effort, hurry }: Omit<EngineRequest, "prompt">,
+    signal?: AbortSignal,
+  ): Promise<string | undefined> {
+    if (!effort || !this.#options.efforts) return undefined;
+    // Without the list the reply still comes, only later.
+    if (!this.#levels?.has(model)) await this.models(signal).catch(() => {});
+    const levels = this.#levels?.get(model) ?? [];
+    return levels.find((one) => one === effort || (hurry && one === "none"));
+  }
+
+  /** Other local servers do not have this list, and then nothing more is known. */
+  async #abilities(signal: AbortSignal): Promise<Map<string, Record<string, unknown>>> {
+    const found = new Map<string, Record<string, unknown>>();
+    const { baseUrl, key, fetch: send = fetch } = this.#options;
+    const secret = key();
+    try {
+      const response = await send(new URL("/api/tags", baseUrl()), {
+        headers: { ...(secret && { authorization: `Bearer ${secret}` }) },
+        redirect: "error",
+        signal,
+      });
+      const { models } = asObject(await response.json()) ?? {};
+      for (const item of Array.isArray(models) ? models : []) {
+        const entry = asObject(item);
+        if (typeof entry?.name !== "string") continue;
+        found.set(entry.name, { capabilities: entry.capabilities });
+      }
+    } catch {
+      // The other list is enough to chat.
+    }
+    return found;
   }
 
   async *run(request: EngineRequest, signal?: AbortSignal): AsyncGenerator<EngineEvent> {
@@ -108,30 +191,21 @@ export class OpenAiApiEngine implements Engine {
     const tools = request.tools?.specs.length ? request.tools : undefined;
     const withFiles = Boolean(request.files?.length);
     const withPdf = request.files?.some(({ type }) => type === PDF_TYPE);
-    const messages: object[] = [
-      { role: "system", content: request.system },
-      { role: "user", content: openAiContent(request) },
-    ];
+    const messages = firstMessages(request);
     const pictures: { content: object[] }[] = [];
     const total = { inputTokens: 0, outputTokens: 0 };
     let wrote = false;
     try {
+      const level = await this.#level(request, signal);
       for (let round = 0; round < MAX_ROUNDS; round++) {
         restartTimer();
         const response = await this.#request(
           "/chat/completions",
           signal ? AbortSignal.any([signal, idle.signal]) : idle.signal,
           {
-            model: request.model,
+            ...asked(request, messages, level),
             stream: true,
             stream_options: { include_usage: true },
-            messages,
-            ...(tools && {
-              tools: tools.specs.map(({ name, description, inputSchema }) => ({
-                type: "function",
-                function: { name, description, parameters: inputSchema },
-              })),
-            }),
             ...(withPdf && this.#options.pdfOptions),
           },
           withFiles || pictures.length > 0,
@@ -187,12 +261,12 @@ export class OpenAiApiEngine implements Engine {
           tool_calls: [...calls.values()],
         });
         const seen: object[] = [];
-        const asked = [...calls.values()].map(({ id, function: { name, arguments: given } }) => ({
+        const wanted = [...calls.values()].map(({ id, function: { name, arguments: given } }) => ({
           ...{ id, name },
           input: given ? parseObject(given) : {},
         }));
-        const answers = await runCalls(tools, asked, signal);
-        for (const [at, { id, name }] of asked.entries()) {
+        const answers = await runCalls(tools, wanted, signal);
+        for (const [at, { id, name }] of wanted.entries()) {
           const { text, images = [] }: ToolResult = answers[at] ?? TOOL_FAILED;
           messages.push({ role: "tool", tool_call_id: id, content: text });
           for (const image of images) {
@@ -253,7 +327,10 @@ export class OpenAiApiEngine implements Engine {
       response = await ask();
     }
     if (response.ok) return response;
-    await response.body?.cancel();
+    const isTooLong =
+      response.status === 400 && TOO_LONG.test(await response.text().catch(() => ""));
+    if (isTooLong) throw new EngineError("failed", needsKey ? TOO_LARGE : NO_ROOM, true);
+    if (!response.bodyUsed) await response.body?.cancel();
     // Gemini answers 400 to a wrong key, and these plain reads have nothing else to get wrong.
     throw httpError(!body && response.status === 400 ? 401 : response.status, withFiles);
   }
@@ -312,6 +389,34 @@ function collectCalls(calls: Map<number, ToolCall>, pieces: unknown[]): void {
   }
 }
 
+const firstMessages = (request: EngineRequest): object[] => [
+  { role: "system", content: request.system },
+  { role: "user", content: openAiContent(request) },
+];
+
+/** The same in both calls, or the server could not use what it has read. */
+const asked = (
+  { model, tools }: Omit<EngineRequest, "prompt">,
+  messages: object[],
+  level?: string,
+) => ({
+  model,
+  messages,
+  ...(tools?.specs.length && {
+    tools: tools.specs.map(({ name, description, inputSchema }) => ({
+      type: "function",
+      function: { name, description, parameters: inputSchema },
+    })),
+  }),
+  ...(level && { reasoning_effort: level }),
+});
+
+/** How servers say that a request does not fit: "exceeds the available context size", for example. */
+const TOO_LONG = /context (size|length|window)|prompt is too long|too many tokens/i;
+const TOO_LARGE = "This chat or its files are too large for the model.";
+const NO_ROOM =
+  "This chat is too long for the room that the model has. Set a larger context length in your model server, such as 32,000.";
+
 const NOT_CHAT =
   /embed|tts|whisper|dall-e|image|imagen|veo|sora|audio|realtime|moderation|transcribe|davinci|babbage|aqa/i;
 
@@ -332,7 +437,7 @@ export function httpError(status: number | undefined, withFiles = false): Engine
     return new EngineError("failed", "The provider does not know this model.", true);
   }
   if (status === 413) {
-    return new EngineError("failed", "This chat or its files are too large for the model.", true);
+    return new EngineError("failed", TOO_LARGE, true);
   }
   if (status !== undefined && status >= 500) {
     const problem = `The provider has a problem right now (${status}). Try again in a moment.`;

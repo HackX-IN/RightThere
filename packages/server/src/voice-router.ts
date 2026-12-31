@@ -4,7 +4,7 @@ import { z } from "zod";
 import { allWritten, isOwnVoice, MAX_SPOKEN, saysStop, sentenceOf } from "./aloud.ts";
 import { listenFields, meetingFields } from "./meetings.ts";
 import { base, id, requireRow, type Services } from "./rpc.ts";
-import { bots, messages } from "./schema.ts";
+import { bots, messages, type Voice } from "./schema.ts";
 import { ANSWER_MS, readVoiceLimit, saveVoiceLimit } from "./voice-approvals.ts";
 import { readVoice, secondsOf, writeDown } from "./voice-message.ts";
 import { voiceLimit } from "./voice-tiers.ts";
@@ -43,11 +43,15 @@ export const voiceRoutes = {
   stopDownload: base.input(model).handler(({ context: { ears, mouth }, input }) => {
     (input.model === "hearing" ? ears : mouth).stopDownload();
   }),
-  setKey: base.input(z.object({ key })).handler(({ context: { vault, events }, input }) => {
-    if (input.key) vault.set(ELEVENLABS_KEY, input.key);
-    else vault.delete(ELEVENLABS_KEY);
-    events.changed();
-  }),
+  setKey: base
+    .input(z.object({ key }))
+    .handler(async ({ context: { vault, events, voices }, input }) => {
+      if (input.key) {
+        await voices.list("elevenlabs", input.key);
+        vault.set(ELEVENLABS_KEY, input.key);
+      } else vault.delete(ELEVENLABS_KEY);
+      events.changed();
+    }),
   list: base
     .input(z.object({ kind: z.enum(["elevenlabs", "gemini"]) }))
     .handler(({ context: { voices }, input }) => voices.list(input.kind)),
@@ -56,6 +60,14 @@ export const voiceRoutes = {
     const sound = await voices.speak(input, "Hi! I'm right there. How do I sound?", signal);
     return new File([new Uint8Array(writeWav(sound))], "voice.wav", { type: "audio/wav" });
   }),
+  /** The owner began to speak, so everything that the answer needs is loaded meanwhile. */
+  prepare: base
+    .input(z.object({ threadId: id }))
+    .handler(async ({ context: { ears, mouth, chat }, input }) => {
+      ears.warm();
+      mouth.warm();
+      await chat.prepareReply(input.threadId);
+    }),
   /**
    * What the owner said while they held the key. Only the words come back: the sound is not stored, and
    * nothing is sent or approved by this.
@@ -94,7 +106,11 @@ export const voiceRoutes = {
     .input(
       z.object({
         messageId: z.int().positive(),
-        sentence: z.int().min(0).max(MAX_SPOKEN),
+        // One more, because a long first sentence is said in two parts.
+        sentence: z
+          .int()
+          .min(0)
+          .max(MAX_SPOKEN + 1),
         /** The page has begun with a voice of the system, and one reply has one voice. */
         plain: z.boolean().optional(),
       }),
@@ -104,10 +120,16 @@ export const voiceRoutes = {
       const message = requireRow(db.select().from(messages).where(where).get());
       const over = AbortSignal.any([AbortSignal.timeout(WAIT_MS), ...(signal ? [signal] : [])]);
       const parts = { events, written: chat.written };
+      const isFirst = input.sentence === 0;
+      const voice = voiceOf(db, message.botId);
+      if (isFirst && !input.plain) voices.open(voice);
       const text = await sentenceOf(parts, message.id, input.sentence, over);
       if (!text) return null;
       if (input.plain) return { text };
-      return { text, ...(await soundOf({ db, voices }, message.botId, text, signal)) };
+      return {
+        text,
+        ...(await soundOf(voices, voice, text, signal, isFirst)),
+      };
     }),
   /** The replies of the bots that these replies handed over to, once these are written. */
   handedOver: base
@@ -144,7 +166,7 @@ export const voiceRoutes = {
       if (!text) throw new ORPCError("CONFLICT", { message: "This is no longer waiting." });
       const where = eq(messages.id, input.messageId);
       const { botId } = requireRow(context.db.select().from(messages).where(where).get());
-      return { text, ...(await soundOf(context, botId, text, signal)) };
+      return { text, ...(await soundOf(context.voices, voiceOf(context.db, botId), text, signal)) };
     }),
   /** The page read all of it aloud. The time to answer starts now. */
   readToEnd: base
@@ -209,15 +231,20 @@ export const voiceRoutes = {
 
 const NOT_DONE = `Nothing was done. An approval by voice counts for ${ANSWER_MS / 1000} seconds and only for what was read aloud.`;
 
+function voiceOf(db: Services["db"], botId: string | null): Voice {
+  const bot = botId ? db.select().from(bots).where(eq(bots.id, botId)).get() : undefined;
+  return bot?.voice ?? { kind: "system", name: "" };
+}
+
 /** Nothing when a voice of the system has to say it. */
 async function soundOf(
-  { db, voices }: Pick<Services, "db" | "voices">,
-  botId: string | null,
+  voices: Services["voices"],
+  voice: Voice,
   text: string,
   signal: AbortSignal | undefined,
+  hurry = false,
 ): Promise<{ sound?: File }> {
-  const bot = botId ? db.select().from(bots).where(eq(bots.id, botId)).get() : undefined;
-  const sound = await voices.soon(bot?.voice ?? { kind: "system", name: "" }, text, signal);
+  const sound = await voices.soon(voice, text, signal, hurry);
   if (!sound) return {};
   const file = new File([new Uint8Array(writeWav(sound))], "reply.wav", { type: "audio/wav" });
   return { sound: file };

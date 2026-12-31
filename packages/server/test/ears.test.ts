@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, truncateSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { Ears, isIndian } from "../src/ears.ts";
+import { believed, Ears, isIndian } from "../src/ears.ts";
 
 let dir: string;
 beforeEach(() => {
@@ -52,4 +52,16 @@ it("counts a speech model that was cut short as missing, and fetches only that f
   expect(asked).toEqual(["decoder.int8.onnx"]);
   expect(ears.state()).toMatchObject({ ready: false, loading: false });
   expect(ears.state().problem).toMatch(/did not finish/);
+});
+
+it("believes the English model when it is sure, and the Indian one otherwise", () => {
+  const wrote = (text: string, ...ys_log_probs: number[]) => ({ text, ys_log_probs });
+  const english = "What is the capital of India?";
+  expect(believed(wrote(english, -0.05, -0.1), wrote("وتزذكابي التف اننديا"))).toBe(english);
+  expect(believed(wrote("Barat Kirajdanika.", -0.3, -0.6), wrote("भारत की राजधानी"))).toBe(
+    "भारत की राजधानी",
+  );
+  expect(believed(wrote("Ruko.", -0.05), wrote("रुको"))).toBe("रुको");
+  expect(believed(wrote(""), wrote("stap."))).toBe("stap.");
+  expect(believed(wrote(""), wrote("。"))).toBe("");
 });

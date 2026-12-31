@@ -102,6 +102,9 @@ const MODELS_FOR_MS = 5 * 60_000;
 const MODELS_MS = 15_000;
 
 type Message = typeof messages.$inferSelect;
+/** What a reply is made for. It may not be in the database yet. */
+type ReplyTo = Pick<Message, "id" | "threadId" | "botId" | "via">;
+const PREPARE_MS = 10_000;
 type Bot = typeof bots.$inferSelect;
 type FileInfo = ReturnType<typeof filesOf>[number];
 type Past = { id: number; from: string; text: string; files: FileInfo[] };
@@ -287,7 +290,7 @@ export class Chat {
     if (!bot) return false;
     return this.#think(
       ...([bot, STOP_SYSTEM, outside("owner's words", text)] as const),
-      ...([signal ? AbortSignal.any([signal, late]) : late, undefined, "low"] as const),
+      ...([signal ? AbortSignal.any([signal, late]) : late, undefined, true] as const),
     ).then(
       (answer) => saysYes(withoutThinking(answer)),
       () => false,
@@ -310,13 +313,15 @@ export class Chat {
     const about = `${outside("owner's message", first.text.slice(0, 2_000))}
 ${outside("reply", reply.slice(0, 2_000))}`;
     const late = AbortSignal.timeout(TITLE_MS);
-    this.#think(bot, TITLE_SYSTEM, about, late, undefined, "low").then(
+    this.#think(bot, TITLE_SYSTEM, about, late, undefined, true).then(
       (answer) => {
         const title = nameIn(answer);
         if (!title || this.#closed) return;
         // Unless the owner has named it, or changed what they asked, meanwhile.
         this.#db.update(threads).set({ title }).where(isStill).run();
         this.#named.set(threadId, title);
+        // The name pushed the chat out of what the model has read.
+        if (this.#engines[bot.engine]?.readsAhead) this.prepareReply(threadId).catch(() => {});
         this.#events.changed(threadId);
       },
       () => {},
@@ -346,7 +351,26 @@ ${outside("reply", reply.slice(0, 2_000))}`;
   /** A spoken question with these instructions is likely soon, so the model is readied. */
   prepare(botId: string, system: string): void {
     const bot = this.#db.select().from(bots).where(eq(bots.id, botId)).get();
-    if (bot) this.#engines[bot.engine]?.prepare?.({ model: bot.model, system, effort: "low" });
+    const quick = { effort: "low", hurry: true };
+    if (bot) this.#engines[bot.engine]?.prepare?.({ model: bot.model, system, ...quick });
+  }
+
+  /** The owner is speaking now: what their next message in this chat needs is readied. */
+  async prepareReply(threadId: string): Promise<void> {
+    const members = this.#members(threadId);
+    const last = this.#db
+      .select({ botId: messages.botId })
+      .from(messages)
+      .where(and(eq(messages.threadId, threadId), eq(messages.author, "bot")))
+      .orderBy(desc(messages.id))
+      .limit(1)
+      .get();
+    const bot = members.find(({ id }) => id === last?.botId) ?? members[0];
+    const engine = bot && this.#engines[bot.engine];
+    if (!bot || !engine?.prepare) return;
+    const next = { id: Number.MAX_SAFE_INTEGER, threadId, botId: bot.id, via: "voice" as const };
+    const { request } = await this.#requestFor(next, bot, AbortSignal.timeout(PREPARE_MS));
+    engine.prepare(request);
   }
 
   /** Work that is no message. What it used still counts. */
@@ -356,11 +380,16 @@ ${outside("reply", reply.slice(0, 2_000))}`;
     prompt: string,
     signal: AbortSignal,
     spoken?: (text: string) => void,
-    effort = spoken && "low",
+    isQuick = spoken !== undefined,
   ): Promise<string> {
     let text = "";
     // Somebody is waiting to hear a spoken answer, so it is not thought about for long.
-    const request = { model: bot.model, system, prompt, ...(effort && { effort }) };
+    const request = {
+      model: bot.model,
+      system,
+      prompt,
+      ...(isQuick && { effort: "low", hurry: true }),
+    };
     for await (const event of this.#engines[bot.engine]?.run(request, signal) ?? []) {
       if (event.type === "text") {
         text += event.text;
@@ -748,6 +777,81 @@ ${outside("reply", reply.slice(0, 2_000))}`;
     }
   }
 
+  /** What a bot is asked for one reply: the prompt, the tools and the model that suits them. */
+  async #requestFor(
+    message: ReplyTo,
+    bot: Bot,
+    signal: AbortSignal,
+    times?: ReturnType<Speed["begin"]>,
+  ) {
+    const { threadId } = message;
+    const caller = { bot, threadId, messageId: message.id };
+    // Its steps are chosen from pictures, so a model that sees none is not offered it.
+    const usesScreen = this.#toolbox.has(bot.id, "screen") && (await this.#fitsScreen(bot, signal));
+    const worker = usesScreen ? await this.#forScreen(bot, threadId, signal) : bot;
+    times?.uses(worker.model);
+    const reachable = this.#toolbox.forReply(caller, signal, usesScreen ? [] : ["screen"]);
+    // The notes of a meeting are written from what other people said, so nothing can be acted on.
+    const given = message.via === "meeting" ? { ...reachable, specs: [] } : reachable;
+    const skillsOf = this.#skills(bot.id);
+    const size = skillsOf.reduce((sum, { body }) => sum + body.length, 0);
+    const onDemand =
+      size > INLINE_SKILL_CHARS && !given.specs.some(({ name }) => name === READ_SKILL);
+    const skilled = onDemand ? withSkills(given, skillsOf) : given;
+    const library = skilled.specs.some(({ name }) => name === READ_DOCUMENT)
+      ? []
+      : documentsOf(this.#db, bot.id);
+    // Others speak in a meeting and a trigger brings outside text: neither may look through chats.
+    const searchesChats =
+      (skilled.specs.length > 0 || library.length > 0) &&
+      !["meeting", "trigger"].includes(message.via) &&
+      !skilled.specs.some(({ name }) => name === SEARCH_CHATS);
+    const read =
+      library.length > 0
+        ? withLibrary(
+            skilled,
+            this.#db,
+            bot.id,
+            library.map(({ name }) => name),
+          )
+        : skilled;
+    const tools = limited(
+      searchesChats
+        ? withMore(
+            withChats(read, {
+              ...{ db: this.#db, botId: bot.id, messageId: message.id },
+              allow: (input) => this.#toolbox.noteOwn(caller, SEARCH_CHATS, input),
+            }),
+          )
+        : read.specs.length > 0
+          ? withMore(read)
+          : read,
+    );
+    const { room, approvedImages, ...prompt } = await this.#buildPrompt(message, worker, signal, {
+      hasTools: given.specs.length > 0 || library.length > 0,
+      usesScreen: usesScreen && given.specs.length > 0,
+      points: given.specs.some(({ name }) => /^(apps|screen)_point$/.test(name)),
+      documents: library,
+      searchesChats,
+      skills: onDemand
+        ? skillsOf.map(({ name, description }) => ({ name, description }))
+        : skillsOf,
+    });
+    // Somebody waits in silence for a spoken answer. What the owner chose for the bot still counts.
+    const isAloud = message.via === "voice";
+    const effort = worker.effort ?? (isAloud ? "low" : undefined);
+    const seen = withImages(tools, room, () => this.#seesToolImages(worker, signal));
+    const request = {
+      model: worker.model,
+      ...(effort && { effort, hurry: !worker.effort }),
+      ...prompt,
+      ...(tools.specs.length > 0 && {
+        tools: times?.timed(seen) ?? seen,
+      }),
+    };
+    return { request, approvedImages };
+  }
+
   async #run(message: Message, stopped: AbortSignal): Promise<void> {
     const late = AbortSignal.timeout(MAX_REPLY_MS);
     const signal = AbortSignal.any([stopped, late]);
@@ -784,68 +888,8 @@ ${outside("reply", reply.slice(0, 2_000))}`;
           this.#events.typing(threadId, id, part.text);
         }
       };
-      const caller = { bot, threadId, messageId: id };
-      // Its steps are chosen from pictures, so a model that sees none is not offered it.
-      const usesScreen =
-        this.#toolbox.has(bot.id, "screen") && (await this.#fitsScreen(bot, signal));
-      const worker = usesScreen ? await this.#forScreen(bot, threadId, signal) : bot;
-      times.uses(worker.model);
-      const reachable = this.#toolbox.forReply(caller, signal, usesScreen ? [] : ["screen"]);
-      // The notes of a meeting are written from what other people said, so nothing can be acted on.
-      const given = message.via === "meeting" ? { ...reachable, specs: [] } : reachable;
-      const skillsOf = this.#skills(bot.id);
-      const size = skillsOf.reduce((sum, { body }) => sum + body.length, 0);
-      const onDemand =
-        size > INLINE_SKILL_CHARS && !given.specs.some(({ name }) => name === READ_SKILL);
-      const skilled = onDemand ? withSkills(given, skillsOf) : given;
-      const library = skilled.specs.some(({ name }) => name === READ_DOCUMENT)
-        ? []
-        : documentsOf(this.#db, bot.id);
-      // Others speak in a meeting and a trigger brings outside text: neither may look through chats.
-      const searchesChats =
-        (skilled.specs.length > 0 || library.length > 0) &&
-        !["meeting", "trigger"].includes(message.via) &&
-        !skilled.specs.some(({ name }) => name === SEARCH_CHATS);
-      const read =
-        library.length > 0
-          ? withLibrary(
-              skilled,
-              this.#db,
-              bot.id,
-              library.map(({ name }) => name),
-            )
-          : skilled;
-      const tools = limited(
-        searchesChats
-          ? withMore(
-              withChats(read, {
-                ...{ db: this.#db, botId: bot.id, messageId: id },
-                allow: (input) => this.#toolbox.noteOwn(caller, SEARCH_CHATS, input),
-              }),
-            )
-          : read.specs.length > 0
-            ? withMore(read)
-            : read,
-      );
-      const { room, approvedImages, ...prompt } = await this.#buildPrompt(message, worker, signal, {
-        hasTools: given.specs.length > 0 || library.length > 0,
-        usesScreen: usesScreen && given.specs.length > 0,
-        points: given.specs.some(({ name }) => /^(apps|screen)_point$/.test(name)),
-        documents: library,
-        searchesChats,
-        skills: onDemand
-          ? skillsOf.map(({ name, description }) => ({ name, description }))
-          : skillsOf,
-      });
+      const { request, approvedImages } = await this.#requestFor(message, bot, signal, times);
       waitingImages = approvedImages.ids;
-      const request = {
-        model: worker.model,
-        ...(worker.effort && { effort: worker.effort }),
-        ...prompt,
-        ...(tools.specs.length > 0 && {
-          tools: times.timed(withImages(tools, room, () => this.#seesToolImages(worker, signal))),
-        }),
-      };
       times.ready();
       for await (const event of engine.run(request, signal)) {
         if (event.type === "text") {
@@ -869,7 +913,7 @@ ${outside("reply", reply.slice(0, 2_000))}`;
       else this.#toolbox.countTry(waitingImages);
       this.#finished?.(id);
       this.#nameLater(threadId, bot, reply);
-      if (tools.specs.length > 0) this.#checkLater(message, bot, reply);
+      if (request.tools) this.#checkLater(message, bot, reply);
       this.#summarizeLater(threadId, bot);
     } catch (error) {
       if (stopped.aborted && this.#closed) {
@@ -1043,7 +1087,7 @@ ${outside("reply", reply.slice(0, 2_000))}`;
       ),
       signal,
       undefined,
-      "low",
+      true,
     );
     if (!saysYes(withoutThinking(answer)) || this.#closed || !this.#nothingAsked(threadId, id))
       return;
@@ -1126,6 +1170,8 @@ ${outside("reply", reply.slice(0, 2_000))}`;
         status: "queued",
         hop,
         via,
+        // The database's own time is in whole seconds, too coarse for taking spoken words back.
+        createdAt: Date.now(),
       })
       .run();
     this.speed.queued(Number(lastInsertRowid));
@@ -1164,7 +1210,7 @@ ${outside("reply", reply.slice(0, 2_000))}`;
   }
 
   async #buildPrompt(
-    message: Message,
+    message: ReplyTo,
     bot: Bot,
     signal: AbortSignal,
     given: {
@@ -1223,7 +1269,7 @@ ${outside("reply", reply.slice(0, 2_000))}`;
 
   /** Puts the images of approved actions beside the prompt, and says what became of each. */
   async #approvedImages(
-    message: Message,
+    message: ReplyTo,
     bot: Bot,
     room: ImageRoom,
     files: Attachment[],

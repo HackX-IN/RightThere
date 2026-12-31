@@ -217,7 +217,8 @@ function KeyPage({ onBack }: { onBack: () => void }) {
             aside={<FormLink href="https://elevenlabs.io">Get a key</FormLink>}
             help={
               <>
-                At ElevenLabs it is under Developers, API keys.
+                At ElevenLabs it is under Developers, API keys. A limited key needs Text to Speech,
+                and Voices for reading.
                 <br />
                 {SECRET_NOTE}
               </>
