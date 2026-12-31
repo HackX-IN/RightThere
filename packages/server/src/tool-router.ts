@@ -29,6 +29,10 @@ function done({ status, result }: { status: string; result: string }): string {
 export const toolRoutes = {
   list: base.handler(({ context: { toolSettings } }) => toolSettings.list()),
   programs: base.handler(({ context: { toolSettings } }) => toolSettings.programs()),
+  /** Programs on this computer that the owner may put on a bot's list. None where bots use none. */
+  installed: base.handler(
+    async ({ context: { apps }, signal }) => (await apps?.startable(signal)) ?? [],
+  ),
   /** Takes an address or the text of an OpenAPI description. */
   readApi: base
     .input(z.object({ source: z.string().trim().min(1).max(MAX_DESCRIPTION) }))

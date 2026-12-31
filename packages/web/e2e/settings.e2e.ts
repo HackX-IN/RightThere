@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { expect, it } from "vitest";
-import { log, openApp, openSettings, say } from "./world.ts";
+import { addBuiltins } from "../../server/src/tool-settings.ts";
+import { log, mailbox, openApp, openSettings, say } from "./world.ts";
 
 it("every page of the settings opens without an error", async () => {
   const { page } = await openApp();
@@ -337,4 +338,31 @@ it("a model that failed the tool tests is marked before the owner picks it", asy
   expect(await sonnet.getAttribute("title")).toContain("Not measured with tools yet");
   expect(await sonnet.getByLabel(/Unreliable/).count()).toBe(0);
   if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
+});
+
+it("the owner says which programs one bot may never use", async () => {
+  const askApps = async () => ({ programs: [{ name: "Calculator", id: "calc!App" }] });
+  const { page, api, db, toolbox } = await openApp({
+    bots: ["Kit", "Ada"],
+    source: { ...mailbox(), list: async () => [] },
+    parts: { askApps },
+  });
+  await addBuiltins(db, toolbox, ["apps"]);
+  const settings = await openSettings(page, "Connectors");
+  await settings.getByRole("button", { name: "Manage Programs" }).click();
+  const box = page.getByRole("combobox", { name: "Program to add" });
+  await box.fill("calculator");
+  await box.press("Enter");
+  const remove = page.getByRole("button", { name: "Take Calculator off the list" });
+  await remove.waitFor();
+  const never = async () =>
+    Object.fromEntries((await api.bots.list()).map((bot) => [bot.name, bot.never]));
+  expect(await never()).toEqual({ Kit: [{ name: "Calculator", id: "calc!App" }], Ada: [] });
+  await page.getByRole("combobox", { name: "Bot that may not use them" }).click();
+  await page.getByRole("option", { name: "Ada" }).click();
+  await expect.poll(() => remove.count()).toBe(0);
+  await page.getByRole("combobox", { name: "Bot that may not use them" }).click();
+  await page.getByRole("option", { name: "Kit" }).click();
+  await remove.click();
+  await expect.poll(never).toEqual({ Kit: [], Ada: [] });
 });

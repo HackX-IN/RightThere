@@ -41,6 +41,7 @@ import {
   findInputError,
   LateError,
   NotStartedError,
+  RefusedError,
   SignInError,
   type ToolInfo,
   type ToolSource,
@@ -601,7 +602,7 @@ export class Toolbox {
           },
           "",
         );
-    const { status, result, images } = await this.#run(
+    const { status, result, images, refused } = await this.#run(
       source.id,
       tool,
       checked,
@@ -609,7 +610,7 @@ export class Toolbox {
       signal,
     );
     finish(status, result);
-    this.#db.update(auditLog).set({ result: status }).where(eq(auditLog.id, id)).run();
+    this.#logEnd(id, status, refused);
     this.#remember(
       caller.messageId,
       {
@@ -833,6 +834,7 @@ export class Toolbox {
     let status: "done" | "failed" | "unknown" = "failed";
     let result: string;
     let images: ToolImage[] | undefined;
+    let refused: boolean | undefined;
     const tool = this.#toolsOf(claimed.botId ?? "").find(
       (entry) => entry.source.id === claimed.sourceId && entry.tool.name === claimed.tool,
     )?.tool;
@@ -850,9 +852,13 @@ export class Toolbox {
         tool: claimed.tool,
         input: claimed.input,
       });
-      ({ status, result, images } = await this.#runInTime(claimed.sourceId, tool, claimed));
+      ({ status, result, images, refused } = await this.#runInTime(
+        claimed.sourceId,
+        tool,
+        claimed,
+      ));
       finish(status, result);
-      this.#db.update(auditLog).set({ result: status }).where(eq(auditLog.id, logId)).run();
+      this.#logEnd(logId, status, refused);
     }
     if (images && status === "done") this.#keepImages(claimed, images);
     this.#db.update(approvals).set({ status, result }).where(eq(approvals.id, claimed.id)).run();
@@ -1031,7 +1037,8 @@ export class Toolbox {
     } catch (error) {
       if (error instanceof SignInError) this.#signedOut(sourceId, true);
       if (error instanceof NotStartedError) {
-        return { status: "failed", result: `${error.message} Nothing was done.` };
+        const refused = error instanceof RefusedError && { refused: true };
+        return { status: "failed", result: `${error.message} Nothing was done.`, ...refused };
       }
       if (error instanceof AnsweredError && error.untouched) {
         const said = `The tool turned the request away and did nothing. It said: ${error.message}`;
@@ -1130,6 +1137,13 @@ export class Toolbox {
     return row ? row.name : "Deleted bot";
   }
 
+  #logEnd(id: number, status: Outcome["status"], refused = false): void {
+    const end = refused
+      ? ({ decision: "blocked", by: "rule", result: "none" } as const)
+      : { result: status };
+    this.#db.update(auditLog).set(end).where(eq(auditLog.id, id)).run();
+  }
+
   #log(entry: Audit): number {
     return Number(this.#db.insert(auditLog).values(entry).run().lastInsertRowid);
   }
@@ -1193,6 +1207,8 @@ type Outcome = {
   status: "done" | "failed" | "unknown";
   result: string;
   images?: ToolImage[];
+  /** A rule of the source itself forbade it, so it counts as refused and not as failed. */
+  refused?: boolean;
 };
 
 type Entry = { source: SourceRow; tool: ToolRow };

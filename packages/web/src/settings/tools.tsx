@@ -2,11 +2,19 @@
 
 import { COMPOSIO, isComposio } from "@rightthere/server/app-catalog";
 import { useQuery } from "@tanstack/react-query";
-import { Check, ChevronRight, Code2, Globe, Plus, Search, SquareTerminal } from "lucide-react";
+import { Check, ChevronRight, Code2, Globe, Plus, Search, SquareTerminal, X } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { BotAvatar, readLook } from "../bots/avatar.tsx";
 import { readable } from "../chat/actions.tsx";
-import { api, errorText, type ToolSource, useBots, useSave, useTools } from "../lib/api.ts";
+import {
+  api,
+  type Bot,
+  errorText,
+  type ToolSource,
+  useBots,
+  useSave,
+  useTools,
+} from "../lib/api.ts";
 import { AppLogo } from "../ui/app-logo.tsx";
 import { Button } from "../ui/button.tsx";
 import { ConfirmInline } from "../ui/confirm-inline.tsx";
@@ -445,6 +453,107 @@ function Programs() {
   );
 }
 
+/** What the owner forbids one bot. It only adds to what no bot may use, so there is nothing to allow. */
+function NeverUse() {
+  const bots = useBots().data ?? [];
+  const [chosen, setChosen] = useState<string | null>(null);
+  const [name, setName] = useState("");
+  const bot = bots.find(({ id }) => id === chosen) ?? bots[0];
+  const installed = useQuery({
+    queryKey: ["installed-programs"],
+    queryFn: () => api.tools.installed(),
+    staleTime: 60_000,
+    retry: false,
+  });
+  const save = useSave(
+    (programs: Bot["never"]) => api.bots.setNever({ id: bot?.id ?? "", programs }),
+    () => setName(""),
+  );
+  if (!bot) return null;
+  const wanted = name.trim();
+  const add = () => {
+    const known = installed.data?.find((one) => one.name.toLowerCase() === wanted.toLowerCase());
+    if (wanted) save.mutate([...bot.never, known ?? { name: wanted }]);
+  };
+  return (
+    <SettingsGroup
+      title="Never use these programs"
+      action={
+        bots.length > 1 ? (
+          <OptionSelect
+            aria-label="Bot that may not use them"
+            size="sm"
+            className="w-36"
+            value={bot.id}
+            options={bots.map(({ id, name: label }) => ({ value: id, label }))}
+            onValueChange={setChosen}
+          />
+        ) : null
+      }
+    >
+      {bot.never.map((program) => (
+        <SettingsRow
+          key={program.name}
+          label={<span dir="auto">{program.name}</span>}
+          control={
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label={`Take ${program.name} off the list`}
+              disabled={save.isPending}
+              onClick={() => save.mutate(bot.never.filter((one) => one !== program))}
+            >
+              <X />
+            </Button>
+          }
+        />
+      ))}
+      <form
+        className="px-4 py-3"
+        onSubmit={(event) => {
+          event.preventDefault();
+          add();
+        }}
+      >
+        <div className="flex items-center gap-2">
+          <Input
+            aria-label="Program to add"
+            placeholder="Name of a program"
+            list="installed-programs"
+            autoComplete="off"
+            maxLength={100}
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+          />
+          <Button
+            type="submit"
+            variant="secondary"
+            size="sm"
+            aria-label="Add program"
+            disabled={!wanted || save.isPending}
+          >
+            Add
+          </Button>
+        </div>
+        <datalist id="installed-programs">
+          {installed.data?.map((program) => (
+            <option key={program.id} value={program.name} />
+          ))}
+        </datalist>
+        <p className="mt-2 text-body-sm text-pretty text-ink-secondary">
+          {bot.name} never sees or uses them, and you are not asked. Every program with this name in
+          its own name counts.
+        </p>
+        {save.error ? (
+          <p role="alert" className="mt-2 text-body-sm text-danger">
+            {errorText(save.error, "Could not save the list.")}
+          </p>
+        ) : null}
+      </form>
+    </SettingsGroup>
+  );
+}
+
 function SourcePage({ source, onBack }: { source: ToolSource; onBack: () => void }) {
   const bots = useBots();
   const [key, setKey] = useState<string | null>(null);
@@ -500,7 +609,12 @@ function SourcePage({ source, onBack }: { source: ToolSource; onBack: () => void
           {errorText(problem, "That did not work.")}
         </p>
       ) : null}
-      {source.target === "apps" && source.kind === "builtin" ? <Programs /> : null}
+      {source.target === "apps" && source.kind === "builtin" ? (
+        <>
+          <Programs />
+          <NeverUse />
+        </>
+      ) : null}
       <SettingsGroup>
         {source.target === "browser" && source.kind === "builtin"
           ? bots.data?.map((bot) => (

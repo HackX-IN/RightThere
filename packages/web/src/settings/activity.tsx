@@ -17,7 +17,7 @@ const DECISIONS: Record<Entry["decision"], string> = {
   asked: "Asked you",
   approved: "You approved",
   declined: "You declined",
-  blocked: "Blocked",
+  blocked: "Refused",
 };
 const RESULTS: Record<Entry["result"], { text: string; dot: string } | null> = {
   none: null,

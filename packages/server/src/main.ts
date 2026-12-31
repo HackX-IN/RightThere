@@ -15,7 +15,7 @@ import type { Duplex } from "node:stream";
 import { serve } from "@hono/node-server";
 import { eq } from "drizzle-orm";
 import { createApp } from "./app.ts";
-import { Apps } from "./apps.ts";
+import { Apps, neverOf } from "./apps.ts";
 import { BrowserTools } from "./browser.ts";
 import { BROWSER_PATH, BrowserViews } from "./browser-view.ts";
 import { Chat } from "./chat.ts";
@@ -82,7 +82,10 @@ const browser = new BrowserTools(join(dataDir, "browser"), async (botId, query, 
   return engines[bot?.engine ?? ""]?.search?.(query, signal);
 });
 const browserViews = new BrowserViews(browser);
-const apps = process.platform === "win32" || process.platform === "darwin" ? new Apps() : undefined;
+const apps =
+  process.platform === "win32" || process.platform === "darwin"
+    ? new Apps(undefined, undefined, (botId) => neverOf(db, botId))
+    : undefined;
 const builtins = {
   schedules: scheduleTools(db, () => schedules),
   browser,

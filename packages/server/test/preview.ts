@@ -192,6 +192,7 @@ const world = start(
   undefined,
   {
     askApps: async () => ({
+      programs: ["Accounting", "Calculator", "Mail"].map((name) => ({ name, id: name })),
       windows: (process.platform === "darwin"
         ? ["/System/Applications/Notes.app", "/System/Applications/Calendar.app"]
         : [

@@ -17,6 +17,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography.X509Certificates;
 using System.Threading;
 using System.Windows.Automation;
 
@@ -27,7 +28,10 @@ public class Part {
   public List<string> states = new List<string>();
 }
 
-public class Win { public string id; public string title; public string path; }
+public class Program {
+  public string path = ""; public List<string> names = new List<string>(); public string signer = "";
+}
+public class Win : Program { public string id; public string title; }
 
 public static class Apps {
   const int MaxParts = 700, MaxText = 4000, MaxSearch = 5000, PasswordStyle = 0x20;
@@ -42,6 +46,26 @@ public static class Apps {
   static string ProgramPath(int id) {
     try { using (var process = Process.GetProcessById(id)) return process.MainModule.FileName; }
     catch { return ""; }
+  }
+
+  static readonly Dictionary<string, Program> Known = new Dictionary<string, Program>();
+
+  // What the maker wrote into the file, which a new file name does not change. A file may have none.
+  public static T Describe<T>(T program, string path) where T : Program {
+    Program known;
+    if (!Known.TryGetValue(path, out known)) {
+      known = new Program();
+      try {
+        var version = FileVersionInfo.GetVersionInfo(path);
+        foreach (var name in new[] { version.OriginalFilename, version.InternalName, version.FileDescription, version.ProductName })
+          if (!string.IsNullOrWhiteSpace(name)) known.names.Add(name.Trim());
+      } catch (Exception) { }
+      try { known.signer = X509Certificate.CreateFromSignedFile(path).Subject; }
+      catch (Exception) { }
+      Known[path] = known;
+    }
+    program.path = path; program.names = known.names; program.signer = known.signer;
+    return program;
   }
 
   // Store apps live in a window of the system. The program itself is behind a part of that window.
@@ -83,7 +107,7 @@ public static class Apps {
         if (now.NativeWindowHandle == 0 || string.IsNullOrEmpty(now.Name)) continue;
         string path = PathOf(window);
         if (path == "") path = PathOfSleeping(now.Name);
-        if (path != "") found.Add(new Win { id = now.NativeWindowHandle.ToString(), title = now.Name, path = path });
+        if (path != "") found.Add(Describe(new Win { id = now.NativeWindowHandle.ToString(), title = now.Name }, path));
       } catch (ElementNotAvailableException) { }
     }
     return found;
@@ -227,6 +251,14 @@ try {
   if ($request.action -eq 'startable') {
     $programs = @(Get-StartApps | ForEach-Object { @{ name = $_.Name; id = $_.AppID } })
     ConvertTo-Json -Compress -Depth 4 @{ programs = $programs }
+    exit 0
+  }
+  # The file behind an entry of the Start menu. A Store app has none, and its name cannot be changed.
+  if ($request.action -eq 'identify') {
+    $entry = (New-Object -ComObject Shell.Application).NameSpace('shell:AppsFolder').ParseName($request.id)
+    $path = if ($entry) { [string]$entry.ExtendedProperty('System.Link.TargetParsingPath') } else { '' }
+    $program = if ($path) { [Apps]::Describe([Program]::new(), $path) } else { [Program]::new() }
+    ConvertTo-Json -Compress -Depth 4 @{ program = $program }
     exit 0
   }
   if ($request.action -eq 'windows') {

@@ -29,9 +29,10 @@ function listWindows() {
     const path = pathOf(program);
     if (!path) continue;
     const id = program.unixId();
+    const bundle = attempt(() => program.bundleIdentifier(), "");
     for (const window of attempt(() => program.windows(), [])) {
       const title = attempt(() => window.name(), "");
-      if (title) found.push({ id: String(id), title, path });
+      if (title) found.push({ id: String(id), title, path, bundle });
     }
   }
   return found;
@@ -138,6 +139,12 @@ function startable() {
   );
 }
 
+// The bundle id is inside the app, so it stays when the app is copied and renamed.
+function identify(path) {
+  const bundle = $.NSBundle.bundleWithPath(path);
+  return { path, bundle: attempt(() => ObjC.unwrap(bundle.bundleIdentifier), "") };
+}
+
 // biome-ignore lint/correctness/noUnusedVariables: osascript calls it.
 function run() {
   const input = $.NSFileHandle.fileHandleWithStandardInput.readDataToEndOfFile;
@@ -150,6 +157,7 @@ function run() {
     }
     if (request.action === "windows") return print({ windows: listWindows() });
     if (request.action === "startable") return print({ programs: startable() });
+    if (request.action === "identify") return print({ program: identify(request.id) });
     const window = findWindow(request);
     if (request.action === "read") return print(read(window));
     if (request.action === "close") {

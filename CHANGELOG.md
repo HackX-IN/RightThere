@@ -4,6 +4,8 @@ The version is `X.Y.Z`. A new `X` may change how things work; `Y` adds, `Z` fixe
 
 ## Next
 
+- Each bot can have a list of programs it may never look at or use, under Tools, Programs. Terminals,
+  browsers and password managers are now recognized when their file was renamed, too.
 - Bots see images that a connected tool gives back, when their model can see. Images are never saved.
 - The model menu warns about a model that did badly in our tool tests. `pnpm conformance` runs them.
 - Long tool results reach Claude Code whole, and no longer end up as a file in its folder.

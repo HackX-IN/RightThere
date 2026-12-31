@@ -220,6 +220,35 @@ export const router = {
         if (!changed.changes) throw new ORPCError("NOT_FOUND");
         events.changed();
       }),
+    /** Programs that this bot may never look at or use, on top of those that no bot may. */
+    setNever: base
+      .input(
+        z.object({
+          id,
+          programs: z
+            .array(
+              z.object({
+                name: z
+                  .string()
+                  .trim()
+                  .max(100)
+                  // It is told to the bot, so it stays on one line, and something has to be left to match.
+                  .regex(
+                    /^[^\p{C}\p{Zl}\p{Zp}]*[\p{L}\p{N}][^\p{C}\p{Zl}\p{Zp}]*$/u,
+                    "Give the name of a program.",
+                  ),
+                id: z.string().max(500).optional(),
+              }),
+            )
+            .max(100),
+        }),
+      )
+      .handler(({ context: { db, events }, input: { id: botId, programs } }) => {
+        const never = [...new Map(programs.map((one) => [one.name.toLowerCase(), one])).values()];
+        const changed = db.update(bots).set({ never }).where(eq(bots.id, botId)).run();
+        if (!changed.changes) throw new ORPCError("NOT_FOUND");
+        events.changed();
+      }),
     /** Copies the settings, skills, tools and memory, but no chats. */
     duplicate: base
       .input(z.object({ id, name: botName }))

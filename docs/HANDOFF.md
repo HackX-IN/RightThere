@@ -15,7 +15,10 @@ Snapshot of the work. Rewrite it with the `handoff` skill; do not append to it. 
     models get none, because their server does not say who can see.
   - Older images are dropped for OpenAI-style providers, never for the Anthropic API: newer Claude models
     refuse a changed history. Long results reach Claude Code whole, no longer as a file in its folder.
-- Last check, 30 December, Linux container: lint and types pass, 711 of 712 tests, 54 of 54 journeys. The
+- Feature 1 (decision 70): a list per bot of programs it may never use, and blocking by what a file says it is
+  (`packages/server/src/programs.ts`). Tested with fakes. The Windows helper was only compiled here, against
+  the real Windows libraries; the Mac one was only parsed.
+- Last check, 31 December, Linux container: lint and types pass, 738 of 739 tests, 55 of 55 journeys. The
   failing test, "runs behind the browser's own sandbox", failed before the change too: that container turns
   the sandbox off. Windows and macOS were not run with this change.
 
@@ -40,12 +43,12 @@ Snapshot of the work. Rewrite it with the `handoff` skill; do not append to it. 
 1. On the owner's PC, run `pnpm check` on the branch. It should be all green.
 2. The owner runs `pnpm conformance --runs 3 --save` (it uses their plan). Done when `docs/engines.md` and the
    model menu show the numbers. Then propose turning large tool sets off for engines that fail.
-3. Feature 1 of the brief: a "never use these programs" list per bot. Deny only, never an allowlist (decision
-   38). Start at `isBlocked` in `packages/server/src/apps.ts`, which matches by name only. Done when a listed
-   program is neither shown, opened nor controlled, and tests cover the refusals.
-4. Then one at a time: Feature 2 (take over, instant Stop), Feature 3 (computer use) with U7 (safety), U3 to
-   U6 (filters, tool search, learning, speed), Feature 4 (guide mode), Feature 5 (voice). The brief is the
-   owner's file and not in the repo: ask for it. Approvals by voice need their own decision first.
+3. The brief goes on in this order: Feature 2 (take over, instant Stop), Feature 3 (computer use) with U7
+   (safety), U3 to U6 (filters, tool search, learning, speed), Feature 4 (guide mode), Feature 5 (voice). The
+   owner said on 31 December to go on without stopping and to commit each item. The brief is the owner's file
+   and not in the repo: ask for it. Approvals by voice need the owner's yes to their own decision first.
+4. On Windows: `node packages/server/test/apps-live.ts calculator`. It now also starts a renamed copy of the
+   command prompt and checks that it is refused. On a Mac: copy Terminal.app, rename it, and ask a bot for it.
 5. Older: faster replies in meetings; one real Meet call with the Leave button; signing (`docs/release.md`).
 
 ## Waiting on the owner

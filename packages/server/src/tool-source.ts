@@ -48,6 +48,9 @@ export class NotStartedError extends Error {
   override name = "NotStartedError";
 }
 
+/** A rule of RightThere or of the owner forbids this. Nothing happened, and it is logged as refused. */
+export class RefusedError extends NotStartedError {}
+
 /** The source turned us away: the owner has to sign in again, or give it another key. */
 export class SignInError extends NotStartedError {}
 

@@ -5,7 +5,7 @@ import { RPCLink } from "@orpc/client/fetch";
 import type { RouterClient } from "@orpc/server";
 import type { Engine, EngineEvent, EngineRequest, ModelInfo } from "@rightthere/llm";
 import { createApp } from "../src/app.ts";
-import { Apps, type AskApps } from "../src/apps.ts";
+import { Apps, type AskApps, neverOf } from "../src/apps.ts";
 import { Chat } from "../src/chat.ts";
 import { openDatabase } from "../src/db.ts";
 import { Ears, type Hearing } from "../src/ears.ts";
@@ -150,7 +150,11 @@ export function start(
   chat.useProjects((botId) => projects.notes(botId));
   const noRoom: JoinMeeting = () => Promise.reject(new Error("No browser in tests."));
   const listening = new Listening();
-  const apps = new Apps(parts.askApps, async () => {});
+  const apps = new Apps(
+    parts.askApps,
+    async () => {},
+    (botId) => neverOf(db, botId),
+  );
   const services = {
     apps,
     db,

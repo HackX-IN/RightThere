@@ -10,6 +10,7 @@ import {
   uniqueIndex,
 } from "drizzle-orm/sqlite-core";
 import { DOCUMENT_TYPES } from "./extract.ts";
+import type { NeverProgram } from "./programs.ts";
 
 const now = sql`(unixepoch() * 1000)`;
 const createdAt = () => integer().notNull().default(now);
@@ -37,6 +38,8 @@ export const bots = sqliteTable("bots", {
     .notNull()
     .default("auto"),
   voice: text({ mode: "json" }).$type<Voice>().notNull().default({ kind: "system", name: "" }),
+  /** Programs that it may never look at or use. It only adds to what no bot may use. */
+  never: text({ mode: "json" }).$type<NeverProgram[]>().notNull().default([]),
   createdAt: createdAt(),
 });
 

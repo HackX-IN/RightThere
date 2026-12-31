@@ -1,0 +1,1 @@
+ALTER TABLE `bots` ADD `never` text DEFAULT '[]' NOT NULL;
