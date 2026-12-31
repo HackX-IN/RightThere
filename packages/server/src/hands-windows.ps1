@@ -36,6 +36,7 @@ try {
         }
         elseif ($action -eq 'at') { $answer = [Hands]::At($w, $bounds, $r.x, $r.y) }
         elseif ($action -eq 'focused') { $answer = [Hands]::Focused($w) }
+        elseif ($action -eq 'front') { }
         elseif ($action -eq 'move') { [Hands]::Point($w, $bounds, $r.x, $r.y) }
         elseif ($action -eq 'click') { [Hands]::Click($w, $bounds, $r.x, $r.y, $r.button, $r.count, [int[]]@($r.with)) }
         elseif ($action -eq 'drag') { [Hands]::Drag($w, $bounds, $r.x, $r.y, $r.toX, $r.toY) }

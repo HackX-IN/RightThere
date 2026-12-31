@@ -237,7 +237,7 @@ it("says about a model only what was measured for that very model", () => {
   const known = (passed: number): Measurement[] => [
     { ...summarise(who, []), tasks: { filter: { passed, runs: 10 } } },
   ];
-  expect(toolNote([], "local", model)).toEqual({
+  expect(toolNote([], "local", model)).toMatchObject({
     text: "Not measured with tools yet",
     warns: false,
   });
@@ -245,6 +245,16 @@ it("says about a model only what was measured for that very model", () => {
   expect(toolNote(known(3), "local", model)).toMatchObject({
     text: expect.stringContaining("Unreliable with tools: passed 3 of 10"),
     warns: true,
+  });
+  expect(toolNote(known(3), "local", model).fitsScreen).toBe(false);
+  expect(toolNote(known(9), "local", model)).toMatchObject({
+    ...{ fitsScreen: true, seesToolImages: true },
+  });
+  const [good] = known(10);
+  const blind = [{ ...good, tasks: { ...good?.tasks, image: { passed: 0, runs: 3 } } }];
+  expect(toolNote(blind as Measurement[], "local", model)).toMatchObject({
+    text: expect.stringContaining("does not see images from tools"),
+    ...{ warns: false, fitsScreen: false, seesToolImages: false },
   });
   expect(toolNote(known(3), "local", { id: "m", label: "M 2" }).text).toContain("Not measured");
   expect(toolNote(known(3), "openai", model).text).toContain("Not measured");

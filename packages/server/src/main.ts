@@ -117,6 +117,7 @@ const toolSettings = new ToolSettings(db, vault, toolbox, signIns, dataDir);
 await toolSettings.retireDirect();
 const chat = new Chat(db, engines, events, toolbox);
 if (control) chat.useControl(control);
+if (screen) chat.useScreen(screen);
 const schedules = new Schedules(db, chat, events);
 const projects = new Projects(db, events, dataDir);
 chat.useProjects((botId) => projects.notes(botId));

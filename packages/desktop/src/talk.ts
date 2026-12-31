@@ -2,8 +2,9 @@ import type { BrowserWindow, BrowserWindowConstructorOptions, Rectangle } from "
 import { z } from "zod";
 
 const WIDTH = 440;
-const START_HEIGHT = 120;
-const FROM_EDGE = 24;
+const START_HEIGHT = 160;
+/** Its page leaves room of its own around the panel. */
+const FROM_EDGE = 0;
 
 /** What its page may ask: a height, 0 to hide it, or the keyboard back to the program before. */
 export const talkChange = z.union([z.int().min(0).max(600), z.literal("back")]);
@@ -61,9 +62,11 @@ export class TalkWindow {
   change(change: z.infer<typeof talkChange>): void {
     const window = this.#window;
     if (!window) return;
-    if (change === "back") window.blur();
-    else if (change === 0) window.hide();
-    else window.setBounds(this.#place(change));
+    if (change === "back") this.#giveBack(window);
+    else if (change === 0) {
+      if (window.isFocused()) this.#giveBack(window);
+      window.hide();
+    } else window.setBounds(this.#place(change));
   }
 
   close(): void {
@@ -85,13 +88,13 @@ export class TalkWindow {
     if (!window.isDestroyed()) window.webContents.send("talk", this.#keys);
   }
 
-  /** At the bottom of the monitor. It grows upwards. */
+  /** At the top of the monitor, below the menu bar of a Mac. It grows downwards, so the bot stays put. */
   #place(height: number): Rectangle {
-    const { x, y, width, height: high } = this.#parts.room();
+    const { x, y, width } = this.#parts.room();
     const wide = Math.min(WIDTH, width);
     return {
       x: Math.round(x + (width - wide) / 2),
-      y: Math.round(y + high - height - FROM_EDGE),
+      y: Math.round(y + FROM_EDGE),
       width: wide,
       height,
     };
@@ -118,7 +121,7 @@ export class TalkWindow {
       },
     });
     this.#window = window;
-    window.setAlwaysOnTop(true, "floating");
+    this.#stayOnTop(window);
     if (mac) {
       window.setVisibleOnAllWorkspaces(true, {
         ...{ visibleOnFullScreen: true, skipTransformProcessType: true },
@@ -135,6 +138,20 @@ export class TalkWindow {
       if (this.#window === window) this.#close();
     });
     return window;
+  }
+
+  #stayOnTop(window: BrowserWindow): void {
+    // On Windows "floating" goes behind the taskbar and with that behind other programs.
+    window.setAlwaysOnTop(true, this.#parts.platform === "darwin" ? "floating" : "pop-up-menu");
+  }
+
+  /** The program that the owner was typing in gets the keyboard. */
+  #giveBack(window: BrowserWindow): void {
+    // Windows gives it to the next window below. Among those on top that is the taskbar or a widget.
+    const isWindows = this.#parts.platform === "win32";
+    if (isWindows) window.setAlwaysOnTop(false);
+    window.blur();
+    if (isWindows) this.#stayOnTop(window);
   }
 
   #close(): void {

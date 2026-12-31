@@ -49,6 +49,7 @@ export type HandsRequest = {
     | "capture"
     | "at"
     | "focused"
+    | "front"
     | "move"
     | "click"
     | "drag"

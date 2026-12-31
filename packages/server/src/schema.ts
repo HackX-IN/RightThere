@@ -34,6 +34,8 @@ export const bots = sqliteTable("bots", {
   model: text().notNull(),
   /** How hard the model thinks. null leaves it to the provider. */
   effort: text(),
+  /** Another model of the same provider, for the steps in a window that the owner allowed. */
+  screenModel: text(),
   /** "ask": every tool call waits for the owner, whatever the rule of the tool says. */
   permission: text({ enum: ["ask", "auto", "smart"] })
     .notNull()

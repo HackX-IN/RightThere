@@ -65,7 +65,10 @@ public static class Hands {
 
   // ---- The owner's hands ----
 
-  const uint InjectedMouse = 1, InjectedKey = 0x10, KeyUp = 0x80;
+  const uint KeyUp = 0x80;
+  // On all that RightThere sends. A mouse that is shared between computers and a remote desktop also
+  // arrive as input made by a program, so the sign says whose it is and not the flag of Windows.
+  static readonly IntPtr Own = new IntPtr(0x52544852);
   const int Escape = 0x1B, Nudge = 6;
   static volatile bool taken = true;
   static readonly object Speaking = new object();
@@ -116,7 +119,7 @@ public static class Hands {
   static IntPtr MouseMoved(int code, IntPtr what, IntPtr data) {
     if (code >= 0) {
       var now = (MouseHook)Marshal.PtrToStructure(data, typeof(MouseHook));
-      if ((now.Flags & InjectedMouse) == 0) {
+      if (now.Extra != Own) {
         if (what.ToInt32() != 0x200) Touched(false, now.Time);
         else {
           // A desk that is bumped moves the mouse a little, too.
@@ -135,7 +138,7 @@ public static class Hands {
   static IntPtr KeyPressed(int code, IntPtr what, IntPtr data) {
     if (code >= 0) {
       var now = (KeyHook)Marshal.PtrToStructure(data, typeof(KeyHook));
-      if ((now.Flags & InjectedKey) == 0) {
+      if (now.Extra != Own) {
         bool up = (now.Flags & KeyUp) != 0, escape = now.Key == Escape;
         // A key that is held repeats itself, and that is not a second press.
         if (!up && !(escape && escapeDown)) Touched(escape, now.Time);
@@ -189,6 +192,8 @@ public static class Hands {
   public static int Sent;
 
   static void Send(Input input) {
+    if (input.Type == 0) input.Data.Mouse.Extra = Own;
+    else input.Data.Key.Extra = Own;
     if (SendInput(1, new[] { input }, Marshal.SizeOf(typeof(Input))) != 1)
       throw new Refused("Windows does not let RightThere control this program. It may run as administrator.");
   }
@@ -230,6 +235,8 @@ public static class Hands {
     // All screens together, from 0 to 65535. A screen left of the first one has negative places.
     int left = GetSystemMetrics(76), top = GetSystemMetrics(77);
     double width = GetSystemMetrics(78), height = GetSystemMetrics(79);
+    Place before;
+    GetCursorPos(out before);
     var input = new Input { Type = 0 };
     input.Data.Mouse = new MouseInput {
       X = (int)Math.Ceiling((x - left) * 65536.0 / width), Y = (int)Math.Ceiling((y - top) * 65536.0 / height),
@@ -241,6 +248,8 @@ public static class Hands {
     GetCursorPos(out at);
     if (Math.Abs(at.X - x) > 2 || Math.Abs(at.Y - y) > 2) {
       Check();
+      // Programs that share one mouse between computers hold the pointer still while it is on the other one.
+      if (at.X == before.X && at.Y == before.Y) throw new Refused("Another program holds the mouse still, such as one that shares it with a second computer. Ask the owner to bring the mouse back to this computer. Do not try again before that.");
       throw new Refused("The mouse did not arrive there. Take a new screenshot.");
     }
   }
@@ -461,7 +470,24 @@ public static class Hands {
   public static string At(IntPtr window, int[] bounds, int x, int y) {
     Same(window, bounds);
     Inside(window, x, y);
-    return "{\"part\":" + Describe(AutomationElement.FromPoint(new System.Windows.Point(x, y))) + "}";
+    return "{\"part\":" + Describe(Under(x, y)) + "}";
+  }
+
+  // In newer programs, such as Paint and Notepad, Windows only finds the empty pane around everything.
+  // The last child is drawn on top, so that one is followed, also when an earlier one has a name.
+  static AutomationElement Under(int x, int y) {
+    var element = AutomationElement.FromPoint(new System.Windows.Point(x, y));
+    if (element.Current.ControlType != ControlType.Pane) return element;
+    for (int depth = 0; depth < 40; depth++) {
+      AutomationElement top = null;
+      foreach (AutomationElement child in element.FindAll(TreeScope.Children, Condition.TrueCondition)) {
+        var now = child.Current;
+        if (!now.IsOffscreen && now.BoundingRectangle.Contains(x, y)) top = child;
+      }
+      if (top == null) break;
+      element = top;
+    }
+    return element;
   }
 
   public static string Focused(IntPtr window) { return "{\"part\":" + Describe(Focus(window)) + "}"; }

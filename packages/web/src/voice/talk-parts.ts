@@ -19,6 +19,10 @@ export function talkParts(chat: () => string | undefined): TalkParts {
       api.voice
         .hear({ audio, ...(over && { over }) }, { signal })
         .catch(clear("It could not be written down. Try again.")),
+    meansStop: async (text, signal) => {
+      const threadId = chat();
+      return !!threadId && (await api.voice.meansStop({ threadId, text }, { signal }));
+    },
     ask: async (text) => {
       const threadId = chat();
       if (!threadId) throw new TalkError("There is no chat yet. Open RightThere first.");
@@ -36,6 +40,8 @@ export function talkParts(chat: () => string | undefined): TalkParts {
       api.voice
         .spoken(place, { signal })
         .catch(clear("The answer is in the chat. It could not be read aloud.")),
+    handedOver: async (replies, signal) =>
+      (await api.voice.handedOver({ replies }, { signal })).replies,
     play: async ({ text, sound }, signal, started) => {
       if (!sound) return sayPlainly(text, signal, started);
       await play(sound, signal, started);

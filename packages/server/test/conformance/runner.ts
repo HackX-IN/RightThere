@@ -1,6 +1,6 @@
 import type { Accepts, Engine, EngineEvent, EngineRequest, ToolResult } from "@rightthere/llm";
 import { EngineError, NO_ANSWER } from "@rightthere/llm";
-import { EXPLAIN_SYSTEM, UNDONE_SYSTEM } from "../../src/prompt.ts";
+import { EXPLAIN_SYSTEM, TITLE_SYSTEM, UNDONE_SYSTEM } from "../../src/prompt.ts";
 import type { ReplyTimes } from "../../src/speed.ts";
 import type { ToolSource } from "../../src/tool-source.ts";
 import { start } from "../helpers.ts";
@@ -83,7 +83,7 @@ export async function measure(
 
   async function* watched(request: EngineRequest, stop?: AbortSignal): AsyncGenerator<EngineEvent> {
     // Only words on the card. They are not measured, and asking for them would cost the owner.
-    if (request.system === EXPLAIN_SYSTEM) return;
+    if (request.system === EXPLAIN_SYSTEM || request.system === TITLE_SYSTEM) return;
     const checking = request.system === UNDONE_SYSTEM;
     const { tools } = request;
     const given = {

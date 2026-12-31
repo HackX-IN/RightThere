@@ -253,6 +253,8 @@ const PRESSES: Record<string, { button: 1 | 2 | 3; count: number }> = {
   triple_click: { button: 1, count: 3 },
 };
 const LOOKS = new Set(["screenshot", "zoom", "wait", "cursor_position", POINT]);
+/** These press nothing, so it does not matter what is under the mouse. */
+const UNNAMED = new Set(["mouse_move", "scroll"]);
 
 interface Seen {
   bounds: Bounds;
@@ -352,12 +354,26 @@ export class Screen implements ToolSource {
     }
     const grant = this.#grant(threadId, botId);
     if (LOOKS.has(tool)) return { input, needs: "look", grant: grant.window };
+    if (!UNNAMED.has(tool)) {
+      // The owner's click on "Allow" has just put RightThere over the window. This waits for their hands.
+      const task = { threadId, botId, bot: this.#nameOf(botId) };
+      await this.#control.act(task, (now) => this.#ask(grant, { action: "front" }, now), signal);
+    }
     const { ask, target } = await this.#check(grant, tool, input, signal);
     return {
       input: { ...input, ...(target && { target }), window: grant.title },
       needs: ask ? "ask" : "act",
       grant: grant.window,
     };
+  }
+
+  /** Whether the bot may use a window of this task right now. */
+  isAllowed(threadId: string, botId: string): boolean {
+    try {
+      return !!this.#grant(threadId, botId);
+    } catch {
+      return false;
+    }
   }
 
   /** What the owner allowed for this task, as long as it still counts. */
@@ -404,7 +420,7 @@ export class Screen implements ToolSource {
       const ask = namesNeedCard([...from.names, ...to.names, String(input.element)]);
       return { ask, target: `from ${labelOf(from)} to ${labelOf(to)}` };
     }
-    if (tool === "mouse_move" || tool === "scroll") {
+    if (UNNAMED.has(tool)) {
       this.#place(grant, input.coordinate as Size);
       return { ask: false };
     }
@@ -548,6 +564,7 @@ export class Screen implements ToolSource {
     if (places.some(isOther) || changedMuch(seen.look, now.look)) throw new NotStartedError(LOST);
     // Also for a step the owner has just approved: they said yes to this very part.
     if (typeof input.target === "string") {
+      await this.#ask(grant, { action: "front" }, signal);
       const { target } = await this.#check(grant, tool, input, signal);
       if (target !== input.target) throw new NotStartedError(LOST);
     }

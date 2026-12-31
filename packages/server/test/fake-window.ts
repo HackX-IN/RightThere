@@ -32,6 +32,8 @@ export function fakeWindow(paint = "C:\\Program Files\\WindowsApps\\Paint\\mspai
     bounds,
     parts,
     focused: part("Edit", "Text", { edits: true }),
+    /** Another window lies over it, such as RightThere after a click on "Allow". */
+    isCovered: false,
     /** Called in the middle of each action. */
     during: undefined as undefined | ((request: HandsRequest) => Promise<void> | void),
     windows: [
@@ -60,6 +62,14 @@ export function fakeWindow(paint = "C:\\Program Files\\WindowsApps\\Paint\\mspai
       signal?.throwIfAborted();
       done.push(request);
       const { action, x } = request as HandsRequest & { x: number };
+      if (action === "front") {
+        if (!touched) throw new NotStartedError("Nobody watches for the owner's hands.");
+        window.isCovered = false;
+        return { done: true };
+      }
+      if (action === "at" && window.isCovered) {
+        throw new NotStartedError("Something else is over the window at this place.");
+      }
       if (action === "at")
         return { part: window.parts[Math.floor((x - bounds[0]) / 100 + 1) * 100] };
       if (action === "focused") return { part: window.focused };
@@ -76,6 +86,7 @@ export function fakeWindow(paint = "C:\\Program Files\\WindowsApps\\Paint\\mspai
     },
     close: () => {},
   };
-  const acts = () => done.filter(({ action }) => !["capture", "at", "focused"].includes(action));
+  const looks = ["capture", "at", "focused", "front"];
+  const acts = () => done.filter(({ action }) => !looks.includes(action));
   return Object.assign(window, { askApps, hands, acts });
 }

@@ -87,6 +87,15 @@ Before a card goes to Telegram, the bot's model says in one or two sentences wha
 with no tools and only the arguments as outside data. The words stand above the arguments and never
 replace them. If it fails or takes over 20 seconds, the card goes without them.
 
+## Small questions beside a chat
+
+Asked with no tools and low effort, with the words as outside data. When one fails, the app does what it did before.
+
+- **Stop:** a few words that the owner says while a bot works, and that are on no list, may mean stop in any
+  language. It is asked while the words are shown, and a no sends them as usual.
+- **Name of a chat:** after the first reply, two to six words in the owner's language. Until then, and when the
+  model writes anything else, the chat is called by its first sentence. A name from the owner is never replaced.
+
 ## What the model judges after a reply
 
 - After a decline or a timeout the bot gets one more turn and says in its own words that it was not done.
@@ -107,7 +116,8 @@ replace them. If it fails or takes over 20 seconds, the card goes without them.
 - **Handover:** a name with `@` always makes that bot answer. Code limits it to 6 in a row and 12 in all.
 - **Voice:** the first paragraph is one to three short sentences without lists or signs, and only that is read
   aloud; the detail follows below it. What waits for approval is said in a few words, because RightThere reads
-  the action out itself. In meetings names, numbers and times are repeated
+  the action out itself. The speech model sometimes writes Hindi in Urdu letters; the bot answers in Devanagari,
+  or its voice could not read it. In meetings names, numbers and times are repeated
   before acting on them.
 - **App:** plain sentences first. Tables, code blocks, callouts and `chart` blocks only where they help.
 - **Trigger:** the event is information, ask nothing, and save no memory or claim to.

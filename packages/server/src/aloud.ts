@@ -49,6 +49,27 @@ export async function sentenceOf(
   }
 }
 
+/** Waits until none of these replies is being written any more. */
+export async function allWritten(
+  { events, written }: { events: Pick<Events, "listen">; written: Written },
+  messageIds: number[],
+  signal: AbortSignal,
+): Promise<void> {
+  const news = events.listen(signal);
+  let next = news.next();
+  try {
+    while (!messageIds.every((id) => written(id).over)) {
+      const { done } = await next;
+      signal.throwIfAborted();
+      if (done) return;
+      next = news.next();
+    }
+  } finally {
+    next.catch(() => {});
+    void news.return(undefined);
+  }
+}
+
 const STOPS = new Set([
   ...["stop", "stop it", "stop that", "stop now", "stop please", "please stop", "stop talking"],
   ...["cancel", "cancel that", "cancel it", "never mind", "quiet", "be quiet"],

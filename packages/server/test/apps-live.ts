@@ -64,7 +64,8 @@ if (process.platform === "win32") {
   const renamed = spawn(copy, ["/k", "title RightThere renamed"], { detached: true });
   const { windows = [] } = await wait(1500).then(() => askApps({ action: "windows" }));
   const shown = windows.find(({ title }) => title.includes("RightThere renamed"));
-  say("a renamed command prompt is refused", shown && isBlocked(shown));
+  if (shown) say("a renamed command prompt is refused", isBlocked(shown));
+  else console.log("skip a renamed command prompt: it opened no window. Try it from a terminal.");
   renamed.kill();
   await wait(500);
   rmSync(folder, { recursive: true, force: true });

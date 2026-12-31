@@ -15,12 +15,13 @@ import { Events } from "../src/events.ts";
 import type { Point } from "../src/guide.ts";
 import type { HandsLike } from "../src/hands.ts";
 import { Listening } from "../src/listening.ts";
+import type { Measurement } from "../src/measured.ts";
 import type { JoinMeeting } from "../src/meet.ts";
 import type { BotAccount } from "../src/meeting-account.ts";
 import { type MeetingParts, Meetings } from "../src/meetings.ts";
 import { Mouth } from "../src/mouth.ts";
 import { Projects } from "../src/projects.ts";
-import { EXPLAIN_SYSTEM, UNDONE_SYSTEM } from "../src/prompt.ts";
+import { EXPLAIN_SYSTEM, STOP_SYSTEM, TITLE_SYSTEM, UNDONE_SYSTEM } from "../src/prompt.ts";
 import type { router } from "../src/router.ts";
 import { Schedules } from "../src/schedules.ts";
 import { bots } from "../src/schema.ts";
@@ -51,6 +52,9 @@ export class FakeEngine implements Engine {
   readonly checks: EngineRequest[] = [];
   /** What a card is explained with. Nothing by default. */
   explained = "";
+  /** What a chat is named. By default it keeps the name from its first words. */
+  named = "";
+  meansStop: (prompt: string) => string = () => "no";
 
   constructor(script: Script) {
     this.script = script;
@@ -89,6 +93,14 @@ export class FakeEngine implements Engine {
       yield { type: "done", inputTokens: 1, outputTokens: 1 };
       return;
     }
+    if (request.system === TITLE_SYSTEM) {
+      if (this.named) yield { type: "text", text: this.named };
+      return;
+    }
+    if (request.system === STOP_SYSTEM) {
+      yield { type: "text", text: this.meansStop(request.prompt) };
+      return;
+    }
     if (request.system === EXPLAIN_SYSTEM) {
       yield { type: "text", text: this.explained };
       yield { type: "done", inputTokens: 1, outputTokens: 1 };
@@ -118,6 +130,8 @@ export function start(
     askApps?: AskApps;
     /** Stands in for the mouse, the keyboard and the screen. */
     hands?: HandsLike;
+    /** What was found out about models, instead of the real numbers. */
+    measured?: Measurement[];
     /** Stands in for the box that the desktop app draws. */
     point?: Point;
     controlTimes?: Partial<ControlTimes>;
@@ -163,8 +177,9 @@ export function start(
     screen && row.kind === "builtin" && row.target === "screen" ? screen : openSource(row),
   );
   const toolSettings = new ToolSettings(db, vault, toolbox, signIns, dataDir);
-  const chat = new Chat(db, engines, events, toolbox);
+  const chat = new Chat(db, engines, events, toolbox, parts.measured ?? []);
   if (control) chat.useControl(control);
+  if (screen) chat.useScreen(screen);
   const ears = new Ears(join(dataDir, "models"));
   const mouth = new Mouth(join(dataDir, "voice"));
   const voices = new Voices(vault, () => Promise.reject(new Error("No network in tests.")), mouth);

@@ -1055,7 +1055,8 @@ function Sees() {
   const lists = useConnectedModels();
   const blind = (bots.data ?? []).filter(({ engine, model }) => {
     const models = lists.find((one) => one.engine === engine)?.data;
-    return models && !models.find(({ id }) => id === model)?.accepts?.includes("image");
+    const own = models?.find(({ id }) => id === model);
+    return models && !(own?.accepts?.includes("image") && own.tools.fitsScreen);
   });
   return (
     <SettingsGroup>
@@ -1066,8 +1067,9 @@ function Sees() {
       </p>
       {blind.length > 0 ? (
         <p className="px-4 py-2.5 text-body-sm text-ink-secondary">
-          Not for {blind.map(({ name }) => name).join(", ")}: the model there cannot see pictures,
-          as far as we know. Pick another model to use this.
+          Not for {blind.map(({ name }) => name).join(", ")}: the model there cannot see pictures
+          from tools, or makes too many mistakes with tools, as far as we know. Pick another model
+          to use this.
         </p>
       ) : null}
     </SettingsGroup>

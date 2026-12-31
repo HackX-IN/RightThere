@@ -25,7 +25,7 @@ export const chatColors = ({ color }: Look) =>
   ({ "--bot-hue": color, "--bot-button": SHADES[color] }) as CSSProperties;
 
 /** What the eyes, paws and body are doing. The movements are in peeker.css. */
-export type Mood = "idle" | "thinking" | "writing" | "sad" | "asleep";
+export type Mood = "idle" | "thinking" | "writing" | "sad" | "asleep" | "listening" | "speaking";
 
 const INK = "#13211e";
 const BODY = "var(--peek)";

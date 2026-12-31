@@ -17,6 +17,7 @@ import { type Added, filesOf, isImage } from "./files.ts";
 import { suggestChange } from "./learned.ts";
 import { documentsOf, withLibrary } from "./library.ts";
 import { withMore } from "./long-results.ts";
+import { type Measurement, readMeasured, type ToolNote, toolNote } from "./measured.ts";
 import { compare, pickMemories } from "./memory.ts";
 import { findMentions } from "./mentions.ts";
 import { hasOutside, outside, shortened } from "./outside.ts";
@@ -27,7 +28,9 @@ import {
   fileNote,
   READ_DOCUMENT,
   READ_SKILL,
+  STOP_SYSTEM,
   SUMMARISER,
+  TITLE_SYSTEM,
   transcript,
   UNDONE_SYSTEM,
   undonePrompt,
@@ -46,6 +49,7 @@ import {
   threadBots,
   threads,
 } from "./schema.ts";
+import type { Screen } from "./screen.ts";
 import { Speed } from "./speed.ts";
 import { ImageRoom, NO_ROOM, UNSEEN, withImages } from "./tool-images.ts";
 import { type Approval, onlyLooks, type Toolbox } from "./toolbox.ts";
@@ -60,6 +64,12 @@ const MAX_MEMORIES = 200;
 const MAX_MEMORY_CHARS = 500;
 const MAX_NOTES = 2_000;
 const EXPLAIN_MS = 20_000;
+/** As long as the owner sees their words before they are sent. */
+const STOP_MS = 2_500;
+/** More words than this are a task, whatever they ask for. */
+const MAX_STOP_WORDS = 6;
+const TITLE_MS = 30_000;
+const MAX_NAME = 60;
 /** Longer threads get their oldest part replaced by a summary, down to the second number. */
 export const HISTORY_CHARS = 60_000;
 const RECENT_CHARS = 20_000;
@@ -101,6 +111,9 @@ export class ChatError extends Error {
   override name = "ChatError";
 }
 
+/** What a model can look at, and what was measured about it. */
+type Known = { accepts: Accepts[]; tools: ToolNote };
+
 /** Runs bot replies: one at a time in a thread, a few threads at once. */
 export class Chat {
   readonly #db: Db;
@@ -116,22 +129,33 @@ export class Chat {
   /** For replies with some actions settled and others still waiting for the owner. */
   readonly #timers = new Map<number, NodeJS.Timeout>();
   #control: Control | undefined;
+  #screen: Pick<Screen, "isAllowed"> | undefined;
   /** How often the owner stopped a bot at the mouse and keyboard, by chat. */
   readonly #controlStops = new Map<string, number>();
   /** Checks of finished replies that only said they were doing something. */
   readonly #checks = new Map<number, { controller: AbortController; finished: Promise<void> }>();
   /** Replies that were queued only because nothing had been asked. */
   readonly #nudged = new Set<number>();
+  /** Names that a model gave to chats since the start. */
+  readonly #named = new Map<string, string>();
   /** Queued replies that have to report on what an earlier reply asked for. */
   readonly #follows = new Map<number, Set<number>>();
   /** What the models of each engine can look at. */
-  readonly #accepts = new Map<string, { until: number; models: Map<string, Accepts[]> }>();
+  readonly #accepts = new Map<string, { until: number; models: Map<string, Known> }>();
+  readonly #measured: Measurement[];
   #closed = false;
   #paused = false;
 
   readonly speed = new Speed();
 
-  constructor(db: Db, engines: Record<string, Engine>, events: Events, toolbox: Toolbox) {
+  constructor(
+    db: Db,
+    engines: Record<string, Engine>,
+    events: Events,
+    toolbox: Toolbox,
+    measured = readMeasured(),
+  ) {
+    this.#measured = measured;
     this.#db = db;
     this.#engines = engines;
     this.#events = events;
@@ -244,6 +268,59 @@ export class Chat {
     const bot = this.#db.select().from(bots).where(eq(bots.id, botId)).get();
     if (!bot || !this.#engines[bot.engine]) throw new ChatError("This bot cannot answer now.");
     return this.#think(bot, system, prompt, signal, spoken);
+  }
+
+  /** Whether a few words, in any language, only ask the bot that works here to stop. */
+  async meansStop(threadId: string, text: string, signal?: AbortSignal): Promise<boolean> {
+    const count = text.match(/[\p{L}\p{N}][\p{L}\p{M}\p{N}]*/gu)?.length ?? 0;
+    if (count === 0 || count > MAX_STOP_WORDS) return false;
+    const last = this.#db
+      .select({ botId: messages.botId, status: messages.status })
+      .from(messages)
+      .where(and(eq(messages.threadId, threadId), eq(messages.author, "bot")))
+      .orderBy(desc(messages.id))
+      .limit(1)
+      .get();
+    if (!last?.botId || !["queued", "running"].includes(last.status)) return false;
+    const late = AbortSignal.timeout(STOP_MS);
+    const bot = this.#db.select().from(bots).where(eq(bots.id, last.botId)).get();
+    if (!bot) return false;
+    return this.#think(
+      ...([bot, STOP_SYSTEM, outside("owner's words", text)] as const),
+      ...([signal ? AbortSignal.any([signal, late]) : late, undefined, "low"] as const),
+    ).then(
+      (answer) => saysYes(withoutThinking(answer)),
+      () => false,
+    );
+  }
+
+  /** A new chat is called by its first words at once, and by what it is about after the first reply. */
+  #nameLater(threadId: string, bot: Bot, reply: string): void {
+    const [first, second, more] = this.#db
+      .select({ author: messages.author, text: messages.text })
+      .from(messages)
+      .where(eq(messages.threadId, threadId))
+      .orderBy(asc(messages.id))
+      .limit(3)
+      .all();
+    if (more || first?.author !== "owner" || second?.author !== "bot") return;
+    const words = topicOf(first.text);
+    const isStill = and(eq(threads.id, threadId), eq(threads.title, words));
+    if (!words || !this.#db.select().from(threads).where(isStill).get()) return;
+    const about = `${outside("owner's message", first.text.slice(0, 2_000))}
+${outside("reply", reply.slice(0, 2_000))}`;
+    const late = AbortSignal.timeout(TITLE_MS);
+    this.#think(bot, TITLE_SYSTEM, about, late, undefined, "low").then(
+      (answer) => {
+        const title = nameIn(answer);
+        if (!title || this.#closed) return;
+        // Unless the owner has named it, or changed what they asked, meanwhile.
+        this.#db.update(threads).set({ title }).where(isStill).run();
+        this.#named.set(threadId, title);
+        this.#events.changed(threadId);
+      },
+      () => {},
+    );
   }
 
   /** What an action will do, in the words of the bot's model. Empty when it cannot say. */
@@ -425,11 +502,16 @@ export class Chat {
       .delete(messages)
       .where(and(eq(messages.threadId, threadId), gte(messages.id, messageId)))
       .run();
+    const title = this.#db.select().from(threads).where(eq(threads.id, threadId)).get()?.title;
+    const isFirst = !this.#db.select().from(messages).where(eq(messages.threadId, threadId)).get();
+    const wasNamed = isFirst && title !== undefined && title === this.#named.get(threadId);
     // A chat named after the words that were changed is named again.
     this.#db
       .update(threads)
       .set({ title: NEW_CHAT })
-      .where(and(eq(threads.id, threadId), eq(threads.title, topicOf(message.text))))
+      .where(
+        and(eq(threads.id, threadId), eq(threads.title, wasNamed ? title : topicOf(message.text))),
+      )
       .run();
     this.send(threadId, text, "app", files as Added[]);
   }
@@ -488,6 +570,10 @@ export class Chat {
   }
 
   /** Lets the owner take the mouse and the keyboard back. A stop there ends the whole task here. */
+  useScreen(screen: Pick<Screen, "isAllowed">): void {
+    this.#screen = screen;
+  }
+
   useControl(control: Control): void {
     this.#control = control;
     control.onStop((threadId, reason) => {
@@ -701,7 +787,9 @@ export class Chat {
       const caller = { bot, threadId, messageId: id };
       // Its steps are chosen from pictures, so a model that sees none is not offered it.
       const usesScreen =
-        this.#toolbox.has(bot.id, "screen") && !!(await this.#seesImages(bot, signal));
+        this.#toolbox.has(bot.id, "screen") && (await this.#fitsScreen(bot, signal));
+      const worker = usesScreen ? await this.#forScreen(bot, threadId, signal) : bot;
+      times.uses(worker.model);
       const reachable = this.#toolbox.forReply(caller, signal, usesScreen ? [] : ["screen"]);
       // The notes of a meeting are written from what other people said, so nothing can be acted on.
       const given = message.via === "meeting" ? { ...reachable, specs: [] } : reachable;
@@ -739,7 +827,7 @@ export class Chat {
             ? withMore(read)
             : read,
       );
-      const { room, approvedImages, ...prompt } = await this.#buildPrompt(message, bot, signal, {
+      const { room, approvedImages, ...prompt } = await this.#buildPrompt(message, worker, signal, {
         hasTools: given.specs.length > 0 || library.length > 0,
         usesScreen: usesScreen && given.specs.length > 0,
         points: given.specs.some(({ name }) => /^(apps|screen)_point$/.test(name)),
@@ -751,11 +839,11 @@ export class Chat {
       });
       waitingImages = approvedImages.ids;
       const request = {
-        model: bot.model,
-        ...(bot.effort && { effort: bot.effort }),
+        model: worker.model,
+        ...(worker.effort && { effort: worker.effort }),
         ...prompt,
         ...(tools.specs.length > 0 && {
-          tools: times.timed(withImages(tools, room, () => this.#seesImages(bot, signal))),
+          tools: times.timed(withImages(tools, room, () => this.#seesToolImages(worker, signal))),
         }),
       };
       times.ready();
@@ -780,6 +868,7 @@ export class Chat {
       if (approvedImages.isSettled) this.#toolbox.forgetImages(waitingImages);
       else this.#toolbox.countTry(waitingImages);
       this.#finished?.(id);
+      this.#nameLater(threadId, bot, reply);
       if (tools.specs.length > 0) this.#checkLater(message, bot, reply);
       this.#summarizeLater(threadId, bot);
     } catch (error) {
@@ -968,6 +1057,27 @@ export class Chat {
     this.#nudged.add(this.#queue(threadId, bot, hop, via));
     this.#events.changed(threadId);
     this.#startNext();
+  }
+
+  /** Replies to spoken words that other bots owe because of these, the next in the chat. */
+  handedOver(replies: number[]): number[] {
+    const last = this.#db
+      .select({ id: messages.id, threadId: messages.threadId, via: messages.via })
+      .from(messages)
+      .where(inArray(messages.id, replies))
+      .orderBy(desc(messages.id))
+      .limit(1)
+      .get();
+    if (last?.via !== "voice") return [];
+    const after = this.#db
+      .select({ id: messages.id, hop: messages.hop, via: messages.via })
+      .from(messages)
+      .where(and(eq(messages.threadId, last.threadId), gt(messages.id, last.id)))
+      .orderBy(asc(messages.id))
+      .all();
+    // Whatever the owner asked since then has its own answer.
+    const end = after.findIndex(({ hop, via }) => hop === 0 || via !== "voice");
+    return (end < 0 ? after : after.slice(0, end)).map(({ id }) => id);
   }
 
   /** Replies that bots caused since the last one that the owner asked for. */
@@ -1159,6 +1269,28 @@ export class Chat {
    * Only a provider that says so counts. The owner can still add a photo to try it. Nothing when it
    * could not be asked.
    */
+  /**
+   * The bot as it works in a window that the owner allowed: many small steps, each with a picture, for
+   * which they may have chosen a lighter model. One that sees no pictures is not used.
+   */
+  async #forScreen(bot: Bot, threadId: string, signal: AbortSignal): Promise<Bot> {
+    if (!bot.screenModel || !this.#screen?.isAllowed(threadId, bot.id)) return bot;
+    // The effort was chosen for the other model, and this one may not know it.
+    const lighter = { ...bot, model: bot.screenModel, effort: null };
+    return (await this.#fitsScreen(lighter, signal)) ? lighter : bot;
+  }
+
+  /** A model that did badly with tools does not get the largest set, which needs exact steps. */
+  async #fitsScreen(bot: Bot, signal: AbortSignal): Promise<boolean> {
+    const known = await this.#knownOf(bot, signal);
+    return !!known?.accepts.includes("image") && known.tools.fitsScreen;
+  }
+
+  async #seesToolImages(bot: Bot, signal: AbortSignal): Promise<boolean | undefined> {
+    const known = await this.#knownOf(bot, signal);
+    return known?.tools.seesToolImages === false ? false : this.#seesImages(bot, signal);
+  }
+
   async #seesImages(bot: Bot, signal: AbortSignal): Promise<boolean | undefined> {
     const accepts = await this.#acceptedBy(bot, signal);
     if (accepts) return accepts.includes("image");
@@ -1174,13 +1306,20 @@ export class Chat {
 
   /** What the bot's model can look at, or nothing when its provider does not say. */
   async #acceptedBy(bot: Bot, signal: AbortSignal): Promise<Accepts[] | undefined> {
+    return (await this.#knownOf(bot, signal))?.accepts;
+  }
+
+  async #knownOf(bot: Bot, signal: AbortSignal): Promise<Known | undefined> {
     const known = this.#accepts.get(bot.engine);
     if (known && known.until > Date.now()) return known.models.get(bot.model);
     try {
       const late = AbortSignal.timeout(MODELS_MS);
       const offered = await this.#engines[bot.engine]?.models(AbortSignal.any([signal, late]));
       const models = new Map(
-        (offered ?? []).flatMap(({ id, accepts }) => (accepts ? [[id, accepts] as const] : [])),
+        (offered ?? []).flatMap(({ id, label, accepts }) => {
+          const tools = toolNote(this.#measured, bot.engine, { id, label });
+          return accepts ? [[id, { accepts, tools }] as const] : [];
+        }),
       );
       this.#accepts.set(bot.engine, { until: Date.now() + MODELS_FOR_MS, models });
       return models.get(bot.model);
@@ -1395,6 +1534,13 @@ export function topicOf(text: string): string {
   if (topic.length <= MAX_TOPIC) return topic;
   const cut = topic.slice(0, MAX_TOPIC);
   return `${cut.slice(0, Math.max(cut.lastIndexOf(" "), MAX_TOPIC / 2)).trimEnd()}…`;
+}
+
+/** The name in an answer. Empty when the model wrote something else, such as a whole reply. */
+function nameIn(answer: string): string {
+  const [line = "", more] = withoutThinking(answer).trim().split(/\n+/);
+  const name = line.replace(/^["'“”‘’«»*#\s]+|["'“”‘’«»*.\s]+$/gu, "").replace(/\s+/g, " ");
+  return more || name.length > MAX_NAME ? "" : name;
 }
 
 const ENDINGS: Partial<Record<Message["status"], string>> = {

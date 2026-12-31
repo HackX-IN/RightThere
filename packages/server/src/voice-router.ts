@@ -1,7 +1,7 @@
 import { ORPCError } from "@orpc/server";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
-import { isOwnVoice, MAX_SPOKEN, saysStop, sentenceOf } from "./aloud.ts";
+import { allWritten, isOwnVoice, MAX_SPOKEN, saysStop, sentenceOf } from "./aloud.ts";
 import { listenFields, meetingFields } from "./meetings.ts";
 import { base, id, requireRow, type Services } from "./rpc.ts";
 import { bots, messages } from "./schema.ts";
@@ -68,6 +68,12 @@ export const voiceRoutes = {
       if (saysStop(text)) return { text, stop: true };
       return { text: over && isOwnVoice(text, over) ? "" : text, stop: false };
     }),
+  /** Asked while the owner sees their words, so it never holds them up. `hear` knows the common ones at once. */
+  meansStop: base
+    .input(z.object({ threadId: id, text: z.string().max(32_000) }))
+    .handler(({ context: { chat }, input, signal }) =>
+      chat.meansStop(input.threadId, input.text, signal),
+    ),
   /** Sends what was heard, after the owner saw it. Returns the replies to read aloud. */
   ask: base
     .input(z.object({ threadId: id, text: z.string().trim().min(1).max(32_000) }))
@@ -102,6 +108,14 @@ export const voiceRoutes = {
       if (!text) return null;
       if (input.plain) return { text };
       return { text, ...(await soundOf({ db, voices }, message.botId, text, signal)) };
+    }),
+  /** The replies of the bots that these replies handed over to, once these are written. */
+  handedOver: base
+    .input(z.object({ replies: replyIds.min(1) }))
+    .handler(async ({ context: { chat, events }, input, signal }) => {
+      const over = AbortSignal.any([AbortSignal.timeout(WAIT_MS), ...(signal ? [signal] : [])]);
+      await allWritten({ events, written: chat.written }, input.replies, over);
+      return { replies: chat.handedOver(input.replies) };
     }),
   /** Up to which risk the owner approves by voice (decision 79). */
   setApprovals: base

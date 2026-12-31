@@ -1,0 +1,1 @@
+ALTER TABLE `bots` ADD `screen_model` text;

@@ -70,16 +70,18 @@ const botName = name.refine(
   (value) => !RESERVED.includes(value.toLowerCase()),
   "This name is reserved.",
 );
+const model = z.string().regex(/^[\w.:/-]{1,100}$/);
 const botFields = z.object({
   name: botName,
   avatar: z.string().max(200),
   role: z.string().trim().max(8000),
   engine: z.string().max(40),
-  model: z.string().regex(/^[\w.:/-]{1,100}$/),
+  model,
   effort: z
     .string()
     .regex(/^[a-z]{1,20}$/)
     .nullable(),
+  screenModel: model.nullable(),
 });
 const skillFields = z.object({
   name,
@@ -161,6 +163,12 @@ export const router = {
   bots: {
     list: base.handler(({ context: { db } }) => {
       const links = db.select().from(botSkills).all();
+      const onScreen = db
+        .select({ botId: botToolSources.botId })
+        .from(botToolSources)
+        .innerJoin(toolSources, eq(toolSources.id, botToolSources.sourceId))
+        .where(and(eq(toolSources.kind, "builtin"), eq(toolSources.target, "screen")))
+        .all();
       return db
         .select()
         .from(bots)
@@ -168,11 +176,12 @@ export const router = {
         .all()
         .map(({ nameKey: _, ...bot }) => ({
           ...bot,
+          usesScreen: onScreen.some(({ botId }) => botId === bot.id),
           skillIds: links.filter((link) => link.botId === bot.id).map((link) => link.skillId),
         }));
     }),
     create: base
-      .input(botFields.partial({ avatar: true, role: true, effort: true }))
+      .input(botFields.partial({ avatar: true, role: true, effort: true, screenModel: true }))
       .handler(({ context, input }) => {
         requireEngine(context, input.engine);
         const { db, events } = context;
@@ -200,7 +209,9 @@ export const router = {
         // Another model may not know the effort that was chosen for the one before.
         if (fields.model && fields.effort === undefined) fields.effort = null;
         context.db.transaction((tx) => {
-          requireRow(tx.select().from(bots).where(eq(bots.id, botId)).get());
+          const bot = requireRow(tx.select().from(bots).where(eq(bots.id, botId)).get());
+          // Another provider does not have that model.
+          if (fields.engine && fields.engine !== bot.engine) fields.screenModel ??= null;
           const values = { ...fields, ...(fields.name && { nameKey: fields.name.toLowerCase() }) };
           if (Object.keys(values).length > 0) {
             tx.update(bots).set(values).where(eq(bots.id, botId)).run();

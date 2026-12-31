@@ -39,6 +39,8 @@ export interface TalkParts {
     over: string,
     signal: AbortSignal,
   ) => Promise<{ text: string; stop: boolean }>;
+  /** Whether words that `hear` did not know as a stop still mean one. A model decides that. */
+  meansStop: (text: string, signal: AbortSignal) => Promise<boolean>;
   /** Sends the words, and gives the replies to follow. */
   ask: (text: string) => Promise<number[]>;
   /** Ends the task, not only the speech. */
@@ -47,6 +49,8 @@ export interface TalkParts {
     place: { messageId: number; sentence: number; plain: boolean },
     signal: AbortSignal,
   ) => Promise<{ text: string; sound?: Blob } | null>;
+  /** The replies of bots that these replies handed over to, once these are written. */
+  handedOver: (replies: number[], signal: AbortSignal) => Promise<number[]>;
   /** Plays to the end, and returns whether all of it was heard. Without `sound` a voice of the system says the text. */
   play: (
     piece: { text: string; sound?: Blob },
@@ -83,6 +87,8 @@ const ANSWER_MS = 30_000;
 const FAREWELL_MS = 3_500;
 /** Shorter than this is a slip of the finger. */
 const SHORTEST = 0.4;
+/** As many as the server takes in one question. */
+const MAX_REPLIES = 20;
 /** The microphone never stays open by accident, for example when the release of the key was missed. */
 const LONGEST = 90;
 const SILENT_SECONDS = 6;
@@ -219,8 +225,9 @@ export class Talk {
       const { text, stop } = heard;
       if (stop) return void this.stop();
       this.#set({ at: "ready", text });
-      await this.#aMoment(signal);
+      const isStop = await Promise.race([this.#aMoment(signal), this.#meansStop(text, signal)]);
       if (signal.aborted) return;
+      if (isStop) return void this.stop();
       this.#set({ at: "thinking", asked: text });
       const replies = await this.#parts.ask(text);
       if (!signal.aborted) await this.#follow(replies, signal);
@@ -229,6 +236,16 @@ export class Talk {
     } finally {
       recording.cancel();
     }
+  }
+
+  /** Comes only when it is a yes: anything else must not end the moment to take the words back. */
+  #meansStop(text: string, signal: AbortSignal): Promise<true> {
+    return new Promise((resolve) => {
+      this.#parts.meansStop(text, signal).then(
+        (yes) => yes && resolve(true),
+        () => {},
+      );
+    });
   }
 
   /** Time to take something back, unless the owner is in a hurry. */
@@ -308,7 +325,10 @@ export class Talk {
     let isSaid = false;
     let plain = false;
     try {
-      for (const messageId of replies) {
+      // Grows while it is read: a bot may hand over to another.
+      const all = [...replies];
+      for (let at = 0; at < all.length; at++) {
+        const messageId = all[at] as number;
         const ask = (sentence: number) => {
           const next = this.#parts.spoken({ messageId, sentence, plain }, signal);
           // It is asked for early, so it may fail before anybody waits for it.
@@ -334,7 +354,15 @@ export class Talk {
           if (signal.aborted) return;
           if (outcome) return await this.#interrupted(outcome, signal);
         }
+        if (at + 1 < all.length) continue;
+        const more = this.#parts.handedOver(all.slice(-MAX_REPLIES), signal);
+        // The answer was heard already, so a failure here only means that nothing more is read.
+        const others = await Promise.race([more.catch(() => []), ears.outcome]);
+        if (signal.aborted) return;
+        if (typeof others === "string") return await this.#interrupted(others, signal);
+        all.push(...others);
       }
+      replies = all.slice(-MAX_REPLIES);
     } finally {
       ears.close();
     }

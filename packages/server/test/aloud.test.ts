@@ -155,6 +155,38 @@ async function talking(words: string[], script?: Script) {
 }
 
 describe("talking to a bot", () => {
+  it("goes on with the bots that a reply hands over to, once it is written, and no further", async () => {
+    let finish = () => {};
+    const written = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    const world = start(async function* ({ system }) {
+      if (system.includes("You are Remy")) {
+        yield "Let me ask. ";
+        await written;
+        yield "@Sam, is it ready?";
+      } else yield "It is ready.";
+    });
+    const { api, addBot, settled } = world;
+    const botIds = [await addBot("Remy"), await addBot("Sam")];
+    const { id: threadId } = await api.threads.create({ title: "x", botIds });
+    const { replies } = await api.voice.ask({ threadId, text: "@Remy is it ready?" });
+    const next = api.voice.handedOver({ replies });
+    finish();
+    const handed = (await next).replies;
+    expect(handed).toHaveLength(1);
+    const [messageId = 0] = handed;
+    expect(await api.voice.spoken({ messageId, sentence: 0, plain: true })).toEqual({
+      text: "It is ready.",
+    });
+    expect(await api.voice.handedOver({ replies: handed })).toEqual({ replies: [] });
+    await settled(threadId);
+    // What is typed later has its own answer, and is not read.
+    await api.messages.send({ threadId, text: "@Sam thanks" });
+    await settled(threadId);
+    expect(await api.voice.handedOver({ replies })).toEqual({ replies: handed });
+  });
+
   it("sends the words only after they were seen, and answers aloud from what is written", async () => {
     const { api, threadId, settled, engine, dataDir, done } = await talking(["What is new?"]);
     expect(await api.voice.hear({ audio: said() })).toEqual({ text: "What is new?", stop: false });
@@ -171,6 +203,7 @@ describe("talking to a bot", () => {
     expect(question).toMatchObject({ via: "voice", text: "What is new?", files: [] });
     expect(reply).toMatchObject({ via: "voice", id: messageId });
     expect(engine.requests.at(-1)?.system).toContain("hears your first paragraph");
+    expect(engine.requests.at(-1)?.system).toContain("with Devanagari letters");
     // The sound is nowhere: not in the chat, and not in a file.
     expect(readdirSync(dataDir, { recursive: true })).toEqual([]);
     await done();

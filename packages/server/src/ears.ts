@@ -64,10 +64,11 @@ const FILES: ModelFile[] = (
 
 /**
  * The Indian model writes its own script for Hindi and Tamil and next to nothing for English, so
- * the script of what it wrote says which of the two to believe.
+ * the script of what it wrote says which of the two to believe. Spoken Hindi and Urdu are the same
+ * to it, so it now and then writes Hindi in Urdu letters.
  */
 export function isIndian(text: string): boolean {
-  const own = text.match(/[\p{Script=Devanagari}\p{Script=Tamil}]/gu)?.length ?? 0;
+  const own = text.match(/[\p{Script=Devanagari}\p{Script=Tamil}\p{Script=Arabic}]/gu)?.length ?? 0;
   return own >= 2 && own * 2 >= text.replace(/\s/g, "").length;
 }
 

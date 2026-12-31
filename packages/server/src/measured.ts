@@ -31,6 +31,10 @@ const GOOD_SHARE = 0.7;
 export interface ToolNote {
   text: string;
   warns: boolean;
+  /** Its steps in a window are chosen from pictures that a tool gives back, one after the other. */
+  fitsScreen: boolean;
+  /** A model may see what is attached and still not see what a tool gives back. */
+  seesToolImages: boolean;
 }
 
 /**
@@ -46,10 +50,16 @@ export function toolNote(
   const tasks = Object.values(one?.tasks ?? {});
   const runs = tasks.reduce((sum, task) => sum + task.runs, 0);
   if (!one || one.label !== model.label || runs === 0) {
-    return { text: "Not measured with tools yet", warns: false };
+    const nothing = { warns: false, fitsScreen: true, seesToolImages: true };
+    return { text: "Not measured with tools yet", ...nothing };
   }
   const passed = tasks.reduce((sum, task) => sum + task.passed, 0);
   const warns = passed / runs < GOOD_SHARE;
+  const image = one.tasks.image;
+  const seesToolImages = !image || image.runs === 0 || image.passed / image.runs >= GOOD_SHARE;
   const result = `passed ${passed} of ${runs} tool tests on ${one.date}`;
-  return { text: warns ? `Unreliable with tools: ${result}` : `With tools: ${result}`, warns };
+  return {
+    text: `${warns ? `Unreliable with tools: ${result}` : `With tools: ${result}`}${seesToolImages ? "" : ". It does not see images from tools, so it cannot use the screen"}`,
+    ...{ warns, seesToolImages, fitsScreen: seesToolImages && !warns },
+  };
 }

@@ -326,6 +326,8 @@ function moveTo(found, bounds, x, y) {
 }
 
 const ACTIONS = {
+  // Every action that is not a look has brought its window forward by now.
+  front: () => undefined,
   capture: (found, request) => capture(found, request),
   at: (found, { bounds, x, y }) => {
     same(found, bounds);

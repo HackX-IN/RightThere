@@ -20,6 +20,7 @@ function setUp(platform: NodeJS.Platform, taken: string[] = []) {
       created.push(options);
       let isVisible = false;
       let isGone = false;
+      let isFocused = false;
       const note =
         (name: string, act = () => {}) =>
         (...given: unknown[]) => {
@@ -29,6 +30,7 @@ function setUp(platform: NodeJS.Platform, taken: string[] = []) {
       const window = {
         isVisible: () => isVisible,
         isDestroyed: () => isGone,
+        isFocused: () => isFocused,
         show: note("show", () => {
           isVisible = true;
         }),
@@ -38,10 +40,14 @@ function setUp(platform: NodeJS.Platform, taken: string[] = []) {
         destroy: note("destroy", () => {
           isGone = true;
         }),
-        focus: note("focus"),
-        blur: note("blur"),
+        focus: note("focus", () => {
+          isFocused = true;
+        }),
+        blur: note("blur", () => {
+          isFocused = false;
+        }),
         setBounds: note("place"),
-        setAlwaysOnTop: () => {},
+        setAlwaysOnTop: note("onTop"),
         setVisibleOnAllWorkspaces: note("everywhere"),
         once: () => {},
         loadURL: async (address: string) => note("load")(address),
@@ -59,6 +65,8 @@ function setUp(platform: NodeJS.Platform, taken: string[] = []) {
 
 const KEYS = "Control+Shift+Space";
 const HOME = "http://127.0.0.1:8786";
+/** Windows gives the keyboard to the window below, so it must not stand among those on top. */
+const HANDED_BACK = ["onTop false", "blur", 'onTop true "pop-up-menu"'];
 
 it("has no window and no keys until the owner chooses some", () => {
   const { talk, created, pressed } = setUp("win32");
@@ -69,9 +77,10 @@ it("has no window and no keys until the owner chooses some", () => {
 it("is loaded before it is needed, and takes the keyboard when the keys go down", async () => {
   const { talk, calls, press } = setUp("win32");
   talk.use(KEYS, HOME);
-  expect(calls).toEqual([`load "${HOME}/?talk"`]);
+  // "floating" would put it behind the taskbar on Windows, and then behind every other program.
+  expect(calls).toEqual(['onTop true "pop-up-menu"', `load "${HOME}/?talk"`]);
   await press(KEYS);
-  expect(calls.slice(1).map((call) => call.split(" ")[0])).toEqual([
+  expect(calls.slice(2).map((call) => call.split(" ")[0])).toEqual([
     "place",
     "show",
     "focus",
@@ -83,12 +92,19 @@ it("is loaded before it is needed, and takes the keyboard when the keys go down"
   await press(KEYS);
   talk.change(0);
   expect(calls).toEqual([
-    "blur",
-    'place {"x":380,"y":576,"width":440,"height":200}',
+    ...HANDED_BACK,
+    'place {"x":380,"y":0,"width":440,"height":200}',
     "focus",
     'send "talk" "Control+Shift+Space"',
+    ...HANDED_BACK,
     "hide",
   ]);
+  calls.length = 0;
+  await press(KEYS);
+  talk.change("back");
+  calls.length = 0;
+  talk.change(0);
+  expect(calls).toEqual(["hide"]);
 });
 
 it("follows the server and other keys, and lets go of both", async () => {
@@ -98,7 +114,11 @@ it("follows the server and other keys, and lets go of both", async () => {
   expect(created).toHaveLength(1);
   talk.use("F9", "https://bots.example");
   expect([...pressed.keys()]).toEqual(["F9"]);
-  expect(calls.slice(1)).toEqual(["destroy", 'load "https://bots.example/?talk"']);
+  expect(calls.slice(2)).toEqual([
+    "destroy",
+    'onTop true "pop-up-menu"',
+    'load "https://bots.example/?talk"',
+  ]);
   talk.use("", "https://bots.example");
   expect(pressed.size).toBe(0);
   expect(calls.at(-1)).toBe("destroy");
@@ -118,7 +138,11 @@ it("is a panel on a Mac, so that the other program stays in front", () => {
   const mac = setUp("darwin");
   mac.talk.use(KEYS, HOME);
   expect(mac.created[0]).toMatchObject({ type: "panel" });
-  expect(mac.calls[0]).toContain("everywhere");
+  expect(mac.calls[0]).toBe('onTop true "floating"');
+  expect(mac.calls[1]).toContain("everywhere");
+  mac.calls.length = 0;
+  mac.talk.change("back");
+  expect(mac.calls).toEqual(["blur"]);
   const windows = setUp("win32");
   windows.talk.use(KEYS, HOME);
   expect(windows.created[0]).not.toHaveProperty("type");

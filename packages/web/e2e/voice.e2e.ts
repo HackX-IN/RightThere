@@ -83,7 +83,7 @@ async function withTalk(words: string[], options: Options = {}) {
     await page.keyboard.down("Control");
     await page.keyboard.down("Shift");
     await page.keyboard.down("Space");
-    await panel.getByText("Listening.").waitFor();
+    await panel.getByText("Listening").waitFor();
     await page.waitForTimeout(forMs);
     await page.keyboard.up("Space");
     await page.keyboard.up("Shift");
@@ -131,7 +131,7 @@ it("speaking over an answer silences it, and so do the keys", async () => {
   await page.keyboard.down("Control");
   await page.keyboard.down("Shift");
   await page.keyboard.down("Space");
-  await panel.getByText("Listening.").waitFor();
+  await panel.getByText("Listening").waitFor();
   const pressed = await times();
   const byKeys = (pressed.silent ?? 0) - (pressed.key ?? 0);
   console.info(`Silent ${byKeys.toFixed(1)} ms after the keys went down.`);

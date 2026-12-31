@@ -46,6 +46,7 @@ function setUp(options: {
       log.push(`heard${over ? ` over "${over}"` : ""}: ${next.text}`);
       return { text: next.text, stop: next.stop ?? false };
     },
+    meansStop: async (text) => text === "arrête",
     ask: async (text) => {
       log.push(`asked: ${text}`);
       return [1];
@@ -56,6 +57,7 @@ function setUp(options: {
       if (!one) return null;
       return { text: one.text, ...(!one.plain && { sound: new Blob() }) };
     },
+    handedOver: async () => [],
     play: ({ text }, signal, started) =>
       new Promise<boolean>((resolve) => {
         log.push(`says: ${text}`);
@@ -168,6 +170,18 @@ it("does not leave the microphone open when letting go of the keys was missed", 
   expect(microphones.at(-1)?.open).toBe(false);
 });
 
+it("ends the task when the model finds that other words mean stop too", async () => {
+  const { talk, log, settle, speak } = setUp({ heard: [{ text: "arrête" }] });
+  talk.press();
+  await settle();
+  await speak();
+  talk.release();
+  await settle(100);
+  expect(log).toEqual(["heard: arrête", "stopped the task"]);
+  await settle(10_000);
+  expect(log).toHaveLength(2);
+});
+
 it("ends the task when the owner says stop, without sending that", async () => {
   const { log, ask } = setUp({ heard: [{ text: "Stop!", stop: true }] });
   await ask();
@@ -189,6 +203,32 @@ it("reads the sentences one after another, and falls silent at the next press", 
   expect(log).not.toContain("says: Three.");
   expect(log).not.toContain("stopped the task");
   expect(talk.state().at).toBe("listening");
+});
+
+it("goes on with the bot that a reply hands over to, and asks about the actions of both", async () => {
+  const offered: number[][] = [];
+  const { ask, log, sounds, settle } = setUp({
+    heard: [question],
+    parts: {
+      spoken: async ({ messageId, sentence }) =>
+        sentence === 0 ? { text: `Reply ${messageId}.`, sound: new Blob() } : null,
+      handedOver: async (replies) => (replies.length === 1 ? [2] : []),
+      offer: async (replies) => {
+        offered.push(replies);
+        return null;
+      },
+    },
+  });
+  await ask();
+  sounds.at(-1)?.end();
+  await settle();
+  sounds.at(-1)?.end();
+  await settle();
+  expect(log.filter((line) => line.startsWith("says"))).toEqual([
+    "says: Reply 1.",
+    "says: Reply 2.",
+  ]);
+  expect(offered).toEqual([[1, 2]]);
 });
 
 it("pauses as soon as the owner speaks over it, and what they said decides", async () => {

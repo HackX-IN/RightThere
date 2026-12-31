@@ -26,6 +26,8 @@ const SIZES = {
 it("believes the Indian model only when it wrote an Indian script", () => {
   expect(isIndian("नमस्ते आज की बैठक")).toBe(true);
   expect(isIndian("வணக்கம்")).toBe(true);
+  // Hindi, as the model wrote it down once.
+  expect(isIndian("کل صبح مجھے یاد دلانا کی دودھ لانا ہے")).toBe(true);
   for (const text of ["", "ド", "call ravi D policy", "。"]) expect(isIndian(text)).toBe(false);
 });
 

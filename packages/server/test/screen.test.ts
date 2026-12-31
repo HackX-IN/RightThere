@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ToolResult } from "@rightthere/llm";
 import { expect, it, onTestFinished, vi } from "vitest";
+import type { Measurement } from "../src/measured.ts";
 import { MAX_SCREEN_STEPS } from "../src/screen.ts";
 import { addBuiltins } from "../src/tool-settings.ts";
 import { fakeWindow } from "./fake-window.ts";
@@ -12,7 +13,7 @@ type Use = (name: string, input?: object) => Promise<ToolResult>;
 type Turn = (use: Use, names: string[]) => Promise<void>;
 
 /** A chat whose bot has the screen, and whose replies are what the test wants done. */
-async function setUp(turns: Turn[], options: { path?: string } = {}) {
+async function setUp(turns: Turn[], options: { path?: string; measured?: Measurement[] } = {}) {
   const window = fakeWindow();
   const problems: unknown[] = [];
   const script: Script = async function* (request) {
@@ -32,6 +33,7 @@ async function setUp(turns: Turn[], options: { path?: string } = {}) {
     yield "Ok.";
   };
   const world = start(script, options.path, undefined, undefined, undefined, undefined, {
+    ...(options.measured && { measured: options.measured }),
     askApps: window.askApps,
     hands: window.hands,
     controlTimes: { quietMs: 1, escapeMs: 40 },
@@ -83,6 +85,49 @@ it("is off for every bot until the owner turns it on, and only for a model that 
   expect(seen[1]).toContain("screen_left_click");
   expect(world.engine.requests[1]?.system).toContain("<using_the_screen>");
   expect(world.engine.requests[0]?.system).not.toContain("<using_the_screen>");
+});
+
+it("works in the allowed window with the lighter model the owner chose, and only there", async () => {
+  const world = await setUp([ask, async (use) => void (await use("screenshot")), async () => {}]);
+  const used = () => world.engine.requests.map(({ model, effort }) => [model, effort]);
+  await world.api.bots.update({ id: world.botId, effort: "high", screenModel: "haiku" });
+  expect((await world.api.bots.list()).find(({ id }) => id === world.botId)).toMatchObject({
+    ...{ screenModel: "haiku", usesScreen: true },
+  });
+  await world.say();
+  await world.allow(true);
+  // The next message ends what was allowed.
+  await world.say();
+  const [first] = used();
+  expect(first?.[1]).toBe("high");
+  expect(used()).toEqual([first, ["haiku", undefined], first]);
+  expect(world.chat.speed.list()[1]?.model).toBe("haiku");
+});
+
+it("keeps the bot's own model in the window when the lighter one cannot see", async () => {
+  const world = await setUp([ask, async () => {}]);
+  await world.api.bots.update({ id: world.botId, screenModel: "unknown" });
+  await world.say();
+  await world.allow(true);
+  const [first, second] = world.engine.requests;
+  expect(second?.model).toBe(first?.model);
+});
+
+it("is not offered to a model that saw no images from tools when it was measured", async () => {
+  const seen: string[][] = [];
+  const note: Turn = async (_, names) => void seen.push(names);
+  const blind = {
+    ...{ engine: "fake", model: "haiku", label: "Haiku 5.5", date: "2026-12-31", app: "1" },
+    ...{ calls: 9, wrongTool: 0, wrongInput: 0, stalls: 0, steps: 1 },
+    tasks: { filter: { passed: 30, runs: 30 }, image: { passed: 0, runs: 3 } },
+  };
+  const world = await setUp([note, note], { measured: [blind] });
+  await world.api.bots.update({ id: world.botId, model: "opus" });
+  await world.say();
+  await world.api.bots.update({ id: world.botId, model: "haiku" });
+  await world.say();
+  expect(seen[0]).toContain("screen_left_click");
+  expect(seen[1]?.filter((name) => name.startsWith("screen_"))).toEqual([]);
 });
 
 it("draws in the one window the owner allowed, and nothing before that", async () => {
@@ -141,6 +186,17 @@ it("asks for every action when the owner did not allow the task", async () => {
   expect(card).toMatchObject({ tool: "left_click", input: { target: '"Bold" (Button)' } });
   await world.allow();
   expect(world.window.acts()).toMatchObject([{ action: "click", x: 311, button: 1, count: 1 }]);
+});
+
+it("brings its window out from under RightThere, where the owner has just clicked", async () => {
+  const world = await setUp([ask, async (use) => void (await use("left_click", bold))]);
+  await world.say();
+  world.window.isCovered = true;
+  await world.allow();
+  expect(await world.waiting()).toMatchObject([{ input: { target: '"Bold" (Button)' } }]);
+  world.window.isCovered = true;
+  await world.allow();
+  expect(world.window.acts()).toMatchObject([{ action: "click" }]);
 });
 
 it.each([
@@ -357,6 +413,11 @@ it("keeps no picture in the data folder", async () => {
   onTestFinished(() => rmSync(folder, { recursive: true, force: true }));
   const world = await setUp([ask, async (use) => void (await use("screenshot"))], {
     path: join(folder, "rightthere.db"),
+  });
+  // Windows does not remove a file that is open. This runs before the folder goes.
+  onTestFinished(async () => {
+    await world.chat.close();
+    world.db.$client.close();
   });
   await world.say();
   await world.allow(true);

@@ -37,6 +37,10 @@ export class Speed {
     const waitedMs = queued === undefined ? 0 : Math.round(start - queued);
     const times: ReplyTimes = { ...about, at: Date.now(), waitedMs, tools: [] };
     return {
+      /** Another model than the usual one writes this reply. */
+      uses: (model: string) => {
+        times.model = model;
+      },
       ready: () => {
         times.readyMs = since();
       },
