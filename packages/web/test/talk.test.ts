@@ -1,0 +1,284 @@
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { Recording } from "../src/voice/recorder.ts";
+import { type Playing, Talk, TalkError, type TalkParts } from "../src/voice/talk.ts";
+import { endsShortcut, keysOf, Presses, shortcutOf } from "../src/voice/talk-key.ts";
+
+beforeEach(() => void vi.useFakeTimers());
+afterEach(() => void vi.useRealTimers());
+
+interface Microphone {
+  level: (level: number) => void;
+  open: boolean;
+}
+
+/** `heard` are the words of each recording, in turn. `sentences` are what the bot says. */
+function setUp(options: {
+  heard?: { text: string; stop?: boolean }[];
+  sentences?: { text: string; plain?: boolean }[];
+  parts?: Partial<TalkParts>;
+}) {
+  const heard = [...(options.heard ?? [])];
+  const microphones: Microphone[] = [];
+  const log: string[] = [];
+  const sounds: { end: () => void }[] = [];
+  const parts: TalkParts = {
+    record: async (level) => {
+      let seconds = 0;
+      const mine: Microphone = {
+        open: true,
+        level: (loud) => {
+          seconds += 0.1;
+          level(loud);
+        },
+      };
+      microphones.push(mine);
+      const cancel = () => {
+        mine.open = false;
+      };
+      const finish = () => {
+        cancel();
+        return new File([], "x.wav");
+      };
+      return { seconds: () => seconds, keepLast: () => {}, finish, cancel } satisfies Recording;
+    },
+    hear: async (_audio, over) => {
+      const next = heard.shift() ?? { text: "" };
+      log.push(`heard${over ? ` over "${over}"` : ""}: ${next.text}`);
+      return { text: next.text, stop: next.stop ?? false };
+    },
+    ask: async (text) => {
+      log.push(`asked: ${text}`);
+      return [1];
+    },
+    stopTask: async () => log.push("stopped the task"),
+    spoken: async ({ sentence }) => {
+      const one = options.sentences?.[sentence];
+      if (!one) return null;
+      return { text: one.text, ...(!one.plain && { sound: new Blob() }) };
+    },
+    play: ({ text }, signal, started) =>
+      new Promise<void>((resolve) => {
+        log.push(`says: ${text}`);
+        const end = () => resolve();
+        sounds.push({ end });
+        signal.addEventListener("abort", () => {
+          log.push("silent");
+          end();
+        });
+        started({ pause: () => log.push("paused"), resume: () => log.push("resumed") } as Playing);
+      }),
+    canInterrupt: () => true,
+    ...options.parts,
+  };
+  const talk = new Talk(parts);
+  const settle = (ms = 0) => vi.advanceTimersByTimeAsync(ms);
+  const speak = async (levels = Array<number>(10).fill(0.5)) => {
+    for (const level of levels) microphones.at(-1)?.level(level);
+    await settle();
+  };
+  /** Up to the moment when the bot says its first sentence. */
+  const ask = async () => {
+    talk.press();
+    await settle();
+    await speak();
+    talk.release();
+    await settle(2_500);
+  };
+  return { talk, log, microphones, sounds, settle, speak, ask };
+}
+
+const question = { text: "What is next?" };
+
+it("records only while the keys are down, shows the words, and then sends them", async () => {
+  const { talk, log, microphones, settle, speak } = setUp({ heard: [question] });
+  talk.press();
+  await settle();
+  await speak();
+  expect(talk.state()).toMatchObject({ at: "listening" });
+  talk.release();
+  await settle();
+  expect(microphones[0]?.open).toBe(false);
+  expect(talk.state()).toEqual({ at: "ready", text: question.text });
+  expect(log).toEqual(["heard: What is next?"]);
+  await settle(2_400);
+  expect(log).toHaveLength(1);
+  await settle(200);
+  expect(log.at(-1)).toBe("asked: What is next?");
+});
+
+it("sends nothing that was cancelled, at any moment before", async () => {
+  const { talk, log, microphones, settle, speak } = setUp({ heard: [question, question] });
+  talk.press();
+  await settle();
+  await speak();
+  talk.cancel();
+  await settle(10_000);
+  expect(microphones[0]?.open).toBe(false);
+  expect(log).toEqual([]);
+  talk.press();
+  await settle();
+  await speak();
+  talk.release();
+  await settle(1_000);
+  talk.cancel();
+  await settle(10_000);
+  expect(log).toEqual(["heard: What is next?"]);
+  expect(talk.state()).toEqual({ at: "idle" });
+});
+
+it("lets go of a microphone that came after the owner cancelled", async () => {
+  let give = (_: Recording) => {};
+  const cancel = vi.fn();
+  const { talk, settle } = setUp({
+    parts: {
+      record: () =>
+        new Promise((resolve) => {
+          give = resolve;
+        }),
+    },
+  });
+  talk.press();
+  talk.cancel();
+  give({ seconds: () => 0, keepLast: () => {}, finish: () => new File([], "x"), cancel });
+  await settle();
+  expect(cancel).toHaveBeenCalled();
+});
+
+it("does not leave the microphone open when letting go of the keys was missed", async () => {
+  const { talk, microphones, settle, speak } = setUp({ heard: [question] });
+  talk.press();
+  await settle();
+  // Also after something was said.
+  await speak([0.5, 0.5, ...Array<number>(61).fill(0.01)]);
+  expect(microphones[0]?.open).toBe(false);
+  // A second press does what letting go does.
+  talk.press();
+  await settle();
+  await speak();
+  talk.press();
+  await settle();
+  expect(microphones.at(-1)?.open).toBe(false);
+});
+
+it("ends the task when the owner says stop, without sending that", async () => {
+  const { log, ask } = setUp({ heard: [{ text: "Stop!", stop: true }] });
+  await ask();
+  expect(log).toEqual(["heard: Stop!", "stopped the task"]);
+});
+
+it("reads the sentences one after another, and falls silent at the next press", async () => {
+  const sentences = [{ text: "One." }, { text: "Two." }, { text: "Three." }];
+  const { talk, log, sounds, settle, ask } = setUp({ heard: [question], sentences });
+  await ask();
+  expect(log.at(-1)).toBe("says: One.");
+  sounds[0]?.end();
+  await settle();
+  expect(log.at(-1)).toBe("says: Two.");
+  talk.press();
+  // Not a moment later: the speech ends in the same step.
+  expect(log.at(-1)).toBe("silent");
+  await settle();
+  expect(log).not.toContain("says: Three.");
+  expect(log).not.toContain("stopped the task");
+  expect(talk.state().at).toBe("listening");
+});
+
+it("pauses as soon as the owner speaks over it, and what they said decides", async () => {
+  const sentences = [{ text: "It is a long story." }, { text: "Two." }];
+  const over = async (heard: { text: string; stop?: boolean }) => {
+    const parts = setUp({ heard: [question, heard], sentences });
+    await parts.ask();
+    await parts.speak([0.01, 0.5]);
+    expect(parts.log.at(-1)).toBe("says: It is a long story.");
+    await parts.speak([0.5]);
+    expect(parts.log.at(-1)).toBe("paused");
+    await parts.speak([0.5, ...Array<number>(7).fill(0.01)]);
+    return parts;
+  };
+  const stop = await over({ text: "Stop.", stop: true });
+  expect(stop.log.slice(-3)).toEqual([
+    'heard over "It is a long story.": Stop.',
+    "silent",
+    "stopped the task",
+  ]);
+
+  // Words that were not said with the keys held are never sent, whatever they are.
+  const yes = await over({ text: "Yes, send it." });
+  await yes.settle(60_000);
+  expect(yes.log.filter((line) => line.startsWith("asked"))).toHaveLength(1);
+  expect(yes.log.at(-1)).toBe("silent");
+  expect(yes.microphones.every(({ open }) => !open)).toBe(true);
+
+  // A cough, or its own voice from the loudspeaker.
+  const noise = await over({ text: "" });
+  expect(noise.log.at(-1)).toBe("resumed");
+  expect(noise.microphones.at(-1)?.open).toBe(true);
+});
+
+it("does not listen while a voice of the system speaks, or when the owner does not want it", async () => {
+  const sentences = [{ text: "One.", plain: true }];
+  const plain = setUp({ heard: [question], sentences });
+  await plain.ask();
+  expect(plain.log.at(-1)).toBe("says: One.");
+  expect(plain.microphones).toHaveLength(1);
+  const unwanted = setUp({
+    heard: [question],
+    sentences: [{ text: "One." }],
+    parts: { canInterrupt: () => false },
+  });
+  await unwanted.ask();
+  expect(unwanted.microphones).toHaveLength(1);
+});
+
+it("says what went wrong, and only in words that are meant for the owner", async () => {
+  const failing = async (error: Error) => {
+    const { talk, ask } = setUp({ heard: [question], parts: { ask: () => Promise.reject(error) } });
+    await ask();
+    return talk.state();
+  };
+  expect(await failing(new TalkError("The bot is gone."))).toMatchObject({
+    text: "The bot is gone.",
+    problem: true,
+  });
+  expect(await failing(new Error("ECONNREFUSED"))).toMatchObject({ text: "That did not work." });
+});
+
+const press = (code: string, ...held: ("ctrlKey" | "altKey" | "shiftKey" | "metaKey")[]) =>
+  shortcutOf({
+    code,
+    ...{ ctrlKey: false, altKey: false, shiftKey: false, metaKey: false },
+    ...Object.fromEntries(held.map((name) => [name, true])),
+  });
+
+it("takes the repeats of held keys for one press", () => {
+  const presses = new Presses();
+  const at = [0, 1_000, 1_030, 1_060].map((now) => presses.isNew(now));
+  expect(at).toEqual([true, false, false, false]);
+  presses.released(1_070);
+  // Those that were still on their way.
+  expect([1_080, 1_100, 1_310].map((now) => presses.isNew(now))).toEqual([false, false, false]);
+  expect(presses.isNew(1_330)).toBe(true);
+  // Going up was missed, for example because another window took the keyboard.
+  expect(presses.isNew(5_000)).toBe(true);
+});
+
+it("takes only keys that nobody types with", () => {
+  expect(press("Space", "ctrlKey", "shiftKey")).toBe("Control+Shift+Space");
+  expect(press("KeyD", "altKey", "metaKey")).toBe("Alt+Super+D");
+  expect(press("F9")).toBe("F9");
+  expect(press("KeyD")).toBeUndefined();
+  expect(press("KeyD", "shiftKey")).toBeUndefined();
+  expect(press("ControlLeft", "ctrlKey")).toBeUndefined();
+  expect(press("Escape", "ctrlKey")).toBeUndefined();
+});
+
+it("names the keys as the owner's keyboard does, and ends when any of them goes up", () => {
+  expect(keysOf("Control+Shift+Super+Space", false)).toEqual(["Ctrl", "Shift", "Win", "Space"]);
+  expect(keysOf("Control+Alt+Shift+Super+D", true)).toEqual(["⌃", "⌥", "⇧", "⌘", "D"]);
+  const keys = "Shift+Super+D";
+  expect(endsShortcut(keys, { key: "d", code: "KeyD" })).toBe(true);
+  // macOS does not say that the letter went up while ⌘ is down.
+  expect(endsShortcut(keys, { key: "Meta", code: "MetaLeft" })).toBe(true);
+  expect(endsShortcut(keys, { key: "Control", code: "ControlLeft" })).toBe(false);
+  expect(endsShortcut(keys, { key: "a", code: "KeyA" })).toBe(false);
+});

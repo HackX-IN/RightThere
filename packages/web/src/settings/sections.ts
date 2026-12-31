@@ -81,7 +81,7 @@ export const SECTIONS: Record<
   voice: {
     label: "Voice",
     icon: Volume2,
-    description: "How your bots hear you and sound in meetings.",
+    description: "How you talk to your bots, and how they sound.",
   },
   meetings: {
     label: "Meetings",

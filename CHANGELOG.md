@@ -4,6 +4,9 @@ The version is `X.Y.Z`. A new `X` may change how things work; `Y` adds, `Z` fixe
 
 ## Next
 
+- Talk to your bots: choose keys under Voice, hold them in any program, speak, and let go. You see what was
+  heard before it is sent, and the bot answers aloud while it writes. Speak over it to silence it, or say
+  "stop" to end the task. Your voice stays on this computer and is not kept.
 - Ask "where is the Save button?" and a bot draws a box around it on your screen. It presses nothing, you can
   click right through it, and it goes after 12 seconds or when you press Esc.
 - A bot can see and use one window with the mouse and keyboard, when nothing else can do the task. You

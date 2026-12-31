@@ -1,0 +1,87 @@
+import type { Events } from "./events.ts";
+import { isEcho } from "./meetings.ts";
+import { speakable } from "./voices.ts";
+
+/** More than this nobody wants to hear before they can answer. The rest is in the chat. */
+export const MAX_SPOKEN = 3;
+const LONGEST = 400;
+
+/**
+ * What of a reply is read aloud: the sentences of its first paragraph. While it is still being written
+ * only those that are certainly over count.
+ */
+export function spokenSentences(text: string, over: boolean): { said: string[]; over: boolean } {
+  const start = text.trimStart();
+  const end = start.search(/\n\s*\n|\n?```/);
+  const isWhole = over || end >= 0;
+  const all = (end >= 0 ? start.slice(0, end) : start).split(/(?<=[.?!।])\s+/);
+  if (!isWhole) all.pop();
+  const said = all.map((sentence) => speakable(sentence).slice(0, LONGEST)).filter(Boolean);
+  return { said: said.slice(0, MAX_SPOKEN), over: isWhole || said.length >= MAX_SPOKEN };
+}
+
+/** A reply as far as it is written. */
+export type Written = (messageId: number) => { text: string; over: boolean };
+
+/** Waits until one sentence of a reply can be spoken. Undefined when it has no more of them. */
+export async function sentenceOf(
+  { events, written }: { events: Pick<Events, "listen">; written: Written },
+  messageId: number,
+  place: number,
+  signal: AbortSignal,
+): Promise<string | undefined> {
+  const news = events.listen(signal);
+  // Listens before it looks, so that nothing written in between is missed.
+  let next = news.next();
+  try {
+    for (;;) {
+      const { text, over } = written(messageId);
+      const spoken = spokenSentences(text, over);
+      if (spoken.said[place] !== undefined || spoken.over) return spoken.said[place];
+      const { done } = await next;
+      signal.throwIfAborted();
+      if (done) return undefined;
+      next = news.next();
+    }
+  } finally {
+    next.catch(() => {});
+    void news.return(undefined);
+  }
+}
+
+const STOPS = new Set([
+  ...["stop", "stop it", "stop that", "stop now", "stop please", "please stop", "stop talking"],
+  ...["cancel", "cancel that", "cancel it", "never mind", "quiet", "be quiet"],
+  ...[
+    "रुको",
+    "रुकिए",
+    "रुक जाओ",
+    "रुक जाइए",
+    "बस",
+    "बस करो",
+    "बंद करो",
+    "बंद करें",
+    "चुप",
+    "स्टॉप",
+    "रोको",
+    "रद्द करो",
+  ],
+  ...["நிறுத்து", "போதும்", "ruko", "bas"],
+]);
+
+const wordsOf = (text: string) => text.toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu) ?? [];
+
+/** Whether the microphone only heard the bot itself, through the loudspeaker. */
+export function isOwnVoice(heard: string, said: string): boolean {
+  return (
+    isEcho(heard, said) || ` ${wordsOf(said).join(" ")} `.includes(` ${wordsOf(heard).join(" ")} `)
+  );
+}
+
+/** Whether the owner said nothing but stop. "Stop the timer at five" is a task like any other. */
+export function saysStop(text: string): boolean {
+  const words = wordsOf(text);
+  // "Stop, stop, stop!" is one word said in a hurry.
+  const once = words.filter((word, at) => word !== words[at - 1]);
+  return STOPS.has(once.join(" "));
+}

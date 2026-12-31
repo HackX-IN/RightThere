@@ -50,6 +50,7 @@ const VIA = {
   telegram: "Telegram",
   call: "Call",
   meeting: "Meeting",
+  voice: "Spoken",
 };
 
 interface Props {

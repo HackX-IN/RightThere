@@ -2,8 +2,12 @@ import { api } from "./api.ts";
 import { BELL, BELL_SECONDS, PARTIALS } from "./chime-notes.ts";
 import { preference } from "./preferences.ts";
 
-/** Plays one sound to its end, or until `stopped`. */
-export async function play(sound: Blob, stopped: AbortSignal): Promise<void> {
+/** Plays one sound to its end, or until `stopped`. `started` gets the way to hold it for a moment. */
+export async function play(
+  sound: Blob,
+  stopped: AbortSignal,
+  started?: (playing: { pause: () => void; resume: () => void }) => void,
+): Promise<void> {
   const address = URL.createObjectURL(sound);
   const audio = new Audio(address);
   try {
@@ -12,6 +16,10 @@ export async function play(sound: Blob, stopped: AbortSignal): Promise<void> {
       stopped.addEventListener("abort", () => resolve(), { once: true });
     });
     await audio.play();
+    started?.({
+      pause: () => audio.pause(),
+      resume: () => void audio.play().catch(() => {}),
+    });
     await over;
   } finally {
     audio.pause();

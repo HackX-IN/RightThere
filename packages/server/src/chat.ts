@@ -6,6 +6,7 @@ import {
   type Tools,
 } from "@rightthere/llm";
 import { and, asc, desc, eq, gt, gte, inArray, lt } from "drizzle-orm";
+import type { Written } from "./aloud.ts";
 import { saysYes } from "./auto.ts";
 import { SEARCH_CHATS, withChats } from "./chat-search.ts";
 import type { Control } from "./control.ts";
@@ -107,6 +108,8 @@ export class Chat {
   readonly #engines: Record<string, Engine>;
   readonly #events: Events;
   readonly #toolbox: Toolbox;
+  /** Replies being written, for whoever hears them meanwhile. */
+  readonly #writing = new Map<number, string>();
   readonly #active = new Map<string, { controller: AbortController; finished: Promise<void> }>();
   /** Summaries are written beside the replies, so nobody waits for them. */
   readonly #summaries = new Map<string, { controller: AbortController; finished: Promise<void> }>();
@@ -312,14 +315,26 @@ export class Chat {
     return this.newThread(botId, bot.name);
   }
 
-  /** Saves the owner's message and queues the bots that should answer. */
+  /** What a reply says so far. One that is gone or ended is over. */
+  written: Written = (messageId) => {
+    const text = this.#writing.get(messageId);
+    if (text !== undefined) return { text, over: false };
+    const row = this.#db
+      .select({ text: messages.text, status: messages.status })
+      .from(messages)
+      .where(eq(messages.id, messageId))
+      .get();
+    return { text: row?.text ?? "", over: row?.status !== "queued" && row?.status !== "running" };
+  };
+
+  /** Saves the owner's message and queues the bots that should answer. Returns their replies. */
   send(
     threadId: string,
     text: string,
     via: Message["via"] = "app",
     files: (Added | VoiceMessage)[] = [],
-  ): void {
-    this.#db.transaction((tx) => {
+  ): number[] {
+    const queued = this.#db.transaction((tx) => {
       const members = this.#members(threadId);
       if (members.length === 0) throw new ChatError("This chat has no bots left.");
       const previous = tx
@@ -359,10 +374,11 @@ export class Chat {
       // Without a mention, the owner is most likely still talking to the bot that spoke last.
       const fallback = members.find((bot) => bot.id === previous?.botId) ?? members[0];
       const answering = mentioned.length > 0 ? mentioned : fallback ? [fallback] : [];
-      for (const bot of answering) this.#queue(threadId, bot, 0, via);
+      return answering.map((bot) => this.#queue(threadId, bot, 0, via));
     });
     this.#events.changed(threadId);
     this.#startNext();
+    return queued;
   }
 
   /** Refuses to run again what already acted: doing a thing twice is worse than not redoing it. */
@@ -673,6 +689,7 @@ export class Chat {
             continue;
           }
           text += part.text;
+          this.#writing.set(id, text);
           this.#events.typing(threadId, id, part.text);
         }
       };
@@ -775,6 +792,7 @@ export class Chat {
       }
     } finally {
       times?.end();
+      this.#writing.delete(id);
     }
     this.#events.changed(threadId);
   }

@@ -38,7 +38,9 @@ installer is Squirrel, made by `packages/desktop/pack/make.ts`.
   action that finished or may have finished.
 - **Engines only think.** RightThere owns history, memory, tools and approvals. CLI engines run with
   built-in tools, settings and session files turned off.
-- **Voice is a layer** over normal runs, so memory, tools and approvals work the same when spoken.
+- **Voice is a layer** over normal runs, so memory, tools and approvals work the same when spoken. Talking
+  with held keys is `voice/talk.ts` in the web app, the window in `desktop/src/talk.ts`, and `aloud.ts` in the
+  server, which gives a reply sentence by sentence while it is written.
 - **Meeting audio stays on the device that captured it** when local transcription is chosen; only
   text goes to a remote backend.
 - **Clients re-read.** The server announces that something changed; clients fetch the new state.

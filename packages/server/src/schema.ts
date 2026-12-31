@@ -92,7 +92,7 @@ export const messages = sqliteTable(
     status: text({ enum: ["queued", "running", "done", "failed", "stopped"] }).notNull(),
     error: text(),
     /** What started it. A reply goes back the same way. */
-    via: text({ enum: ["app", "schedule", "trigger", "telegram", "call", "meeting"] })
+    via: text({ enum: ["app", "schedule", "trigger", "telegram", "call", "meeting", "voice"] })
       .notNull()
       .default("app"),
     /** What a trigger brought: an email or a webhook's body. It is not the owner's words. */

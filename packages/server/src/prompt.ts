@@ -108,6 +108,9 @@ When a task needs an app and you have no tool that reaches it, say so in one sen
 
 const CHANNELS: Record<string, string> = {
   app: RICH,
+  voice: `${RICH}
+
+The owner asked this aloud and hears your first paragraph in your voice, while the rest stands in the chat. So make the first paragraph one to three short sentences that answer the question by themselves, the way you would say them: no lists, links, code, headings or abbreviations. If the owner needs more than that, leave an empty line and write the full detail below. What they said was written down by a speech model, so a word may be wrong: go by what they must have meant, and ask when a name, number or address could be mistaken.`,
   schedule:
     "A schedule started this, so the owner may not be there. Do the task now, and do not plan it again. Do not ask questions: make a sensible choice and say what you assumed. If there is nothing to report, say so in one sentence.",
   trigger:

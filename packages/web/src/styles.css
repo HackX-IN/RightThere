@@ -398,6 +398,15 @@ body,
 #root {
   isolation: isolate;
 }
+/* The small window for talking: only its panel is seen. */
+[data-talk],
+[data-talk] body,
+[data-talk] #root {
+  background: transparent;
+}
+[data-talk] .splash {
+  display: none;
+}
 
 .header-fade {
   background: linear-gradient(

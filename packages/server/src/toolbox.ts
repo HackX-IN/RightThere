@@ -742,7 +742,7 @@ export class Toolbox {
     const kind = autoKind(source, tool, input, looks);
     if (via === "trigger") return kind === "look" ? reading : undefined;
     // In a meeting other people speak, and nobody is watching the chat.
-    if (via !== "app" && via !== "telegram" && via !== "schedule") return undefined;
+    if (!isOwnTask(via)) return undefined;
     if (kind === "look") return reading;
     if (!smart || kind !== "check" || !this.#review) return undefined;
     const done = this.#auto.get(caller.messageId) ?? [];
@@ -755,7 +755,7 @@ export class Toolbox {
         and(
           eq(messages.threadId, caller.threadId),
           eq(messages.author, "owner"),
-          inArray(messages.via, ["app", "telegram", "schedule"]),
+          inArray(messages.via, [...OWN_TASKS]),
         ),
       )
       .orderBy(desc(messages.id))
@@ -789,7 +789,7 @@ export class Toolbox {
       .where(eq(messages.id, caller.messageId))
       .get()?.via;
     // Not a trigger, whose words came from outside, and not a meeting, where others speak.
-    if (via !== "app" && via !== "telegram" && via !== "schedule") return false;
+    if (!isOwnTask(via)) return false;
     const said = this.#db
       .select({ text: messages.text })
       .from(messages)
@@ -797,7 +797,7 @@ export class Toolbox {
         and(
           eq(messages.threadId, caller.threadId),
           eq(messages.author, "owner"),
-          inArray(messages.via, ["app", "telegram", "schedule"]),
+          inArray(messages.via, [...OWN_TASKS]),
         ),
       )
       .orderBy(desc(messages.id))
@@ -968,7 +968,7 @@ export class Toolbox {
   /** Whether the reply answers the owner's own words, and not a schedule, a trigger or a meeting. */
   #ownerAsked(messageId: number): boolean {
     const via = this.#viaOf(messageId);
-    return via === "app" || via === "telegram";
+    return isOwnTask(via) && via !== "schedule";
   }
 
   #viaOf(messageId: number): string | undefined {
@@ -1695,6 +1695,10 @@ const DECLINED =
   "The owner declined exactly this. Nothing was done. Do not ask for it again unless they ask for it.";
 /** They answer with pictures of a window, which are out of date after the next step. */
 const SHOWS = new Set(["screenshot", "zoom", BATCH]);
+/** Started by the owner's own words, now or when they wrote the schedule. */
+const OWN_TASKS = ["app", "telegram", "voice", "schedule"] as const;
+const isOwnTask = (via: string | undefined) => OWN_TASKS.some((one) => one === via);
+
 const isScreen = ({ kind, target }: SourceRow) => kind === "builtin" && target === "screen";
 
 /** How one run of a tool ended. */

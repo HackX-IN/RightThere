@@ -1,9 +1,11 @@
 import { ORPCError } from "@orpc/server";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
+import { isOwnVoice, MAX_SPOKEN, saysStop, sentenceOf } from "./aloud.ts";
 import { listenFields, meetingFields } from "./meetings.ts";
 import { base, id, requireRow } from "./rpc.ts";
 import { bots, messages } from "./schema.ts";
+import { readVoice, writeDown } from "./voice-message.ts";
 import { ELEVENLABS_KEY, pieces, speakable, writeWav } from "./voices.ts";
 
 const voice = z.object({
@@ -15,6 +17,9 @@ const key = z
   .trim()
   .max(4000)
   .regex(/^[!-~]*$/, "This key has characters no key has.");
+
+/** The longest that a reply may take. */
+const WAIT_MS = 30 * 60_000;
 
 const model = z.object({ model: z.enum(["hearing", "speaking"]) });
 
@@ -45,6 +50,59 @@ export const voiceRoutes = {
     const sound = await voices.speak(input, "Hi! I'm right there. How do I sound?", signal);
     return new File([new Uint8Array(writeWav(sound))], "voice.wav", { type: "audio/wav" });
   }),
+  /**
+   * What the owner said while they held the key. Only the words come back: the sound is not stored, and
+   * nothing is sent or approved by this.
+   */
+  hear: base
+    // `over` is what the bot was saying meanwhile.
+    .input(z.object({ audio: z.instanceof(File), over: z.string().max(1000).optional() }))
+    .handler(async ({ context: { ears }, input: { audio, over = "" }, signal }) => {
+      const text = await writeDown(await readVoice(audio), ears, signal);
+      if (saysStop(text)) return { text, stop: true };
+      return { text: over && isOwnVoice(text, over) ? "" : text, stop: false };
+    }),
+  /** Sends what was heard, after the owner saw it. Returns the replies to read aloud. */
+  ask: base
+    .input(z.object({ threadId: id, text: z.string().trim().min(1).max(32_000) }))
+    .handler(({ context: { chat }, input }) => ({
+      replies: chat.send(input.threadId, input.text, "voice"),
+    })),
+  /** The owner said stop: the replies of this chat, and whoever uses the mouse and the keyboard. */
+  stop: base.input(z.object({ threadId: id })).handler(({ context: { chat, control }, input }) => {
+    chat.stop(input.threadId);
+    const using = control?.state()?.threadId;
+    if (using && using !== input.threadId) chat.stop(using);
+  }),
+  /**
+   * One sentence of a reply, as soon as it is written. Without `sound` the page speaks it with a voice
+   * of the system, and null means that there is no more to hear.
+   */
+  spoken: base
+    .input(
+      z.object({
+        messageId: z.int().positive(),
+        sentence: z.int().min(0).max(MAX_SPOKEN),
+        /** The page has begun with a voice of the system, and one reply has one voice. */
+        plain: z.boolean().optional(),
+      }),
+    )
+    .handler(async ({ context: { db, chat, events, voices }, input, signal }) => {
+      const where = eq(messages.id, input.messageId);
+      const message = requireRow(db.select().from(messages).where(where).get());
+      const over = AbortSignal.any([AbortSignal.timeout(WAIT_MS), ...(signal ? [signal] : [])]);
+      const parts = { events, written: chat.written };
+      const text = await sentenceOf(parts, message.id, input.sentence, over);
+      if (!text) return null;
+      const bot = message.botId
+        ? db.select().from(bots).where(eq(bots.id, message.botId)).get()
+        : undefined;
+      const voice = bot?.voice ?? { kind: "system" as const, name: "" };
+      const sound = input.plain ? undefined : await voices.soon(voice, text, signal);
+      const file =
+        sound && new File([new Uint8Array(writeWav(sound))], "reply.wav", { type: "audio/wav" });
+      return { text, ...(file && { sound: file }) };
+    }),
   /** Reads one piece of a message aloud, in the voice of the bot that wrote it. */
   read: base
     .input(z.object({ messageId: z.number().int().positive(), piece: z.int().min(0).max(500) }))

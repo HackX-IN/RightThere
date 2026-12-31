@@ -9,7 +9,7 @@ const MIN_STEPS = 3;
 const MAX_BODY = 8000;
 const DRAFT_MS = 90_000;
 /** A chat with bots goes on without the owner, and what comes from outside teaches nothing. */
-const TAUGHT_BY = ["app", "telegram"];
+const TAUGHT_BY = ["app", "telegram", "voice"];
 
 export class LearnError extends Error {
   override name = "LearnError";

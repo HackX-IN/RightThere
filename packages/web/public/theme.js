@@ -12,5 +12,6 @@
   light.addEventListener("change", apply);
   addEventListener("preferences", apply);
   if (window.desktop) root.dataset.desktop = window.desktop.platform;
+  if (window.desktop && location.search === "?talk") root.dataset.talk = "";
   if (navigator.platform.startsWith("Mac")) root.dataset.os = "mac";
 }

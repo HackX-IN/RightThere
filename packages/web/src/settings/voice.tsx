@@ -9,6 +9,7 @@ import { Form, FormField, FormLink, FormPart, SECRET_NOTE, SecretInput } from ".
 import { Spinner } from "../ui/spinner.tsx";
 import { SettingsGroup, SettingsListRow, SettingsRow } from "./rows.tsx";
 import { Subpage } from "./subpage.tsx";
+import { TalkSettings } from "./talk.tsx";
 
 type Kind = Bot["voice"]["kind"];
 const KIND_NAME: Record<Kind, string> = {
@@ -43,10 +44,11 @@ export function VoiceSettings({ onModels }: { onModels: () => void }) {
           icon={<AudioLines />}
           ready="Ready. Your bots speak English and Hindi on this computer. Tamil needs a Gemini or ElevenLabs key, and that text is sent to the service."
           missing={(size) =>
-            `Lets a bot speak in meetings without a key, in English and Hindi. ${size} MB from huggingface.co, once. Its licence (OpenRAIL-M) forbids harmful uses.`
+            `Lets a bot speak to you and in meetings without a key, in English and Hindi. ${size} MB from huggingface.co, once. Its licence (OpenRAIL-M) forbids harmful uses.`
           }
         />
       </SettingsGroup>
+      <TalkSettings />
       <SettingsGroup title="How your bots sound">
         {bots.data?.map((one) => (
           <SettingsListRow
@@ -239,7 +241,7 @@ function VoicePage({ bot, onBack }: { bot: Bot; onBack: () => void }) {
   return (
     <Subpage
       title={`${bot.name}'s voice`}
-      description="A bot speaks with it in meetings."
+      description="A bot speaks with it in meetings, and when you talk to it."
       leading={<BotAvatar look={readLook(bot.avatar, bot.id)} size={36} />}
       onBack={onBack}
     >

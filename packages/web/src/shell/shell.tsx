@@ -5,9 +5,11 @@ import type { ReadyBot } from "../bots/ready-bots.ts";
 import { SeeActivity } from "../chat/actions.tsx";
 import { ChatColumn } from "../chat/chat-column.tsx";
 import { api, type Bot, isLive, useMeetings, useSave, useThreads } from "../lib/api.ts";
+import { desktop } from "../lib/desktop.ts";
 import { hasMod, shortcutKey } from "../lib/keys.ts";
 import { Lazy, lazyPart, loadParts } from "../lib/lazy-part.tsx";
 import { useLive } from "../lib/live.ts";
+import { setPreference } from "../lib/preferences.ts";
 import type { SettingsSection } from "../settings/sections.ts";
 import { useShowBrowser, useWork } from "../work/work.ts";
 import { openThread, useOpenThreadId } from "./route.ts";
@@ -33,6 +35,7 @@ const SkillsDialog = lazyPart(
 const MeetingStage = lazyPart(
   async () => (await import("../voice/meeting-stage.tsx")).MeetingStage,
 );
+const PageTalk = lazyPart(async () => (await import("../voice/talk-panel.tsx")).PageTalk);
 const Notices = lazyPart(async () => (await import("../notices/cards.tsx")).Notices);
 const LiveMeetingBar = lazyPart(
   async () => (await import("../voice/meeting-stage.tsx")).LiveMeetingBar,
@@ -72,6 +75,8 @@ export function Shell({ bots, onSignOut }: { bots: Bot[]; onSignOut: () => void 
   useEffect(() => {
     // Only spares the first action a wait, so nothing is said when it fails.
     if (openId) void api.threads.opened({ id: openId }).catch(() => {});
+    // The talk window of the desktop app is a page of its own.
+    if (openId) setPreference("talk-chat", openId);
   }, [openId]);
   const newest = list?.[0]?.id;
   const missing = list !== undefined && !thread;
@@ -352,6 +357,7 @@ export function Shell({ bots, onSignOut }: { bots: Bot[]; onSignOut: () => void 
               onClose={() => setSkillsOpen(false)}
             />
           ) : null}
+          {desktop?.talkWindow ? null : <Lazy part={PageTalk} chat={thread?.id} />}
           <Lazy
             part={Notices}
             threads={list}

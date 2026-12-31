@@ -20,6 +20,12 @@ interface Preferences {
   "reminder-sound": "on" | "off";
   "reminder-voice": "on" | "off";
   suggestions: "on" | "off";
+  /** The keys to talk with in a browser, or "". The desktop app keeps its own. */
+  "talk-keys": string;
+  /** The microphone listens while a bot speaks to the owner, so that they can cut it short. */
+  "talk-over": "on" | "off";
+  /** The chat that was open last, for the talk window of the desktop app. */
+  "talk-chat": string;
 }
 
 const DEFAULTS: Preferences = {
@@ -38,6 +44,9 @@ const DEFAULTS: Preferences = {
   "reminder-sound": "on",
   "reminder-voice": "off",
   suggestions: "on",
+  "talk-keys": "",
+  "talk-over": "on",
+  "talk-chat": "",
 };
 
 const listeners = new Set<() => void>();

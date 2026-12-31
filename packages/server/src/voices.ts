@@ -6,6 +6,9 @@ import { NotStartedError } from "./tool-source.ts";
 import type { Vault } from "./vault.ts";
 
 const CALL_MS = 30_000;
+/** Longer than this reads as not having heard. */
+const SOON_MS = 5_000;
+const TAMIL = /\p{Script=Tamil}/u;
 const MAX_TEXT = 1000;
 const MAX_SOUND_BYTES = 20_000_000;
 export const ELEVENLABS_KEY = "elevenlabs.api-key";
@@ -31,14 +34,16 @@ const geminiAnswer = z.object({
   ),
 });
 
+type LocalVoice = Pick<Mouth, "ready" | "speak"> & Partial<Pick<Mouth, "keepsUp">>;
+
 /** Speaks with the voice on this computer, or with a paid one that the owner has set up. */
 export class Voices {
   readonly #vault: Vault;
   readonly #fetch: typeof fetch;
 
-  readonly #mouth: Pick<Mouth, "ready" | "speak"> | undefined;
+  readonly #mouth: LocalVoice | undefined;
 
-  constructor(vault: Vault, request: typeof fetch = fetch, mouth?: Pick<Mouth, "ready" | "speak">) {
+  constructor(vault: Vault, request: typeof fetch = fetch, mouth?: LocalVoice) {
     this.#vault = vault;
     this.#fetch = request;
     this.#mouth = mouth;
@@ -47,6 +52,36 @@ export class Voices {
   /** Whether this voice can speak now. A paid one says itself what is missing. */
   canSpeak(voice: Voice): boolean {
     return voice.kind !== "system" || Boolean(this.#mouth?.ready());
+  }
+
+  /**
+   * The sound of a sentence that somebody waits to hear, or nothing when it cannot be had in time. Then
+   * the page says it with a voice of the system. Never changes to a paid voice by itself.
+   */
+  async soon(voice: Voice, text: string, signal?: AbortSignal): Promise<Sound | undefined> {
+    const local: Voice = { kind: "system", name: "" };
+    for (const one of voice.kind === "system" ? [voice] : [voice, local]) {
+      const isHere = this.canSpeak(one) && this.#mouth?.keepsUp?.() !== false;
+      // The voice here has no Tamil, and a paid one is not chosen for the owner.
+      if (one.kind === "system" && (!isHere || TAMIL.test(text))) return undefined;
+      const late = AbortSignal.any([AbortSignal.timeout(SOON_MS), ...(signal ? [signal] : [])]);
+      const waited = new Promise<undefined>((resolve) => {
+        if (late.aborted) resolve(undefined);
+        late.addEventListener("abort", () => resolve(undefined), { once: true });
+      });
+      // The local voice cannot be interrupted in a sentence, so it is no longer waited for.
+      const sound = await Promise.race([this.#own(one, text, late).catch(() => undefined), waited]);
+      signal?.throwIfAborted();
+      if (sound) return sound;
+    }
+    return undefined;
+  }
+
+  /** Not `speak`: that one lets a paid voice say Tamil, which the owner may not have chosen here. */
+  #own(voice: Voice, text: string, signal: AbortSignal): Promise<Sound> {
+    if (voice.kind !== "system") return this.speak(voice, text, signal);
+    if (!this.#mouth) return Promise.reject(new NotStartedError("There is no voice here."));
+    return this.#mouth.speak(voice.name, text, signal);
   }
 
   async list(kind: "elevenlabs" | "gemini"): Promise<{ id: string; name: string }[]> {
@@ -71,7 +106,7 @@ export class Voices {
     const words = text.slice(0, MAX_TEXT);
     if (voice.kind === "system") {
       // The voice here has no Tamil, so a paid voice says it when the owner has set one up.
-      if (/\p{Script=Tamil}/u.test(words)) {
+      if (TAMIL.test(words)) {
         const paid = await this.#paid(signal);
         if (paid) return this.speak(paid, words, signal);
       }

@@ -34,6 +34,7 @@ import { GuideOverlay } from "./guide.ts";
 import { handleInstaller } from "./installer.ts";
 import { LocalServer, ServerError } from "./local-server.ts";
 import { Restarts } from "./restarts.ts";
+import { TalkWindow, talkChange } from "./talk.ts";
 import { Updates } from "./updates.ts";
 
 const windowAction = z.enum(["close", "minimize", "maximize", "show"]);
@@ -68,6 +69,16 @@ const guide = new GuideOverlay({
     // Not when something else has the key: the box then goes by itself.
     if (!globalShortcut.register("Escape", pressed)) return () => {};
     return () => globalShortcut.unregister("Escape");
+  },
+});
+const talk = new TalkWindow({
+  platform: process.platform,
+  create: (options) => new BrowserWindow(options),
+  preload: join(import.meta.dirname, "preload.cjs"),
+  room: () => screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea,
+  onKeys: (keys, pressed) => {
+    if (!globalShortcut.register(keys, pressed)) return undefined;
+    return () => globalShortcut.unregister(keys);
   },
 });
 const server = new LocalServer(
@@ -107,6 +118,7 @@ if (!installing && app.requestSingleInstanceLock()) {
         if (!yes) return;
         quitting = true;
         guide.hide();
+        talk.close();
         void server.stop().finally(() => app.quit());
       });
   });
@@ -163,9 +175,11 @@ async function start(): Promise<void> {
   session.defaultSession.setPermissionRequestHandler((contents, permission, answer, details) => {
     // The handler below decides what "display-capture" gives: sound, never the screen.
     const allowed = PERMISSIONS.includes(permission) || permission === "display-capture";
-    const main = contents === window?.webContents && details.isMainFrame;
-    if (!(allowed && main && own(details.requestingUrl))) return answer(false);
     const types = "mediaTypes" in details ? (details.mediaTypes ?? []) : [];
+    // The talk window needs the microphone and nothing else.
+    const isTalk = contents === talk.contents && permission === "media" && types.join() === "audio";
+    const main = (contents === window?.webContents || isTalk) && details.isMainFrame;
+    if (!(allowed && main && own(details.requestingUrl))) return answer(false);
     void allowedByMac(permission, types).then(answer, () => answer(false));
   });
   session.defaultSession.setPermissionCheckHandler((_contents, permission, origin) => {
@@ -182,7 +196,15 @@ async function start(): Promise<void> {
     answer(allowed && request.audioRequested ? { video: main, audio: "loopback" } : {});
   });
 
-  handle("connection", ({ kind, origin, key }) => ({ kind, origin, key }));
+  handle("connection", ({ kind, origin, key }) => ({ kind, origin, key }), true);
+  handle(
+    "talk-window",
+    (_from, input) => {
+      talk.change(talkChange.parse(input));
+      return null;
+    },
+    true,
+  );
   handle("use-server", async (from, input) => {
     // Another server's page must not be able to send the owner somewhere else.
     if (from.kind !== "local") return "Go back to this computer first.";
@@ -223,18 +245,22 @@ async function start(): Promise<void> {
   });
 
   // Windows has no round buttons of its own, so the page draws them and asks for the action here.
-  handle("window", (_from, input) => {
-    const action = windowAction.parse(input);
-    if (action === "close") window?.close();
-    else if (action === "show") {
-      if (window?.isMinimized()) window.restore();
-      window?.show();
-      window?.focus();
-    } else if (action === "minimize") window?.minimize();
-    else if (window?.isMaximized()) window.unmaximize();
-    else window?.maximize();
-    return null;
-  });
+  handle(
+    "window",
+    (_from, input) => {
+      const action = windowAction.parse(input);
+      if (action === "close") window?.close();
+      else if (action === "show") {
+        if (window?.isMinimized()) window.restore();
+        window?.show();
+        window?.focus();
+      } else if (action === "minimize") window?.minimize();
+      else if (window?.isMaximized()) window.unmaximize();
+      else window?.maximize();
+      return null;
+    },
+    true,
+  );
 
   const updates = new Updates({
     file: join(app.getPath("userData"), "updates.json"),
@@ -263,10 +289,11 @@ async function start(): Promise<void> {
   handle("choices", (_from, input) => {
     if (input !== undefined) choices.save(changedChoices.parse(input));
     showTray();
+    talk.use(choices.read().talk, current?.origin);
     const { zoom, ...rest } = choices.read();
     window?.webContents.setZoomFactor(zoom);
     // Without it the page offers no check for new versions.
-    return { zoom, ...rest, ...(fromStore && { updates: undefined }) };
+    return { zoom, ...rest, talkTaken: talk.isTaken, ...(fromStore && { updates: undefined }) };
   });
   showTray();
 
@@ -287,11 +314,16 @@ function zoomTo(next: (now: number) => number): void {
 function handle(
   channel: string,
   answer: (from: Current, input: unknown) => unknown | Promise<unknown>,
+  /** Also for the talk window, whose page needs only a few of them. */
+  forTalk = false,
 ): void {
   ipcMain.handle(channel, (event: IpcMainInvokeEvent, input: unknown) => {
     const frame = event.senderFrame;
     const sender = {
-      isMainFrame: frame !== null && frame === window?.webContents.mainFrame,
+      isMainFrame:
+        frame !== null &&
+        (frame === window?.webContents.mainFrame ||
+          (forTalk && frame === talk.contents?.mainFrame)),
       origin: frame?.origin ?? "",
     };
     if (!isTrusted(sender, current)) throw new Error("Not allowed.");
@@ -323,6 +355,7 @@ async function open(next: Current): Promise<void> {
   window ??= createWindow();
   try {
     await window.loadURL(next.origin);
+    talk.use(choices.read().talk, next.origin);
   } catch {
     // Closing the window while it loads also ends here.
     if (quitting || !window || current !== next) return;
