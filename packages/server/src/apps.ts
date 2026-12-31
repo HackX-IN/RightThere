@@ -4,6 +4,7 @@ import { cliEnv } from "@rightthere/llm";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "./db.ts";
+import { labelInput, POINT, POINTED, type Point } from "./guide.ts";
 import { isBlocked, type NeverProgram, nameOf, neverUsed, type Program } from "./programs.ts";
 import { bots } from "./schema.ts";
 import {
@@ -42,12 +43,16 @@ const answer = z.object({
     .optional(),
   more: z.boolean().optional(),
   done: z.boolean().optional(),
+  /** Where a part is on the screen: left, top, width and height. */
+  bounds: z
+    .tuple([z.number(), z.number(), z.number().positive(), z.number().positive()])
+    .optional(),
   programs: z.array(z.object({ name: z.string(), id: z.string() })).optional(),
   program: program.optional(),
 });
 export type AppAnswer = z.infer<typeof answer>;
 type Request = {
-  action: "windows" | "read" | "click" | "fill" | "startable" | "identify" | "close";
+  action: "windows" | "read" | "place" | "click" | "fill" | "startable" | "identify" | "close";
 } & Record<string, unknown>;
 /** Asks the system about windows. Throws `NotStartedError` when nothing was clicked or filled. */
 export type AskApps = (request: Request, signal?: AbortSignal) => Promise<AppAnswer>;
@@ -180,6 +185,24 @@ const TOOLS: ToolInfo[] = [
     changes: true,
   },
 ];
+const POINT_TOOL: ToolInfo = {
+  name: POINT,
+  description:
+    "Shows the owner where a part of a window is, with a box and a label over the screen. It clicks nothing. For questions such as where something is or how to do it themselves. Works only for a part of the window you read last.",
+  inputSchema: schema({ ...inPart, label: labelInput }),
+  changes: false,
+  safe: true,
+};
+
+/** So long after reading a window a bot may point at its parts. */
+const FOUND_MS = 15 * 60_000;
+const MAX_FOUND = 50;
+interface Found {
+  window: string;
+  title: string;
+  names: Map<string, string>;
+  until: number;
+}
 
 const text = (value: string): CallResult => ({ text: value });
 const quote = (value: string) => JSON.stringify(value.replace(/\s+/g, " "));
@@ -208,20 +231,28 @@ export class Apps implements ToolSource {
   #seen = new Map<string, Program>();
   /** For each program that a bot opened, the windows that were there before. Those stay. */
   readonly #before = new Map<string, Set<string>>();
+  readonly #point: Point | undefined;
+  /** What each bot read last in each chat, because it may point at nothing else. */
+  readonly #found = new Map<string, Found>();
 
-  /** `never` reads the owner's list for a bot. When it fails, nothing is looked at or used. */
+  /**
+   * `never` reads the owner's list for a bot. When it fails, nothing is looked at or used. Without
+   * `point` there is no screen to point at.
+   */
   constructor(
     ask: AskApps = askApps,
     start = startProgram,
     never: (botId: string) => NeverProgram[] = () => [],
+    point?: Point,
   ) {
     this.#ask = ask;
     this.#start = start;
     this.#never = never;
+    this.#point = point;
   }
 
   async list(): Promise<ToolInfo[]> {
-    return TOOLS;
+    return this.#point ? [...TOOLS, POINT_TOOL] : TOOLS;
   }
 
   async close(): Promise<void> {}
@@ -369,12 +400,15 @@ export class Apps implements ToolSource {
     input: Record<string, unknown>,
     signal?: AbortSignal,
     botId = "",
+    _long?: boolean,
+    threadId = "",
   ): Promise<CallResult> {
     const never = this.#never(botId);
     if (tool === "open") return this.#openProgram(String(input.program ?? ""), never, signal);
-    if (tool !== "windows" && tool !== "read" && tool !== "click" && tool !== "fill") {
-      throw new NotStartedError(`There is no tool "${tool}".`);
-    }
+    const chat = `${threadId} ${botId}`;
+    const point = tool === POINT ? this.#point : undefined;
+    const known = tool === "windows" || tool === "read" || tool === "click" || tool === "fill";
+    if (point) this.#mustHaveFound(chat, input);
     const all = await this.#windows(signal);
     const open = all.filter((one) => !this.#whyNot(one, never));
     if (tool === "windows") {
@@ -389,10 +423,45 @@ export class Apps implements ToolSource {
     if (refused) throw new RefusedError(refused);
     // The helper checks that the window belongs to one of these.
     const allowed = [...new Set(open.map(({ path }) => path))];
+    if (!known) {
+      if (!point) throw new NotStartedError(`There is no tool "${tool}".`);
+      const { window, title, ref, name } = input;
+      const part = { window, title, ref, name };
+      const { bounds, refused } = await this.#ask({ ...part, action: "place", allowed }, signal);
+      if (refused || !bounds) throw new NotStartedError(refused ?? "This part has no place.");
+      await point({ botId, box: bounds, label: String(input.label) }, signal);
+      return text(POINTED);
+    }
     const result = await this.#ask({ ...input, action: tool, allowed }, signal);
     if (result.refused) throw new NotStartedError(result.refused);
-    if (tool === "read") return text(describe(result));
+    if (tool === "read") {
+      this.#remember(chat, input, result);
+      return text(describe(result));
+    }
     return text("Done. Read the window to see what changed.");
+  }
+
+  #remember(chat: string, input: Record<string, unknown>, { parts = [] }: AppAnswer): void {
+    this.#found.delete(chat);
+    this.#found.set(chat, {
+      ...{ window: String(input.window), title: String(input.title) },
+      ...{ names: new Map(parts.map(({ ref, name }) => [ref, (name ?? "").trim()])) },
+      until: Date.now() + FOUND_MS,
+    });
+    const [oldest] = this.#found.keys();
+    if (this.#found.size > MAX_FOUND && oldest !== undefined) this.#found.delete(oldest);
+  }
+
+  /** Pointing needs no card, so it reaches only what the owner let this bot read. */
+  #mustHaveFound(chat: string, { window, title, ref, name }: Record<string, unknown>): void {
+    const found = this.#found.get(chat);
+    const same = found && found.window === window && found.title === title;
+    if (!same || found.until < Date.now()) {
+      throw new NotStartedError("Read this window first. You can point only at what you found.");
+    }
+    if (found.names.get(String(ref)) !== String(name).trim()) {
+      throw new NotStartedError("There is no such part in what you read. Read the window again.");
+    }
   }
 }
 

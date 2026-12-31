@@ -51,6 +51,9 @@ say("refuses a password box", await refused({ action: "fill", ...part("Password"
 say("refuses a disabled button", await refused({ action: "click", ...part("Delete") }));
 say("refuses another name", await refused({ action: "click", ...part("Save"), name: "Send" }));
 say("refuses other programs", await refused({ action: "read", ...target, allowed: [] }));
+const { bounds: place } = await askApps({ action: "place", ...part("Save") });
+say(`says where the button is, in real pixels: ${place}. Compare with a screenshot`, place);
+say("also where a disabled one is", (await askApps({ action: "place", ...part("Delete") })).bounds);
 form.kill();
 
 if (process.platform === "win32") {

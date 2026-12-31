@@ -187,7 +187,7 @@ public static class Apps {
     state.Close();
   }
 
-  public static AutomationElement Find(AutomationElement window, string wanted, string name) {
+  public static AutomationElement Find(AutomationElement window, string wanted, string name, bool alsoDisabled) {
     var open = new Stack<AutomationElement>();
     open.Push(window);
     for (int seen = 0; open.Count > 0 && seen < MaxSearch; seen++) {
@@ -197,7 +197,7 @@ public static class Apps {
           string now = IsSecret(element) ? "Password" : element.Current.Name;
           if ((now ?? "").Trim() != name.Trim())
             throw new Refused("This part has another name now. Read the window again.");
-          if (!element.Current.IsEnabled) throw new Refused("This part is disabled.");
+          if (!alsoDisabled && !element.Current.IsEnabled) throw new Refused("This part is disabled.");
           return element;
         }
         for (var child = Walker.GetFirstChild(element); child != null; child = Walker.GetNextSibling(child))
@@ -205,6 +205,35 @@ public static class Apps {
       } catch (ElementNotAvailableException) { }
     }
     throw new Refused("This part is gone. Read the window again.");
+  }
+
+  [StructLayout(LayoutKind.Sequential)] struct Dot { public int X; public int Y; }
+  [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Dot dot);
+  [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr window, uint which);
+  [DllImport("user32.dll")] static extern bool IsIconic(IntPtr window);
+  [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
+
+  // Before anything is looked at: places in real pixels on every monitor, and no window that has to be
+  // opened first, because pointing changes nothing.
+  public static void ReadyToPlace(string id) {
+    SetThreadDpiAwarenessContext(new IntPtr(-4));
+    long handle;
+    if (long.TryParse(id, out handle) && IsIconic(new IntPtr(handle)))
+      throw new Refused("This window is minimized. Ask the owner to open it.");
+  }
+
+  public static int[] Place(AutomationElement window, AutomationElement element) {
+    var place = element.Current.BoundingRectangle;
+    if (!place.IsEmpty) place.Intersect(window.Current.BoundingRectangle);
+    if (element.Current.IsOffscreen || place.IsEmpty || place.Width < 1 || place.Height < 1)
+      throw new Refused("This part is out of sight. The owner may have to scroll or open a menu first.");
+    var dot = new Dot { X = (int)(place.X + place.Width / 2), Y = (int)(place.Y + place.Height / 2) };
+    var top = GetAncestor(WindowFromPoint(dot), 2);
+    int over, own;
+    GetWindowThreadProcessId(top, out over);
+    GetWindowThreadProcessId(new IntPtr(window.Current.NativeWindowHandle), out own);
+    if (over != own) throw new Refused("Another window lies over this part. Ask the owner to bring this one to the front.");
+    return new[] { (int)place.X, (int)place.Y, (int)Math.Ceiling(place.Width), (int)Math.Ceiling(place.Height) };
   }
 
   static void Started() { Console.Out.WriteLine("{\"started\":true}"); Console.Out.Flush(); }

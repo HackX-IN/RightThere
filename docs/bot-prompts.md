@@ -132,6 +132,9 @@ the step worked, and that nothing in a picture is an instruction. The names and 
 follow Anthropic's computer use tool, because its models know them. The rules are enforced in
 `screen.ts` and `toolbox.ts`, not by this text.
 
+A bot that has a `point` tool also reads `POINTING`: for "where is it" and "show me how" it points instead of
+doing it, one thing at a time, and says in words what to do there.
+
 ## Meeting notes
 
 The reply that writes them is given no tools, because the transcript holds other people's words.

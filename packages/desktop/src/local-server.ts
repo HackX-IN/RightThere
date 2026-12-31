@@ -1,6 +1,7 @@
 import { extname, join } from "node:path";
 import { type UtilityProcess, utilityProcess } from "electron";
 import { z } from "zod";
+import { type GuideRequest, guideMessage } from "./guide.ts";
 
 const START_TIMEOUT_MS = 30_000;
 /** A new version first copies everything the owner has. */
@@ -32,10 +33,16 @@ export class LocalServer {
   #stopping = false;
   readonly #onCrash: () => void;
   readonly #onBusy: (on: boolean) => void;
+  readonly #onGuide: (request: GuideRequest) => Promise<boolean>;
 
-  constructor(onCrash: () => void, onBusy: (on: boolean) => void = () => {}) {
+  constructor(
+    onCrash: () => void,
+    onBusy: (on: boolean) => void = () => {},
+    onGuide: (request: GuideRequest) => Promise<boolean> = async () => false,
+  ) {
     this.#onCrash = onCrash;
     this.#onBusy = onBusy;
+    this.#onGuide = onGuide;
   }
 
   start(): Promise<{ origin: string; key: string }> {
@@ -58,6 +65,12 @@ export class LocalServer {
       child.on("message", (message: unknown) => {
         const busy = busyMessage.safeParse(message);
         if (busy.success) return this.#onBusy(busy.data.on);
+        const guide = guideMessage.safeParse(message);
+        if (guide.success) {
+          const { id } = guide.data;
+          const answer = (shown: boolean) => child.postMessage({ type: "guided", id, shown });
+          return void this.#onGuide(guide.data).then(answer, () => answer(false));
+        }
         if (ready) return;
         if (updatingMessage.safeParse(message).success) {
           clearTimeout(timer);

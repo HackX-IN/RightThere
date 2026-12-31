@@ -4,6 +4,7 @@ import {
   app,
   BrowserWindow,
   dialog,
+  globalShortcut,
   type IpcMainInvokeEvent,
   ipcMain,
   Menu,
@@ -12,6 +13,7 @@ import {
   net,
   powerSaveBlocker,
   safeStorage,
+  screen,
   session,
   shell,
   systemPreferences,
@@ -28,6 +30,7 @@ import {
   savedRemote,
 } from "./connection.ts";
 import { dueLine } from "./due.ts";
+import { GuideOverlay } from "./guide.ts";
 import { handleInstaller } from "./installer.ts";
 import { LocalServer, ServerError } from "./local-server.ts";
 import { Restarts } from "./restarts.ts";
@@ -55,7 +58,23 @@ function stayAwake(on: boolean): void {
     awake = undefined;
   }
 }
-const server = new LocalServer(() => void afterCrash(), stayAwake);
+const guide = new GuideOverlay({
+  platform: process.platform,
+  create: (options) => new BrowserWindow(options),
+  // Windows says places in real pixels, over monitors that may each have a scale of their own.
+  toDip: (box) => (process.platform === "win32" ? screen.screenToDipRect(null, box) : box),
+  screenAt: (box) => screen.getDisplayMatching(box).bounds,
+  onEscape: (pressed) => {
+    // Not when something else has the key: the box then goes by itself.
+    if (!globalShortcut.register("Escape", pressed)) return () => {};
+    return () => globalShortcut.unregister("Escape");
+  },
+});
+const server = new LocalServer(
+  () => void afterCrash(),
+  stayAwake,
+  (request) => guide.show(request),
+);
 
 // Windows shows notifications and groups windows by this. The installer gives the shortcut the same.
 // A Store package brings its own, and another one would break its notifications.
@@ -87,6 +106,7 @@ if (!installing && app.requestSingleInstanceLock()) {
         asking = false;
         if (!yes) return;
         quitting = true;
+        guide.hide();
         void server.stop().finally(() => app.quit());
       });
   });

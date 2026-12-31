@@ -66,6 +66,11 @@ says. `control.ts` decides who has the mouse: a bot settles, acts, is paused by 
 stops. The toolbox asks `judge` of the screen before each step, also inside a batch, and runs the steps
 of a chat one after another. Nothing here is saved but the names of the steps.
 
+`guide.ts` in the server asks the desktop app over their pipe to draw a box, and waits for its answer;
+`guide.ts` in the desktop app draws it in a window that lets the mouse through. The helpers say places as
+their system counts them, pixels on Windows and points on macOS, and only the desktop app converts them.
+Without the desktop app the `point` tools are not offered.
+
 ## Project folders
 
 `projects.ts` keeps the folders the owner chose and which bots know each. `project-map.ts` makes a

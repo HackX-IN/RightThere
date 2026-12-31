@@ -24,6 +24,7 @@ import { Control } from "./control.ts";
 import { copyDaily, openOwnData } from "./db.ts";
 import { Ears } from "./ears.ts";
 import { Events } from "./events.ts";
+import { Guide } from "./guide.ts";
 import { Hands } from "./hands.ts";
 import { LISTEN_PATH, Listening } from "./listening.ts";
 import { meetJoiner } from "./meet.ts";
@@ -85,17 +86,22 @@ const browser = new BrowserTools(join(dataDir, "browser"), async (botId, query, 
   return engines[bot?.engine ?? ""]?.search?.(query, signal);
 });
 const browserViews = new BrowserViews(browser);
+const nameOf = (botId: string) =>
+  db.select({ name: bots.name }).from(bots).where(eq(bots.id, botId)).get()?.name ?? "A bot";
+// Only the desktop app can draw over the screen.
+const guide = process.parentPort && new Guide(process.parentPort, nameOf);
 const apps =
   process.platform === "win32" || process.platform === "darwin"
-    ? new Apps(undefined, undefined, (botId) => neverOf(db, botId))
+    ? new Apps(undefined, undefined, (botId) => neverOf(db, botId), guide?.point)
     : undefined;
 const hands = new Hands();
 const control = apps && new Control(events, hands.watch);
-const nameOf = (botId: string) =>
-  db.select({ name: bots.name }).from(bots).where(eq(bots.id, botId)).get()?.name ?? "A bot";
 const screen =
   control &&
-  new Screen({ apps, hands, control, nameOf, askedAt: (threadId) => toolbox.askedAt(threadId) });
+  new Screen({
+    ...{ apps, hands, control, nameOf, point: guide?.point },
+    askedAt: (threadId) => toolbox.askedAt(threadId),
+  });
 const builtins = {
   schedules: scheduleTools(db, () => schedules),
   browser,
@@ -250,6 +256,7 @@ process.once("SIGINT", close);
 process.once("SIGTERM", close);
 // The desktop app asks what is due before it quits, and then says to close.
 process.parentPort?.on("message", ({ data }) => {
+  if (guide?.heard(data)) return;
   if (data === "due") {
     process.parentPort?.postMessage({ type: "due", due: schedules.nextDue() });
   } else void close().finally(() => process.exit(0));

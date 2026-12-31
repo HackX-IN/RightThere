@@ -720,6 +720,7 @@ export class Chat {
       const { room, approvedImages, ...prompt } = await this.#buildPrompt(message, bot, signal, {
         hasTools: given.specs.length > 0 || library.length > 0,
         usesScreen: usesScreen && given.specs.length > 0,
+        points: given.specs.some(({ name }) => /^(apps|screen)_point$/.test(name)),
         documents: library,
         searchesChats,
         skills: onDemand
@@ -1036,6 +1037,7 @@ export class Chat {
     given: {
       hasTools: boolean;
       usesScreen: boolean;
+      points: boolean;
       documents: { name: string; chars: number }[];
       searchesChats: boolean;
       skills: { name: string; description: string; body?: string }[];

@@ -133,6 +133,7 @@ const OWN: Record<string, string> = {
   "apps.open": "open a program",
   "apps.click": "press something in a program",
   "apps.fill": "type into a program",
+  "apps.point": "show you where something is",
   "screen.use_window": "see and use a window",
   "screen.left_click": "click something in a window",
   "screen.double_click": "click something in a window",

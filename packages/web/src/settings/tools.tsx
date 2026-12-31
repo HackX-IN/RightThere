@@ -908,7 +908,10 @@ function ToolRules({
                     value={tool.rule}
                     options={RULES.filter(
                       ({ value }) =>
-                        value !== "allow" || (!tool.changes && app !== "apps" && app !== "screen"),
+                        value !== "allow" ||
+                        (!tool.changes &&
+                          app !== "screen" &&
+                          (app !== "apps" || tool.name === "point")),
                     )}
                     onValueChange={(rule) => onRule(tool.name, rule)}
                   />

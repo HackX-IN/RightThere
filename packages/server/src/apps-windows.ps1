@@ -34,6 +34,7 @@ try {
     ConvertTo-Json -Compress -Depth 4 @{ windows = @([Apps]::Windows()) }
     exit 0
   }
+  if ($request.action -eq 'place') { [Apps]::ReadyToPlace($request.window) }
   $window = [Apps]::Window($request.window, $request.title, [string[]]@($request.allowed))
   if ($request.action -eq 'read') {
     $parts = @([Apps]::Read($window))
@@ -45,7 +46,11 @@ try {
     '{"done":true}'
     exit 0
   }
-  $part = [Apps]::Find($window, $request.ref, $request.name)
+  $part = [Apps]::Find($window, $request.ref, $request.name, $request.action -eq 'place')
+  if ($request.action -eq 'place') {
+    ConvertTo-Json -Compress @{ bounds = [Apps]::Place($window, $part) }
+    exit 0
+  }
   if ($request.action -eq 'click') { [Apps]::Click($part) }
   elseif ($request.action -eq 'fill') { [Apps]::Fill($part, $request.text) }
   else { throw 'There is no such action.' }

@@ -22,6 +22,7 @@ import { COMPOSIO_CONNECT } from "./composio.ts";
 import { ComposioAccounts } from "./composio-accounts.ts";
 import type { Db } from "./db.ts";
 import type { Events } from "./events.ts";
+import { POINT } from "./guide.ts";
 import { LiveWork } from "./live-work.ts";
 import { outside, ownWords, shortened } from "./outside.ts";
 import { judgeRules } from "./owner-rules.ts";
@@ -114,8 +115,14 @@ export const everyTime = (
   source: { kind: string; name: string; target: string },
   tool: string,
 ): boolean =>
-  (source.kind === "builtin" && ["apps", "screen"].includes(source.target)) ||
+  (source.kind === "builtin" &&
+    ["apps", "screen"].includes(source.target) &&
+    !pointsOnly(source, tool)) ||
   (isComposio(source) && COMPOSIO.runs.test(tool));
+
+/** It draws a box on the owner's screen and touches nothing (decision 77). */
+const pointsOnly = (source: { kind: string; target: string }, tool: string): boolean =>
+  source.kind === "builtin" && source.target === "apps" && tool === POINT;
 
 /**
  * Whether a tool's name says that it only looks. A tool the owner allowed may act without saying that
@@ -464,6 +471,13 @@ export class Toolbox {
       ? withAccounts(name, input as Record<string, unknown>, this.usualAccounts())
       : (input as Record<string, unknown>);
 
+    if (pointsOnly(source, name) && !this.#ownerAsked(caller.messageId)) {
+      this.#log({ ...audit, decision: "blocked", by: "rule", result: "none" });
+      return refuse(
+        "You point at the screen only when the owner asks in the chat. Say it in words.",
+      );
+    }
+
     if (isScreen(source)) {
       return name === BATCH
         ? this.#batch(caller, source, checked, signal)
@@ -634,12 +648,7 @@ export class Toolbox {
       return refuse(`${why} Nothing was done, and the owner was not asked.`);
     };
     // The screen is shared with the owner, so they have to be the one who asked for this.
-    const via = this.#db
-      .select({ via: messages.via })
-      .from(messages)
-      .where(eq(messages.id, messageId))
-      .get()?.via;
-    if (via !== "app" && via !== "telegram") {
+    if (!this.#ownerAsked(messageId)) {
       return blocked("The screen is only used when the owner asks for it in the chat.");
     }
     let judged: Judged;
@@ -952,9 +961,19 @@ export class Toolbox {
 
   /** A reply that a schedule or a trigger started. */
   #unwatched(messageId: number): boolean {
-    const where = eq(messages.id, messageId);
-    const via = this.#db.select({ via: messages.via }).from(messages).where(where).get()?.via;
+    const via = this.#viaOf(messageId);
     return via === "schedule" || via === "trigger";
+  }
+
+  /** Whether the reply answers the owner's own words, and not a schedule, a trigger or a meeting. */
+  #ownerAsked(messageId: number): boolean {
+    const via = this.#viaOf(messageId);
+    return via === "app" || via === "telegram";
+  }
+
+  #viaOf(messageId: number): string | undefined {
+    const where = eq(messages.id, messageId);
+    return this.#db.select({ via: messages.via }).from(messages).where(where).get()?.via;
   }
 
   #isScreenRow({ sourceId }: Approval): boolean {

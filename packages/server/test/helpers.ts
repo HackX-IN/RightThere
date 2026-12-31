@@ -12,6 +12,7 @@ import { Control, type ControlTimes } from "../src/control.ts";
 import { openDatabase } from "../src/db.ts";
 import { Ears, type Hearing } from "../src/ears.ts";
 import { Events } from "../src/events.ts";
+import type { Point } from "../src/guide.ts";
 import type { HandsLike } from "../src/hands.ts";
 import { Listening } from "../src/listening.ts";
 import type { JoinMeeting } from "../src/meet.ts";
@@ -116,6 +117,8 @@ export function start(
     askApps?: AskApps;
     /** Stands in for the mouse, the keyboard and the screen. */
     hands?: HandsLike;
+    /** Stands in for the box that the desktop app draws. */
+    point?: Point;
     controlTimes?: Partial<ControlTimes>;
     quietMs?: number;
     onlyBotsMs?: number;
@@ -135,6 +138,7 @@ export function start(
     parts.askApps,
     async () => {},
     (botId) => neverOf(db, botId),
+    parts.point,
   );
   const { hands } = parts;
   const control = hands && new Control(events, hands.watch, parts.controlTimes);
@@ -146,6 +150,7 @@ export function start(
           apps,
           hands,
           control,
+          point: parts.point,
           nameOf: (id) => db.select().from(bots).where(eq(bots.id, id)).get()?.name ?? "",
         },
         askedAt: (threadId) => toolbox.askedAt(threadId),
