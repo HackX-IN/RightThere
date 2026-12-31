@@ -1,6 +1,7 @@
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
-import { BotAvatar, type Look, readLook } from "../bots/avatar.tsx";
+import { BotAvatar, initialOf, type Look, readLook } from "../bots/avatar.tsx";
+import { preference } from "../lib/preferences.ts";
 import type { Notice } from "./compose.ts";
 
 const SIZE = 192;
@@ -9,8 +10,9 @@ const faces = new Map<string, Promise<string | undefined>>();
 /** The bot's face as a picture for the system, which cannot draw our own. */
 export function facePicture(bot: Notice["bot"]): Promise<string | undefined> {
   if (!bot) return Promise.resolve(undefined);
-  const look = readLook(bot.avatar, bot.id);
-  const key = `${look.kind}:${look.color}`;
+  const look = readLook(bot);
+  const plain = preference("avatars") === "plain" && initialOf(look.name);
+  const key = `${plain || look.kind}:${look.color}`;
   const known = faces.get(key);
   if (known) return known;
   const made = draw(look).catch(() => undefined);

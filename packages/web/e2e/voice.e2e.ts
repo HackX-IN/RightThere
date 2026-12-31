@@ -105,10 +105,12 @@ it("holding the keys asks a question aloud, and Esc takes it back", async () => 
   const threadId = ids.Kit?.threadId ?? "";
   await talk();
   await panel.getByText("Never mind this one").waitFor();
-  await page.keyboard.press("Escape");
-  await expect.poll(() => panel.count()).toBe(0);
   const statuses = async () =>
     (await api.messages.list({ threadId })).messages.map(({ author, status }) => [author, status]);
+  // Taken back any sooner, the words would never have left the page, and there would be no reply.
+  await expect.poll(async () => (await statuses()).length).toBe(2);
+  await page.keyboard.press("Escape");
+  await expect.poll(() => panel.count()).toBe(0);
   await expect.poll(statuses).toEqual([
     ["owner", "done"],
     ["bot", "stopped"],

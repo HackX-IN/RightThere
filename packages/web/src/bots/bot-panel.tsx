@@ -66,7 +66,7 @@ export function BotPanel({
     () => api.bots.delete({ id: bot.id }),
     () => openThread(null),
   );
-  const look = readLook(bot.avatar, bot.id);
+  const look = readLook(bot);
   return (
     <>
       <PanelHeader

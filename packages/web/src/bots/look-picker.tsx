@@ -1,6 +1,7 @@
 // Adapted from Rakazo (https://github.com/elie222/rakazo), commit a167bc0, Apache-2.0. Changed for RightThere; see NOTICE.
 import { Check, Dices } from "lucide-react";
 import { useState } from "react";
+import { usePreference } from "../lib/preferences.ts";
 import { Button } from "../ui/button.tsx";
 import { ART_STYLES, type ArtStyle, randomSeed } from "./art.ts";
 import { BotAvatar, COLORS, KINDS, type Look } from "./avatar.tsx";
@@ -33,6 +34,41 @@ export function LookPicker({ value, onChange }: { value: Look; onChange: (look: 
   };
   const tile =
     "press flex flex-col items-center gap-1 rounded-xl px-1 pt-2 pb-1.5 text-label text-ink-secondary outline-none hover:bg-ink/[0.06] hover:text-ink focus-visible:outline-2 focus-visible:outline-focus aria-pressed:bg-ink/[0.09] aria-pressed:font-medium aria-pressed:text-ink";
+  const isPlain = usePreference("avatars") === "plain";
+  const colours = (
+    // biome-ignore lint/a11y/useSemanticElements: a fieldset brings form styling along.
+    <div
+      role="group"
+      aria-label="Colour"
+      className="grid grid-cols-10 items-center justify-items-center"
+    >
+      {COLORS.map((color, index) => (
+        <button
+          key={color}
+          type="button"
+          aria-label={`Colour ${index + 1}`}
+          aria-pressed={color === value.color}
+          onClick={() => onChange({ ...value, color })}
+          className={`grid size-6 place-items-center ${ring}`}
+          style={{ backgroundColor: color }}
+        >
+          {color === value.color ? (
+            <Check aria-hidden="true" className="size-3.5 text-white" strokeWidth={3} />
+          ) : null}
+        </button>
+      ))}
+    </div>
+  );
+  if (isPlain) {
+    return (
+      <div className="space-y-3">
+        <p className="text-body-sm text-ink-secondary">
+          Plain pictures are on. Choose Characters in Settings, General to pick a character.
+        </p>
+        {colours}
+      </div>
+    );
+  }
   return (
     <div className="space-y-3">
       <fieldset className="grid grid-cols-5 gap-1">
@@ -103,28 +139,7 @@ export function LookPicker({ value, onChange }: { value: Look; onChange: (look: 
           </Button>
         ) : null}
       </div>
-      {/* biome-ignore lint/a11y/useSemanticElements: a fieldset brings form styling along. */}
-      <div
-        role="group"
-        aria-label="Colour"
-        className="grid grid-cols-10 items-center justify-items-center"
-      >
-        {COLORS.map((color, index) => (
-          <button
-            key={color}
-            type="button"
-            aria-label={`Colour ${index + 1}`}
-            aria-pressed={color === value.color}
-            onClick={() => onChange({ ...value, color })}
-            className={`grid size-6 place-items-center ${ring}`}
-            style={{ backgroundColor: color }}
-          >
-            {color === value.color ? (
-              <Check aria-hidden="true" className="size-3.5 text-white" strokeWidth={3} />
-            ) : null}
-          </button>
-        ))}
-      </div>
+      {colours}
     </div>
   );
 }

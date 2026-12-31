@@ -136,7 +136,7 @@ export function Learned({ onReviewSkill }: { onReviewSkill: (draftId: string) =>
                 key={bot.id}
                 className="flex items-center gap-2 rounded-full bg-ink/[0.05] py-1 ps-1.5 pe-3 text-body-sm text-ink-secondary"
               >
-                <BotAvatar look={readLook(bot.avatar, bot.id)} size={22} />
+                <BotAvatar look={readLook(bot)} size={22} />
                 {bot.name}
               </li>
             ))}
@@ -150,7 +150,7 @@ export function Learned({ onReviewSkill }: { onReviewSkill: (draftId: string) =>
 function BotMemories({ bot }: { bot: Bot }) {
   const memories = useMemories(bot.id);
   const remove = useSave((memoryId: string) => api.memories.delete({ id: memoryId }));
-  const look = readLook(bot.avatar, bot.id);
+  const look = readLook(bot);
   const count = memories.data?.length ?? 0;
   return (
     <SettingsGroup

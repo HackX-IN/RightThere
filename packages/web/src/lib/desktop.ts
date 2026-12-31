@@ -50,6 +50,9 @@ declare global {
   }
 }
 
-export const desktop = window.desktop;
+// The website and the tests load this without a browser.
+export const desktop = globalThis.window?.desktop;
 
-export const onThisComputer = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
+export const onThisComputer = ["localhost", "127.0.0.1", "[::1]"].includes(
+  globalThis.location?.hostname ?? "",
+);

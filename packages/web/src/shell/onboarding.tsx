@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { BotAvatar, COLORS, KINDS } from "../bots/avatar.tsx";
 import { CreateBotDialog } from "../bots/create-bot-dialog.tsx";
+import { READY_BOTS } from "../bots/ready-bots.ts";
 import { useEngines } from "../lib/api.ts";
 import { EngineRows } from "../settings/engines.tsx";
 import { Button } from "../ui/button.tsx";
@@ -42,7 +43,11 @@ export function Onboarding() {
         </div>
       </div>
       {creating ? (
-        <CreateBotDialog onCancel={() => setCreating(false)} onCreated={openThread} />
+        <CreateBotDialog
+          ready={READY_BOTS[0]}
+          onCancel={() => setCreating(false)}
+          onCreated={openThread}
+        />
       ) : null}
     </Welcome>
   );

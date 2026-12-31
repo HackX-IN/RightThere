@@ -370,6 +370,8 @@ export const approvals = sqliteTable(
       .notNull()
       .default("waiting"),
     result: text().notNull().default(""),
+    /** What the things it acts on looked like when it was asked. Null: that could not be seen. */
+    seen: text({ mode: "json" }).$type<Record<string, string>>(),
     expiresAt: integer().notNull(),
     createdAt: createdAt(),
   },

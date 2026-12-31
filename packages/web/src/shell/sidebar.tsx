@@ -296,7 +296,7 @@ function Suggestions({ bots, onCreateBot }: Props) {
           onClick={() => onCreateBot(ready)}
           className="press group/ready flex min-h-[54px] w-full items-center gap-2.5 rounded-xl px-2 text-start outline-none hover:bg-raised/60 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus"
         >
-          <BotAvatar look={ready.look} size={36} />
+          <BotAvatar look={{ ...ready.look, name: ready.name }} size={36} />
           <span className="min-w-0 flex-1">
             <span className="block truncate text-body font-medium">{ready.name}</span>
             <span className="block truncate text-body-sm text-ink-secondary">{ready.job}</span>
@@ -399,11 +399,7 @@ function BotChats({
           className="press flex h-[54px] w-full items-center gap-2.5 rounded-xl ps-2 pe-9 text-start outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus"
         >
           <span className="relative shrink-0">
-            <BotAvatar
-              look={readLook(bot.avatar, bot.id)}
-              size={36}
-              mood={moodOf(busy ?? newest, connected)}
-            />
+            <BotAvatar look={readLook(bot)} size={36} mood={moodOf(busy ?? newest, connected)} />
             <Badge thread={busy ?? newest} unread={unread > 0} tile={false} />
           </span>
           <span className="block min-w-0 flex-1">
@@ -495,13 +491,9 @@ function Row({
   const face = (
     <span className="relative shrink-0">
       {direct ? (
-        <BotAvatar look={readLook(bot.avatar, bot.id)} size={size} mood={mood} />
+        <BotAvatar look={readLook(bot)} size={size} mood={mood} />
       ) : (
-        <GroupAvatar
-          members={members.map(({ avatar, id }) => readLook(avatar, id))}
-          size={size}
-          mood={mood}
-        />
+        <GroupAvatar members={members.map(readLook)} size={size} mood={mood} />
       )}
       <Badge thread={thread} unread={unread} tile={shape === "tile"} />
     </span>
@@ -741,7 +733,7 @@ function CreateMenu({
                   className="gap-2"
                   onSelect={run(() => start.mutate(bot, { onSuccess: ({ id }) => onOpen(id) }))}
                 >
-                  <BotAvatar look={readLook(bot.avatar, bot.id)} size={22} />
+                  <BotAvatar look={readLook(bot)} size={22} />
                   <span className="min-w-0 flex-1 truncate">{bot.name}</span>
                 </CommandItem>
               ))}

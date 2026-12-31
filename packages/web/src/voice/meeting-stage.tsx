@@ -50,7 +50,7 @@ export function MeetingStage({
   const stage = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => leaveStage(stage.current), []);
   const leave = useSave(() => api.meetings.leave({ id: meeting.id }), onMinimize);
-  const look = bot ? readLook(bot.avatar, bot.id) : undefined;
+  const look = bot ? readLook(bot) : undefined;
   const live = meeting.status === "live";
   const last = meeting.transcript.at(-1);
   const lines = useMemo(
@@ -60,7 +60,7 @@ export function MeetingStage({
         return {
           key: index,
           name: line.from,
-          look: said ? readLook(said.avatar, said.id) : undefined,
+          look: said ? readLook(said) : undefined,
           at: line.at,
           text: line.text,
         };

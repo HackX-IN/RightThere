@@ -43,6 +43,15 @@ import {
   tools,
 } from "./schema.ts";
 import { BATCH, USE_WINDOW } from "./screen.ts";
+import {
+  appTargets,
+  MAX_TARGETS,
+  pathTargets,
+  readMarks,
+  readPath,
+  type Seen,
+  type Target,
+} from "./targets.ts";
 import { MAX_CALL_IMAGES } from "./tool-images.ts";
 import { findTools, shorten, trimmed } from "./tool-search.ts";
 import {
@@ -70,6 +79,8 @@ const APPROVAL_MS = 30 * 60_000;
 const SCHEDULED_APPROVAL_MS = 24 * 60 * 60_000;
 /** Tools have their own limits. This one is for a tool whose limit fails. */
 const ACTION_MS = 15 * 60_000;
+/** For seeing whether what an action is about has changed. The owner waits for it. */
+const CHECK_MS = 20_000;
 const MAX_WAITING = 10;
 /** Every tool is read by the model with every message, so more than this many are looked up instead. */
 const MAX_TOOLS_AT_ONCE = 40;
@@ -592,7 +603,7 @@ export class Toolbox {
         .from(messages)
         .where(eq(messages.id, caller.messageId))
         .get();
-      this.#db
+      const saved = this.#db
         .insert(approvals)
         .values({
           messageId: caller.messageId,
@@ -609,7 +620,9 @@ export class Toolbox {
               ? SCHEDULED_APPROVAL_MS
               : APPROVAL_MS),
         })
-        .run();
+        .returning()
+        .get();
+      void this.#noteSeen(saved, source, tool);
       this.#log({ ...audit, decision: "asked", by: "rule", result: "none" }, caller, checked);
       this.#events.changed(caller.threadId);
     }
@@ -1268,12 +1281,16 @@ export class Toolbox {
     const source = this.sources().find(({ id }) => id === claimed.sourceId);
     // The rule may be newer than the question.
     const ruled = source && this.#ruled(claimed.botId ?? "", source, claimed.tool, claimed.input);
+    const moved = source && tool && (await this.#moved(claimed, source, tool));
     if (ruled?.limit === "never") {
       result = forbids(ruled.text);
       this.#log({ ...audit, decision: "blocked", by: "owner's rule", result: "none" });
     } else if (!tool || !claimed.sourceId || tool.fingerprint !== claimed.fingerprint) {
       result =
         "The tool was changed, turned off or removed after this was asked. Nothing was done.";
+      this.#log({ ...audit, decision: "blocked", by: "rule", result: "none" });
+    } else if (moved) {
+      result = moved;
       this.#log({ ...audit, decision: "blocked", by: "rule", result: "none" });
     } else {
       const logId = this.#log({ ...audit, decision: "approved", by, result: "started" });
@@ -1300,11 +1317,113 @@ export class Toolbox {
       }
       finish(status, result);
       this.#logEnd(logId, status, refused);
+      if (source && status === "done") await this.#sawOwnChange(claimed, source, tool);
     }
     if (images && status === "done") this.#keepImages(claimed, images);
     this.#db.update(approvals).set({ status, result }).where(eq(approvals.id, claimed.id)).run();
     this.#events.changed(claimed.threadId);
     return { ...claimed, status, result };
+  }
+
+  /** Only for actions that change something: a look at something new is never wrong. */
+  #targetsOf(source: SourceRow, tool: ToolRow, input: Record<string, unknown>): Target[] {
+    if (this.#looks(source.id, tool, input)) return [];
+    if (source.kind === "program") return pathTargets(input);
+    return isComposio(source) && composioActions(tool.name, input) ? appTargets(input.tools) : [];
+  }
+
+  /** What these things look like now. One that cannot be seen is left out. */
+  async #see(source: SourceRow, tool: ToolRow, botId: string, targets: Target[]): Promise<Seen> {
+    const signal = AbortSignal.timeout(CHECK_MS);
+    const read = async ({ look, path }: Target): Promise<string | undefined> => {
+      if (path) return readPath(path);
+      if (!look) return undefined;
+      const { slug, input: given, account, marks } = look;
+      const one = { tool_slug: slug, arguments: given, ...(account && { account }) };
+      const input = withAccounts(
+        tool.name,
+        { tools: [one], sync_response_to_workbench: false },
+        this.usualAccounts(),
+      );
+      if (this.#ruled(botId, source, tool.name, input)?.limit === "never") return undefined;
+      const id = this.#log({
+        ...{ bot: "RightThere", source: source.name, tool: slug },
+        ...{ decision: "allowed", by: "check for changes", result: "started" },
+      });
+      const answer = await this.#run(source.id, tool, input, { botId, signal });
+      this.#logEnd(id, answer.status);
+      return answer.status === "done" ? readMarks(answer.result, marks) : undefined;
+    };
+    const seen: Seen = {};
+    await Promise.all(
+      targets.map(async (target) => {
+        const mark = await read(target);
+        if (mark) seen[target.key] = mark;
+      }),
+    );
+    return seen;
+  }
+
+  /** Runs beside the reply. Without it the action can still be approved, and the card says so. */
+  async #noteSeen(asked: Approval, source: SourceRow, tool: ToolRow): Promise<void> {
+    try {
+      const targets = this.#targetsOf(source, tool, asked.input);
+      if (targets.length === 0 || targets.length > MAX_TARGETS) return;
+      const seen = await this.#see(source, tool, asked.botId ?? "", targets);
+      if (Object.keys(seen).length < targets.length) return;
+      this.#db
+        .update(approvals)
+        .set({ seen })
+        .where(and(eq(approvals.id, asked.id), eq(approvals.status, "waiting")))
+        .run();
+      this.#events.changed(asked.threadId);
+    } catch {
+      // The app may be closing. The card then says that nothing is known about changes.
+    }
+  }
+
+  /** Says why an approved action must not run: what it is about is not as it was. */
+  async #moved(
+    { seen: before, input, botId }: Approval,
+    source: SourceRow,
+    tool: ToolRow,
+  ): Promise<string | undefined> {
+    if (!before) return undefined;
+    const targets = this.#targetsOf(source, tool, input);
+    const now = await this.#see(source, tool, botId ?? "", targets);
+    for (const { key, what } of targets) {
+      if (!now[key]) {
+        return `RightThere could not check whether this is still up to date: ${what}. Nothing was done. Look at it again, and ask again if it is still right.`;
+      }
+      if (now[key] !== before[key]) {
+        return `This changed after the owner was asked: ${what}. Nothing was done. Look at it again, and ask again if it is still right.`;
+      }
+    }
+    return undefined;
+  }
+
+  /** What an approved action changed itself must not stop the next one on the same thing. */
+  async #sawOwnChange(done: Approval, source: SourceRow, tool: ToolRow): Promise<void> {
+    const before = done.seen;
+    if (!before) return;
+    const others = this.#db
+      .select()
+      .from(approvals)
+      .where(and(eq(approvals.status, "waiting"), eq(approvals.sourceId, source.id)))
+      .all()
+      .filter(({ seen }) => seen && Object.keys(seen).some((key) => seen[key] === before[key]));
+    if (others.length === 0) return;
+    const targets = this.#targetsOf(source, tool, done.input);
+    const now = await this.#see(source, tool, done.botId ?? "", targets);
+    for (const { id, seen } of others) {
+      const next = Object.fromEntries(
+        Object.entries(seen ?? {}).map(([key, mark]) => [
+          key,
+          mark === before[key] ? (now[key] ?? mark) : mark,
+        ]),
+      );
+      this.#db.update(approvals).set({ seen: next }).where(eq(approvals.id, id)).run();
+    }
   }
 
   /**

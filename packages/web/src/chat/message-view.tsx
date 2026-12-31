@@ -100,7 +100,7 @@ export const MessageView = memo(function MessageView({
     [working, own, written],
   );
   const wide = useMemo(() => isWide(text), [text]);
-  const look = readLook(bot?.avatar ?? "", bot?.id ?? message.authorName);
+  const look = readLook(bot ?? { avatar: "", id: message.authorName, name: message.authorName });
   const structured = !own && /^(#{1,6} |[-*] |\d+[.)] |> |\||\s*[`~]{3})/m.test(text);
   // Headings, lists, tables and code need room: such a reply stands on the page, without a bubble.
   const free = structured || (!own && text.length > LONG);

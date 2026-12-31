@@ -110,6 +110,7 @@ const pages = [
   { file: "download", title: "Download RightThere" },
   { file: "docs", title: "RightThere docs" },
   { file: "integrations", title: "Apps your bots can use · RightThere" },
+  { file: "compare", title: "RightThere and other personal agents" },
   { file: "changelog", title: "Changelog · RightThere" },
   { file: "privacy", title: "Privacy · RightThere" },
 ];
@@ -157,7 +158,7 @@ ${body}
     <p>I'm there, for anything.</p>
     <p>Free and open source, Apache-2.0.</p>
   </div>
-  <div><h2>Product</h2><a href="download.html">Download</a><a href="integrations.html">Integrations</a><a href="changelog.html">Changelog</a></div>
+  <div><h2>Product</h2><a href="download.html">Download</a><a href="integrations.html">Integrations</a><a href="compare.html">Compare</a><a href="changelog.html">Changelog</a></div>
   <div><h2>Resources</h2><a href="docs.html">Docs</a><a href="docs.html#self-host">Host it yourself</a><a href="${REPO}">Source code</a></div>
   <div><h2>Trust</h2><a href="privacy.html">Privacy</a><a href="${REPO}/blob/main/SECURITY.md">Report a problem</a><a href="${REPO}/blob/main/LICENSE">Licence</a></div>
 </footer>

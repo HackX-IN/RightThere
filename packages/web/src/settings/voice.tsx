@@ -53,7 +53,7 @@ export function VoiceSettings({ onModels }: { onModels: () => void }) {
         {bots.data?.map((one) => (
           <SettingsListRow
             key={one.id}
-            leading={<BotAvatar look={readLook(one.avatar, one.id)} size={32} />}
+            leading={<BotAvatar look={readLook(one)} size={32} />}
             label={one.name}
             onClick={() => setChoosing(one.id)}
           >
@@ -243,7 +243,7 @@ function VoicePage({ bot, onBack }: { bot: Bot; onBack: () => void }) {
     <Subpage
       title={`${bot.name}'s voice`}
       description="A bot speaks with it in meetings, and when you talk to it."
-      leading={<BotAvatar look={readLook(bot.avatar, bot.id)} size={36} />}
+      leading={<BotAvatar look={readLook(bot)} size={36} />}
       onBack={onBack}
     >
       {local?.ready ? (

@@ -505,13 +505,16 @@ export const router = {
               .map(({ id, name, type, size }) => ({ id, name, type: type as string, size })),
             actions: actions
               .filter((action) => action.messageId === row.id)
-              .map(({ id, source, tool, input, status, expiresAt }) => ({
+              .map(({ id, source, tool, input, status, seen, createdAt, expiresAt }) => ({
                 id,
                 source,
                 tool,
                 // Only for the eyes of the owner. What runs is the saved original.
                 input: visible(input),
                 status,
+                askedAt: createdAt,
+                /** Approving first checks that what it is about has not changed. */
+                checked: seen !== null,
                 expiresAt,
               })),
           })),

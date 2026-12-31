@@ -203,14 +203,15 @@ function Panel({
   const thread = useThreads().data?.find(({ id }) => id === chat);
   const members = (thread?.botIds ?? []).flatMap((id) => bots?.find((bot) => bot.id === id) ?? []);
   const [bot] = members;
+  const isPlain = usePreference("avatars") === "plain";
   const name = (members.length === 1 ? bot?.name : thread?.title) ?? "RightThere";
-  const look = bot && readLook(bot.avatar, bot.id);
+  const look = bot && readLook(bot);
   const mood = state.at === "over" && state.problem ? "sad" : (MOODS[state.at] ?? "idle");
   const isGroup = members.length > 1;
   const face = isGroup ? (
-    <GroupAvatar members={members.map((one) => readLook(one.avatar, one.id))} size={PEEK - 12} />
+    <GroupAvatar members={members.map((one) => readLook(one))} size={PEEK - 12} />
   ) : look ? (
-    <BotAvatar look={look} size={look.art ? PEEK - 12 : PEEK} mood={mood} />
+    <BotAvatar look={look} size={look.art || isPlain ? PEEK - 12 : PEEK} mood={mood} />
   ) : null;
   const loud = state.at === "listening" ? (state.levels.at(-1) ?? 0) : 0;
   return (

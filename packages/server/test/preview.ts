@@ -446,7 +446,9 @@ if (isNew) {
     botId: mira,
     sourceId: mail.id,
     source: "gmail",
-    expiresAt: Date.now() + 1_800_000,
+    createdAt: Date.now() - 3 * 3_600_000,
+    seen: { conversation: "as it was" },
+    expiresAt: Date.now() + 21 * 3_600_000,
   };
   db.insert(approvals)
     .values([

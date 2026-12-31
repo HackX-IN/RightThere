@@ -9,6 +9,7 @@ import {
   MessageCircle,
   Power,
   ShieldCheck,
+  Smile,
   Speech,
   SunMoon,
   TriangleAlert,
@@ -38,6 +39,10 @@ const THEMES = [
   { value: "light", label: "Light" },
   { value: "dark", label: "Dark" },
 ] as const;
+const AVATARS = [
+  { value: "characters", label: "Characters" },
+  { value: "plain", label: "Plain" },
+] as const;
 const SIZES = [
   { value: "0.9", label: "Small" },
   { value: "1", label: "Normal" },
@@ -53,11 +58,12 @@ const SEND = [
 ] as const;
 
 export function General() {
-  const ids = { theme: useId(), size: useId(), send: useId() };
+  const ids = { theme: useId(), size: useId(), send: useId(), avatars: useId() };
   const theme = usePreference("theme");
   const motion = usePreference("motion");
   const send = usePreference("send");
   const suggestions = usePreference("suggestions");
+  const avatars = usePreference("avatars");
   const { own, choose } = useChoices();
   return (
     <>
@@ -93,6 +99,21 @@ export function General() {
             }
           />
         ) : null}
+        <SettingsRow
+          icon={<Smile />}
+          label="Bot pictures"
+          description="Plain shows the first letter of each name."
+          labelFor={ids.avatars}
+          control={
+            <OptionSelect
+              id={ids.avatars}
+              className="w-40"
+              value={avatars}
+              options={AVATARS}
+              onValueChange={(next) => setPreference("avatars", next)}
+            />
+          }
+        />
         <SettingsSwitchRow
           icon={<Wind />}
           label="Reduce motion"

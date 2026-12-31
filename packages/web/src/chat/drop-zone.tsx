@@ -36,7 +36,7 @@ export function DropZone({
       {open ? (
         <span aria-hidden="true" className="absolute end-9 bottom-full z-10 flex">
           {bots.slice(0, 3).map((one) => (
-            <BotAvatar key={one.id} look={readLook(one.avatar, one.id)} size={72} />
+            <BotAvatar key={one.id} look={readLook(one)} size={72} />
           ))}
         </span>
       ) : null}

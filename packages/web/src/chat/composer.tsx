@@ -285,7 +285,7 @@ export function Composer({
               onClick={() => pick(bot)}
               className={`flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-start text-body ${index === current ? "bg-menu-hover" : ""}`}
             >
-              <BotAvatar look={readLook(bot.avatar, bot.id)} size={22} />
+              <BotAvatar look={readLook(bot)} size={22} />
               <span className="truncate font-medium">{bot.name}</span>
             </button>
           ))}

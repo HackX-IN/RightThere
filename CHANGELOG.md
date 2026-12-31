@@ -4,6 +4,11 @@ The version is `X.Y.Z`. A new `X` may change how things work; `Y` adds, `Z` fixe
 
 ## Next
 
+- An approval says how long ago the bot asked. For mail threads, calendar events, Drive files, Notion pages and
+  files on your computer, RightThere looks again when you allow it. If something changed, or it cannot look, it
+  does nothing and tells the bot.
+- Bot pictures can be plain: the first letter of the name instead of a character, under General.
+- A new bot starts from one of six ready-made ones, or from your own idea.
 - Talk to your bots: choose keys under Voice, hold them in any program, speak, and let go. You see what was
   heard before it is sent, and the bot answers aloud while it writes. Speak over it to silence it, or say
   "stop" to end the task. Your voice stays on this computer and is not kept.

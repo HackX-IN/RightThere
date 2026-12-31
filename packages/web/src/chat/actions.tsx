@@ -404,6 +404,18 @@ function until(moment: number): string {
   return `${day}${clock(moment)}`;
 }
 
+/** An answer after this long may be to something that is no longer true. */
+const OLD_MS = 10 * 60_000;
+
+/** "12 minutes ago". Undefined for one that has only just been asked. */
+export function askedAgo(moment: number, now = Date.now()): string | undefined {
+  const minutes = Math.floor((now - moment) / 60_000);
+  if (minutes < 1) return undefined;
+  if (minutes < 60) return `${minutes} ${minutes === 1 ? "minute" : "minutes"} ago`;
+  const hours = Math.floor(minutes / 60);
+  return `${hours} ${hours === 1 ? "hour" : "hours"} ago`;
+}
+
 export function riskOf(source: string, tool: string, harmless: boolean): keyof typeof RISKS {
   // "notion-delete-page" and "bulkDelete" say it too.
   const words = readable(tool.replace(/([a-z])([A-Z])/g, "$1 $2"));
@@ -479,6 +491,9 @@ export function ApprovalBar({ waiting }: { waiting: ReturnType<typeof useWaiting
   const code = !!source && isComposio(source) && COMPOSIO.code.test(action.tool);
   const RiskIcon =
     program || risk === "lasting" ? TriangleAlert : risk === "look" ? Eye : PencilLine;
+  const ago = askedAgo(action.askedAt);
+  // Our own tools look at the window or the page again before they act.
+  const isOld = Date.now() - action.askedAt > OLD_MS && source?.kind !== "builtin";
   const busy =
     approve.isPending ||
     forTask.isPending ||
@@ -527,6 +542,11 @@ export function ApprovalBar({ waiting }: { waiting: ReturnType<typeof useWaiting
             <span>{source ? sourceLabel(source) : readable(action.source)}</span>
             {action.step > 1 ? <span>Step {action.step} of this task</span> : null}
             {waiting.length > 1 ? <span>1 of {waiting.length}</span> : null}
+            {ago ? (
+              <span>
+                Asked <time dateTime={new Date(action.askedAt).toISOString()}>{ago}</time>
+              </span>
+            ) : null}
             <span className="flex items-center gap-1">
               <Clock aria-hidden="true" className="size-3" />
               <span>
@@ -569,6 +589,13 @@ export function ApprovalBar({ waiting }: { waiting: ReturnType<typeof useWaiting
         <RiskIcon aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
         <div>
           <p>{window ? WINDOW : program ? PROGRAM : RISKS[risk]}</p>
+          {isOld && risk !== "look" ? (
+            <p>
+              {action.checked
+                ? "If what this is about changed since the bot asked, nothing is done and the bot looks again."
+                : "This has waited a while, and RightThere cannot tell whether anything changed since."}
+            </p>
+          ) : null}
           {window ? (
             <p className="text-ink-secondary">
               Pictures of this window go to the model behind{" "}

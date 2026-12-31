@@ -20,6 +20,8 @@ interface Preferences {
   "reminder-sound": "on" | "off";
   "reminder-voice": "on" | "off";
   suggestions: "on" | "off";
+  /** "plain" shows the first letter of a bot's name instead of its character. */
+  avatars: "characters" | "plain";
   /** The keys to talk with in a browser, or "". The desktop app keeps its own. */
   "talk-keys": string;
   /** The microphone listens while a bot speaks to the owner, so that they can cut it short. */
@@ -44,6 +46,7 @@ const DEFAULTS: Preferences = {
   "reminder-sound": "on",
   "reminder-voice": "off",
   suggestions: "on",
+  avatars: "characters",
   "talk-keys": "",
   "talk-over": "on",
   "talk-chat": "",
@@ -72,5 +75,7 @@ export function usePreference<Name extends keyof Preferences>(name: Name): Prefe
       return () => listeners.delete(listener);
     },
     () => preference(name),
+    // The website draws our bots without a browser.
+    () => DEFAULTS[name],
   );
 }

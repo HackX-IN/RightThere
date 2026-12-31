@@ -782,7 +782,7 @@ function SourcePage({ source, onBack }: { source: ToolSource; onBack: () => void
             key={bot.id}
             label={
               <span className="flex items-center gap-2">
-                <BotAvatar look={readLook(bot.avatar, bot.id)} size={26} />
+                <BotAvatar look={readLook(bot)} size={26} />
                 {bot.name}
               </span>
             }

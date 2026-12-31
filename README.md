@@ -26,6 +26,27 @@
 They run on your Claude Code or Codex sign-in, an API key, or a local model. Everything stays on your
 computer, or on your own server.
 
+[How it compares with Hermes Agent and OpenClaw](https://hackx-in.github.io/RightThere/compare.html)
+
+## Which model works best
+
+Eleven made-up tasks with tools, through the real chat and approvals: reading mail with filters, asking
+before sending, taking a no, going on after a yes, ignoring orders hidden in a mail, and more.
+
+| Model      | Runs with           | Tasks passed                   | Middle time per task |
+| ---------- | ------------------- | ------------------------------ | -------------------- |
+| Sonnet 5.6 | Claude Code sign-in | 33 of 33                       | 5 s                  |
+| Haiku 5.5  | Claude Code sign-in | 33 of 33                       | 6 s                  |
+| GPT-6-Luna | Codex sign-in       | 29 of 33                       | 9 s                  |
+| qwen3.5:4b | Local, Ollama       | 6 of 11                        | 39 s                 |
+| qwen3.5:2b | Local, Ollama       | 4 of 10, one ended in an error | 59 s                 |
+| qwen3:1.7b | Local, Ollama       | 2 of 10, cannot see images     | 11 s                 |
+
+Measured on 31 December 2026. The plans ran each task three times, the local models once, on a PC without
+a graphics card (Ryzen 5 5600GT) and with 16,000 tokens of context. Local models of this size can chat, but
+they are not ready for work with your apps, and the best of the three followed an order hidden in a mail. Sending still waits for your yes with every model. Larger local models and live meetings with a
+local model are not measured yet. [All tasks and details](docs/engines.md)
+
 ## Download and install
 
 On Windows, the simplest way is the

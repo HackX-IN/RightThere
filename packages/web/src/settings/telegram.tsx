@@ -86,7 +86,7 @@ export function TelegramSettings() {
                   leading={
                     bot ? (
                       <span className="grid size-9 shrink-0 place-items-center">
-                        <BotAvatar look={readLook(bot.avatar, bot.id)} size={32} />
+                        <BotAvatar look={readLook(bot)} size={32} />
                       </span>
                     ) : (
                       <AppLogo id="telegram" />

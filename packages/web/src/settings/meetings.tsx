@@ -95,9 +95,7 @@ export function MeetingSettings({
                 return (
                   <SettingsListRow
                     key={meeting.id}
-                    leading={
-                      bot ? <BotAvatar look={readLook(bot.avatar, bot.id)} size={32} /> : undefined
-                    }
+                    leading={bot ? <BotAvatar look={readLook(bot)} size={32} /> : undefined}
                     label={meeting.title}
                     onClick={() => (isLive(meeting) ? onStage(meeting.id) : setShownId(meeting.id))}
                   >
@@ -246,7 +244,7 @@ function MeetingPage({
     <Subpage
       title={meeting.title}
       description={`${MEETING_STATUS[meeting.status]} · ${new Date(meeting.startsAt).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}`}
-      leading={bot ? <BotAvatar look={readLook(bot.avatar, bot.id)} size={36} /> : undefined}
+      leading={bot ? <BotAvatar look={readLook(bot)} size={36} /> : undefined}
       busy={remove.isPending}
       onBack={onBack}
     >

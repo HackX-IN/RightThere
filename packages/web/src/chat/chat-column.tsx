@@ -88,7 +88,7 @@ interface Props {
 
 export function ChatColumn(props: Props) {
   const { thread, members, connected } = props;
-  const looks = members.map((bot) => readLook(bot.avatar, bot.id));
+  const looks = members.map((bot) => readLook(bot));
   const [first] = looks;
   const [bot] = members;
   const fill = useRef<((text: string) => void) | null>(null);
@@ -464,7 +464,7 @@ function Empty({
   members: Bot[];
   connected: boolean;
 }) {
-  const looks = members.map((bot) => readLook(bot.avatar, bot.id));
+  const looks = members.map((bot) => readLook(bot));
   const [first] = looks;
   const mood = moodOf(thread, connected);
   if (thread.kind === "direct" && first) {
