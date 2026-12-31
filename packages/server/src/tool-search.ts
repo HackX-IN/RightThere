@@ -66,7 +66,7 @@ function stem(word: string): string {
 }
 
 /** How much each word of a tool counts, with what it means beside it. */
-function weigh({ name, description, inputSchema }: Findable): Map<string, number> {
+export function weigh({ name, description, inputSchema }: Findable): Map<string, number> {
   const counts = new Map<string, number>();
   const add = (words: string[], weight: number) => {
     for (const word of words) {
@@ -85,38 +85,54 @@ function weigh({ name, description, inputSchema }: Findable): Map<string, number
   return counts;
 }
 
-/** Ranks tools by how well they fit the words of a question. The best come first. */
-export function findTools<Tool extends Findable>(tools: Tool[], query: string): Tool[] {
+/** Scores each thing by how well it fits the words of a question. What does not fit is left out. */
+export function rank<Thing>(
+  things: { thing: Thing; counts: Map<string, number> }[],
+  query: string,
+): { thing: Thing; score: number }[] {
   const asked = [...new Set(wordsOf(query))];
   const wanted = new Map(asked.map((word) => [word, 1]));
   for (const word of asked) {
     const meaning = SAME.get(word);
     if (meaning) wanted.set(meaning, SAME_MEANING);
   }
-  const weighed = tools.map((tool) => ({ tool, counts: weigh(tool) }));
-  const lengths = weighed.map(({ counts }) => [...counts.values()].reduce((sum, n) => sum + n, 0));
-  const usual = lengths.reduce((sum, length) => sum + length, 0) / Math.max(1, tools.length);
+  const lengths = things.map(({ counts }) => [...counts.values()].reduce((sum, n) => sum + n, 0));
+  const usual = lengths.reduce((sum, length) => sum + length, 0) / Math.max(1, things.length);
   const rarity = new Map(
     [...wanted.keys()].map((word) => {
-      const holding = weighed.filter(({ counts }) => counts.has(word)).length;
-      return [word, Math.log(1 + (tools.length - holding + 0.5) / (holding + 0.5))];
+      const holding = things.filter(({ counts }) => counts.has(word)).length;
+      return [word, Math.log(1 + (things.length - holding + 0.5) / (holding + 0.5))];
     }),
   );
-  return weighed
-    .map(({ tool, counts }, at) => {
+  return things
+    .map(({ thing, counts }, at) => {
       const long = K1 * (1 - B + (B * (lengths[at] ?? 0)) / (usual || 1));
       let score = 0;
       for (const [word, weight] of wanted) {
         const count = counts.get(word) ?? 0;
         score += (weight * (rarity.get(word) ?? 0) * count * (K1 + 1)) / (count + long);
       }
-      // Enough to decide between two that fit about as well, and never to bring in one that does not.
-      return { tool, score: score * (1 + 0.1 * Math.min(3, Math.log2(1 + (tool.used ?? 0)))) };
+      return { thing, score };
     })
-    .filter(({ score }) => score > 0)
-    .sort((a, b) => b.score - a.score || (a.tool.name < b.tool.name ? -1 : 1))
-    .slice(0, MAX_FOUND)
-    .map(({ tool }) => tool);
+    .filter(({ score }) => score > 0);
+}
+
+/** The tools that fit a question best. */
+export function findTools<Tool extends Findable>(tools: Tool[], query: string): Tool[] {
+  return (
+    rank(
+      tools.map((thing) => ({ thing, counts: weigh(thing) })),
+      query,
+    )
+      // Enough to decide between two that fit about as well, and never to bring in one that does not.
+      .map(({ thing, score }) => ({
+        tool: thing,
+        score: score * (1 + 0.1 * Math.min(3, Math.log2(1 + (thing.used ?? 0)))),
+      }))
+      .sort((a, b) => b.score - a.score || (a.tool.name < b.tool.name ? -1 : 1))
+      .slice(0, MAX_FOUND)
+      .map(({ tool }) => tool)
+  );
 }
 
 export const shorten = (text: string, most = MAX_ABOUT) =>

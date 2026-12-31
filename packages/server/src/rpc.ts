@@ -11,6 +11,7 @@ import type { Db } from "./db.ts";
 import type { Ears } from "./ears.ts";
 import type { Events } from "./events.ts";
 import { FileError } from "./files.ts";
+import { LearnError } from "./learned.ts";
 import type { Meetings } from "./meetings.ts";
 import type { Mouth } from "./mouth.ts";
 import type { Projects } from "./projects.ts";
@@ -59,6 +60,7 @@ export const id = z.uuid();
 
 /** Their messages are written for the owner. Every other error stays inside. */
 const OWNER_ERRORS = [
+  LearnError,
   QuestionError,
   ChatError,
   FileError,

@@ -453,6 +453,15 @@ export function ApprovalBar({ waiting }: { waiting: ReturnType<typeof useWaiting
     await api.tools.setRule({ id: source.id, tool: action.tool, rule: "allow" });
     await api.approvals.approve({ id });
   });
+  const often = useQuery({
+    queryKey: ["offers-always", action?.id],
+    queryFn: () => api.approvals.offersAlways({ id: action?.id ?? "" }),
+    enabled: !!action,
+  });
+  const forBot = useSave(async (id: string) => {
+    await api.approvals.allowForBot({ id });
+    await api.approvals.approve({ id });
+  });
   if (!action) return null;
   // A tool that changes things always asks, so this is not offered for it.
   const harmless = source?.tools.find(({ name }) => name === action.tool)?.changes === false;
@@ -468,8 +477,13 @@ export function ApprovalBar({ waiting }: { waiting: ReturnType<typeof useWaiting
   const code = !!source && isComposio(source) && COMPOSIO.code.test(action.tool);
   const RiskIcon =
     program || risk === "lasting" ? TriangleAlert : risk === "look" ? Eye : PencilLine;
-  const busy = approve.isPending || forTask.isPending || decline.isPending || always.isPending;
-  const problem = approve.error ?? forTask.error ?? decline.error ?? always.error;
+  const busy =
+    approve.isPending ||
+    forTask.isPending ||
+    decline.isPending ||
+    always.isPending ||
+    forBot.isPending;
+  const problem = approve.error ?? forTask.error ?? decline.error ?? always.error ?? forBot.error;
   return (
     <section
       aria-label="Waiting for your approval"
@@ -571,6 +585,21 @@ export function ApprovalBar({ waiting }: { waiting: ReturnType<typeof useWaiting
           ) : null}
         </div>
       </div>
+      {often.data ? (
+        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 px-1 text-body-sm">
+          <p>You allowed this three times. Stop asking {action.bot} for it?</p>
+          <Button
+            data-answer
+            variant="link"
+            className="h-auto rounded-sm p-0 text-body-sm"
+            disabled={busy || !settled}
+            title="You can take it back under Settings, What they learned."
+            onClick={() => forBot.mutate(action.id)}
+          >
+            Allow this for {action.bot}
+          </Button>
+        </div>
+      ) : null}
       {problem ? (
         <p role="alert" className="mt-2 text-body-sm text-danger">
           {errorText(problem, "Could not do that.")}

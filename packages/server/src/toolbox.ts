@@ -72,6 +72,8 @@ const MAX_WAITING = 10;
 const MAX_TOOLS_AT_ONCE = 40;
 /** An app with no more tools than this is always shown in full. */
 const SMALL_APP = 10;
+/** After this many the owner is offered to be asked no more. */
+const ALLOWED_OFTEN = 3;
 /** How long the list of a server that names a time is kept, at least and at most. */
 const LIST_MS = { least: 5 * 60_000, most: 24 * 60 * 60_000 };
 const MAX_NAME = 46;
@@ -1003,6 +1005,106 @@ export class Toolbox {
     });
   }
 
+  /**
+   * Writes down that a bot looked through its own chats. Returns why it may not: the owner's rules
+   * count here too, and as there is no card, "ask" is a no.
+   */
+  noteOwn(caller: Caller, tool: string, input: Record<string, unknown>): string | undefined {
+    const source = { id: "", name: "RightThere", kind: "builtin", target: "chats" } as SourceRow;
+    const audit = { bot: caller.bot.name, source: source.name, tool };
+    const ruled = this.#ruled(caller.bot.id, source, tool, input);
+    if (ruled) {
+      const how = { decision: "blocked", by: "owner's rule", result: "none" } as const;
+      this.#log({ ...audit, ...how }, caller, input);
+      return forbids(ruled.text);
+    }
+    this.#log(
+      { ...audit, decision: "allowed", by: "its own chats", result: "done" },
+      caller,
+      input,
+    );
+    return undefined;
+  }
+
+  /** The third time in a row that the owner allowed the same tool for the same bot. */
+  offersAlways(id: string): boolean {
+    const card = this.#db.select().from(approvals).where(eq(approvals.id, id)).get();
+    if (card?.status !== "waiting" || !card.botId || !this.#mayAlways(card)) return false;
+    const { botId, sourceId, tool } = card;
+    const answered = this.#db
+      .select({ status: approvals.status })
+      .from(approvals)
+      .where(
+        and(
+          eq(approvals.botId, botId),
+          eq(approvals.sourceId, sourceId ?? ""),
+          eq(approvals.tool, tool),
+          inArray(approvals.status, ["done", "declined"]),
+        ),
+      )
+      .orderBy(desc(approvals.createdAt))
+      .limit(ALLOWED_OFTEN + 1)
+      .all()
+      .map(({ status }) => status);
+    // Exactly this often, so that it is said once and not on every card after it.
+    const often = answered.indexOf("declined");
+    return (often < 0 ? answered.length : often) === ALLOWED_OFTEN;
+  }
+
+  /** The owner lets one bot use one tool without asking. Never one that changes things. */
+  allowForBot(id: string): void {
+    const card = this.#db.select().from(approvals).where(eq(approvals.id, id)).get();
+    if (card?.status !== "waiting" || !card.botId || !card.sourceId || !this.#mayAlways(card)) {
+      throw new ToolboxError("This action always asks you.");
+    }
+    const where = and(
+      eq(botToolSources.botId, card.botId),
+      eq(botToolSources.sourceId, card.sourceId),
+    );
+    const row = this.#db.select().from(botToolSources).where(where).get();
+    if (!row) throw new ToolboxError("This bot no longer has this tool.");
+    const allowed = { ...row.allowed, [card.tool]: card.fingerprint };
+    this.#db.update(botToolSources).set({ allowed }).where(where).run();
+    this.#events.changed();
+  }
+
+  /** What each bot alone may use without asking. */
+  allowedForBots(): { botId: string; sourceId: string; source: string; tool: string }[] {
+    return this.#db
+      .select({ row: botToolSources, source: toolSources.name })
+      .from(botToolSources)
+      .innerJoin(toolSources, eq(toolSources.id, botToolSources.sourceId))
+      .orderBy(asc(toolSources.name))
+      .all()
+      .flatMap(({ row: { botId, sourceId, allowed }, source }) =>
+        Object.keys(allowed).map((tool) => ({ botId, sourceId, source, tool })),
+      );
+  }
+
+  askAgainFor(botId: string, sourceId: string, tool: string): void {
+    const where = and(eq(botToolSources.botId, botId), eq(botToolSources.sourceId, sourceId));
+    const row = this.#db.select().from(botToolSources).where(where).get();
+    if (!row) return;
+    const { [tool]: _, ...allowed } = row.allowed;
+    this.#db.update(botToolSources).set({ allowed }).where(where).run();
+    this.#events.changed();
+  }
+
+  /** The same tools that can be set to "allow" for every bot. */
+  #mayAlways({ botId, sourceId, tool: name, fingerprint }: Approval): boolean {
+    const entry = this.#toolsOf(botId ?? "").find(
+      ({ source, tool }) => source.id === sourceId && tool.name === name,
+    );
+    return (
+      !!entry &&
+      entry.tool.fingerprint === fingerprint &&
+      !entry.tool.changes &&
+      entry.tool.rule !== "allow" &&
+      !this.#asksAlways(botId ?? "") &&
+      !everyTime(entry.source, name)
+    );
+  }
+
   /** What the owner does to their accounts on Composio's page: list, add or remove. */
   async composio(
     sourceId: string,
@@ -1373,14 +1475,22 @@ export class Toolbox {
 
   #toolsOf(botId: string): { source: SourceRow; tool: ToolRow }[] {
     return this.#db
-      .select({ source: toolSources, tool: tools })
+      .select({ source: toolSources, tool: tools, allowed: botToolSources.allowed })
       .from(botToolSources)
       .innerJoin(toolSources, eq(toolSources.id, botToolSources.sourceId))
       .innerJoin(tools, eq(tools.sourceId, toolSources.id))
       .where(eq(botToolSources.botId, botId))
       .orderBy(asc(toolSources.name), asc(tools.name))
       .all()
-      .filter(({ tool }) => tool.rule !== "off");
+      .filter(({ tool }) => tool.rule !== "off")
+      .map(({ source, tool, allowed }) => {
+        // A tool that says something else now is another tool, and one that changes things asks.
+        const own =
+          Object.hasOwn(allowed, tool.name) &&
+          allowed[tool.name] === tool.fingerprint &&
+          !tool.changes;
+        return { source, tool: own ? { ...tool, rule: "allow" as const } : tool };
+      });
   }
 
   /** True unless the bot is known and set to follow the rules of its tools. */

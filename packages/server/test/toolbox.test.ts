@@ -493,7 +493,11 @@ describe("an app with very many tools", () => {
 
   it("shows the model two tools in place of sixty, and finds the right one", async () => {
     await shelf(async (tools) => {
-      expect(tools.specs.map(({ name }) => name)).toEqual(["find_tools", "use_tool"]);
+      expect(tools.specs.map(({ name }) => name)).toEqual([
+        "find_tools",
+        "use_tool",
+        "search_chats",
+      ]);
       const found = await tools.call("find_tools", { query: "customer invoices" });
       expect(found.text).toContain("mail_thing_7");
       expect((await tools.call("find_tools", { query: "zebra" })).isError).toBe(true);

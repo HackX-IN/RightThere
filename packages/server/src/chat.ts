@@ -7,12 +7,15 @@ import {
 } from "@rightthere/llm";
 import { and, asc, desc, eq, gt, gte, inArray, lt } from "drizzle-orm";
 import { saysYes } from "./auto.ts";
+import { SEARCH_CHATS, withChats } from "./chat-search.ts";
 import type { Control } from "./control.ts";
 import type { Db } from "./db.ts";
 import type { Events } from "./events.ts";
 import { clip, extract, isDocument } from "./extract.ts";
 import { type Added, filesOf, isImage } from "./files.ts";
+import { suggestChange } from "./learned.ts";
 import { documentsOf, withLibrary } from "./library.ts";
+import { compare, pickMemories } from "./memory.ts";
 import { findMentions } from "./mentions.ts";
 import { hasOutside, outside, shortened } from "./outside.ts";
 import { ownerZone, readOwner } from "./owner.ts";
@@ -681,7 +684,12 @@ export class Chat {
       const library = skilled.specs.some(({ name }) => name === READ_DOCUMENT)
         ? []
         : documentsOf(this.#db, bot.id);
-      const tools = limited(
+      // Others speak in a meeting and a trigger brings outside text: neither may look through chats.
+      const searchesChats =
+        (skilled.specs.length > 0 || library.length > 0) &&
+        !["meeting", "trigger"].includes(message.via) &&
+        !skilled.specs.some(({ name }) => name === SEARCH_CHATS);
+      const read =
         library.length > 0
           ? withLibrary(
               skilled,
@@ -689,12 +697,20 @@ export class Chat {
               bot.id,
               library.map(({ name }) => name),
             )
-          : skilled,
+          : skilled;
+      const tools = limited(
+        searchesChats
+          ? withChats(read, {
+              ...{ db: this.#db, botId: bot.id, messageId: id },
+              allow: (input) => this.#toolbox.noteOwn(caller, SEARCH_CHATS, input),
+            })
+          : read,
       );
       const { room, approvedImages, ...prompt } = await this.#buildPrompt(message, bot, signal, {
         hasTools: given.specs.length > 0 || library.length > 0,
         usesScreen: usesScreen && given.specs.length > 0,
         documents: library,
+        searchesChats,
         skills: onDemand
           ? skillsOf.map(({ name, description }) => ({ name, description }))
           : skillsOf,
@@ -719,7 +735,7 @@ export class Chat {
         const full = this.#memories(bot.id).length >= MAX_MEMORIES;
         reply = full ? "I could not save that, because my memory is full." : "Noted.";
       }
-      const shown = blocks.filter(({ type }) => type !== "notes");
+      const shown = blocks.filter(({ type }) => type !== "notes" && type !== "improve");
       if (!reply && shown.length === 0 && this.#toolbox.forMessages([id]).length === 0) {
         throw new ChatError("The model gave an empty answer. Try again.");
       }
@@ -753,7 +769,11 @@ export class Chat {
       tx.update(messages).set({ status: "done", text }).where(eq(messages.id, message.id)).run();
       tx.update(threads).set({ updatedAt: Date.now() }).where(eq(threads.id, threadId)).run();
 
-      const known = new Set(this.#memories(bot.id).map(sameFact));
+      const known = tx
+        .select({ id: memories.id, text: memories.text })
+        .from(memories)
+        .where(eq(memories.botId, bot.id))
+        .all();
       const noted: Message["memories"] = [];
       const asked = tx
         .select({ text: messages.text })
@@ -787,18 +807,28 @@ export class Chat {
         // Neither a trigger nor a meeting's words are the owner's, so nothing of them is kept.
         if (block.type === "remember" && !borrowed) {
           const memory = block.text.slice(0, MAX_MEMORY_CHARS);
-          if (!memory || known.has(sameFact(memory))) continue;
-          if (known.size >= MAX_MEMORIES) {
+          if (!memory || known.some(({ text }) => compare(text, memory) === "same")) continue;
+          const shorter = known.find(({ text }) => compare(text, memory) === "more");
+          if (shorter) {
+            shorter.text = memory;
+            tx.update(memories).set({ text: memory }).where(eq(memories.id, shorter.id)).run();
+            noted.push({ id: shorter.id, text: memory });
+            continue;
+          }
+          if (known.length >= MAX_MEMORIES) {
             noted.push({ id: null, text: memory });
             continue;
           }
-          known.add(sameFact(memory));
           const { id } = tx
             .insert(memories)
             .values({ botId: bot.id, text: memory })
             .returning({ id: memories.id })
             .get();
+          known.push({ id, text: memory });
           noted.push({ id, text: memory });
+        }
+        if (block.type === "improve" && !borrowed) {
+          suggestChange(tx, { botId: bot.id, messageId: message.id }, block);
         }
       }
       if (noted.length > 0) {
@@ -990,6 +1020,7 @@ export class Chat {
       hasTools: boolean;
       usesScreen: boolean;
       documents: { name: string; chars: number }[];
+      searchesChats: boolean;
       skills: { name: string; description: string; body?: string }[];
     },
   ) {
@@ -1007,13 +1038,16 @@ export class Chat {
     const approved = await this.#approvedImages(message, bot, room, files, signal);
     named.push(...approved.notes);
     const known = this.#memories(bot.id);
+    const asked = history.findLast(({ from }) => from === "Owner")?.text ?? "";
+    const memories = pickMemories(known, asked);
     const prompt = buildPrompt({
       bot,
       group: this.#members(message.threadId)
         .filter((member) => member.id !== bot.id)
         .map(({ name, role }) => ({ name, role })),
       ...given,
-      memories: known,
+      memories,
+      moreMemories: known.length - memories.length,
       memoryFull: known.length >= MAX_MEMORIES,
       ...(!["meeting", "trigger"].includes(message.via) && {
         notes: this.#db.select().from(threads).where(eq(threads.id, message.threadId)).get()?.notes,
@@ -1452,12 +1486,6 @@ function cutResult(text: string, length: number): string {
   const end = tag ? `\n</${tag}>` : "";
   return `${text.slice(0, length)}\n[Cut: this reply has read as much as it can hold]${end}`;
 }
-
-const sameFact = (text: string) =>
-  text
-    .toLowerCase()
-    .replace(/\s+/g, " ")
-    .replace(/[.!\s]+$/, "");
 
 /** Small models otherwise excuse what they wrote, or announce the next step and stop. */
 const NO_CALL =

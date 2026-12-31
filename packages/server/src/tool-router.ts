@@ -150,6 +150,20 @@ export const approvalRoutes = {
       if (input.forTask) toolbox.allowForTask(input.id);
       return chat.approve(input.id, OWNER);
     }),
+  /** Whether to offer that this bot need not ask for this any more. */
+  offersAlways: base
+    .input(z.object({ id: z.uuid() }))
+    .handler(({ context: { toolbox }, input }) => toolbox.offersAlways(input.id)),
+  /** From now on, for this bot only. The waiting action still needs its own answer. */
+  allowForBot: base
+    .input(z.object({ id: z.uuid() }))
+    .handler(({ context: { toolbox }, input }) => toolbox.allowForBot(input.id)),
+  allowedForBots: base.handler(({ context: { toolbox } }) => toolbox.allowedForBots()),
+  askAgainFor: base
+    .input(z.object({ botId: id, sourceId: id, tool: z.string().max(200) }))
+    .handler(({ context: { toolbox }, input }) =>
+      toolbox.askAgainFor(input.botId, input.sourceId, input.tool),
+    ),
   decline: base
     .input(z.object({ id }))
     .handler(({ context: { chat }, input }) => chat.decline(input.id, OWNER)),

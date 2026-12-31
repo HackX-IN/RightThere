@@ -109,9 +109,9 @@ export const SECTIONS: Record<
     description: "The work your bots know about.",
   },
   memory: {
-    label: "Memory",
+    label: "What they learned",
     icon: Brain,
-    description: "What your bots remember between chats.",
+    description: "What your bots remember, suggest and may do without asking. Delete anything.",
   },
   vault: {
     label: "Vault",

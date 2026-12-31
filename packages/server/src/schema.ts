@@ -71,6 +71,10 @@ export const threadBots = sqliteTable(
   (table) => [primaryKey({ columns: [table.threadId, table.botId] })],
 );
 
+/**
+ * Migration 0021 keeps `messages_fts`, a word index of the texts, with triggers on this table. A
+ * migration that builds this table anew has to make the triggers again.
+ */
 export const messages = sqliteTable(
   "messages",
   {
@@ -216,6 +220,32 @@ export const botSkills = sqliteTable(
   (table) => [primaryKey({ columns: [table.botId, table.skillId] })],
 );
 
+/**
+ * A skill, or a change to one, that a bot suggests. It does nothing until the owner saves it. A
+ * settled one stays without its text, so that the same reply is not offered again.
+ */
+export const skillDrafts = sqliteTable(
+  "skill_drafts",
+  {
+    id: id(),
+    botId: text()
+      .notNull()
+      .references(() => bots.id, { onDelete: "cascade" }),
+    /** The reply it comes from. */
+    messageId: integer()
+      .notNull()
+      .references(() => messages.id, { onDelete: "cascade" }),
+    /** The skill it would change. Without one it is new. */
+    skillId: text().references(() => skills.id, { onDelete: "cascade" }),
+    name: text().notNull(),
+    description: text().notNull(),
+    body: text().notNull(),
+    settled: integer({ mode: "boolean" }).notNull().default(false),
+    createdAt: createdAt(),
+  },
+  (table) => [index("skill_drafts_message").on(table.messageId)],
+);
+
 /** Documents that the owner gave a bot. Only their words are kept. */
 export const botDocuments = sqliteTable(
   "bot_documents",
@@ -308,6 +338,8 @@ export const botToolSources = sqliteTable(
     sourceId: text()
       .notNull()
       .references(() => toolSources.id, { onDelete: "cascade" }),
+    /** Tools that only this bot may use without asking, each with the fingerprint it had then. */
+    allowed: text({ mode: "json" }).$type<Record<string, string>>().notNull().default({}),
   },
   (table) => [primaryKey({ columns: [table.botId, table.sourceId] })],
 );

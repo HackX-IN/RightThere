@@ -53,7 +53,8 @@ export function Shell({ bots, onSignOut }: { bots: Bot[]; onSignOut: () => void 
   const liveMeetings = meetings.data?.filter(isLive) ?? [];
   const shownMeeting = meetings.data?.find(({ id }) => id === stage);
   const [settings, setSettings] = useState<SettingsSection | null>(null);
-  const [skillsOpen, setSkillsOpen] = useState(false);
+  /** Open on the list, or on one that a bot suggests. */
+  const [skillsOpen, setSkillsOpen] = useState<boolean | { draft: string }>(false);
   const [activityOf, setActivityOf] = useState("");
   const seeActivity = useCallback((bot: string) => {
     setActivityOf(bot);
@@ -234,6 +235,7 @@ export function Shell({ bots, onSignOut }: { bots: Bot[]; onSignOut: () => void 
             onToggleWork={() => toggle("work")}
             onOpenModels={() => setSettings("models")}
             onOpenMemory={() => setSettings("memory")}
+            onReviewSkill={(draft) => setSkillsOpen({ draft })}
             onOpenSkills={() => setSkillsOpen(true)}
             onOpenTools={() => setSettings("tools")}
             onNewChat={startChat}
@@ -324,6 +326,10 @@ export function Shell({ bots, onSignOut }: { bots: Bot[]; onSignOut: () => void 
                 setSettings(null);
                 setStage(id);
               }}
+              onReviewSkill={(draft) => {
+                setSettings(null);
+                setSkillsOpen({ draft });
+              }}
             />
           ) : null}
           {shownMeeting ? (
@@ -335,7 +341,13 @@ export function Shell({ bots, onSignOut }: { bots: Bot[]; onSignOut: () => void 
               onMinimize={() => setStage(null)}
             />
           ) : null}
-          {skillsOpen ? <Lazy part={SkillsDialog} onClose={() => setSkillsOpen(false)} /> : null}
+          {skillsOpen ? (
+            <Lazy
+              part={SkillsDialog}
+              draftId={skillsOpen === true ? undefined : skillsOpen.draft}
+              onClose={() => setSkillsOpen(false)}
+            />
+          ) : null}
           <Lazy
             part={Notices}
             threads={list}

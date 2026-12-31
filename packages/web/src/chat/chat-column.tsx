@@ -78,6 +78,7 @@ interface Props {
   onToggleWork: () => void;
   onOpenModels: () => void;
   onOpenMemory: () => void;
+  onReviewSkill: (draftId: string) => void;
   onOpenSkills: () => void;
   onOpenTools: () => void;
   onNewChat: () => void;
@@ -296,6 +297,7 @@ function Transcript({
   connected,
   onOpenModels,
   onOpenMemory,
+  onReviewSkill,
 }: Props & { thread: Thread }) {
   const { recent, messages, hasMore, loadOlder } = useMessages(thread.id);
   const artifacts = useArtifacts(thread.id);
@@ -431,6 +433,7 @@ function Transcript({
                   editable={message.id === lastOwn}
                   onOpenModels={onOpenModels}
                   onOpenMemory={onOpenMemory}
+                  onReviewSkill={onReviewSkill}
                 />
               </div>
             );

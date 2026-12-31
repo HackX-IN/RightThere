@@ -30,6 +30,7 @@ import { IconTooltip } from "../ui/icon-tooltip.tsx";
 import { Textarea } from "../ui/textarea.tsx";
 import { Actions } from "./actions.tsx";
 import { ArtifactCard } from "./artifact.tsx";
+import { Learned } from "./learned.tsx";
 import { Markdown } from "./markdown.tsx";
 import { MeetingAsk } from "./meeting-ask.tsx";
 import { OwnText } from "./own-text.tsx";
@@ -65,6 +66,8 @@ interface Props {
   editable: boolean;
   onOpenModels: () => void;
   onOpenMemory: () => void;
+  /** Shows a skill that a bot suggests. */
+  onReviewSkill: (draftId: string) => void;
 }
 
 /** Drawn again only when something of its own changed, not with every word of another reply. */
@@ -79,6 +82,7 @@ export const MessageView = memo(function MessageView({
   editable,
   onOpenModels,
   onOpenMemory,
+  onReviewSkill,
 }: Props) {
   const own = message.author === "owner";
   const working = message.status === "queued" || message.status === "running";
@@ -189,6 +193,7 @@ export const MessageView = memo(function MessageView({
         </div>
       ) : null}
       <Remembered memories={message.memories} onOpenMemory={onOpenMemory} />
+      {latest ? <Learned message={message} onReview={onReviewSkill} /> : null}
       {message.status === "failed" ? (
         <Failure message={message} canRetry={latest} onOpenModels={onOpenModels} />
       ) : null}
@@ -238,13 +243,14 @@ export const MessageView = memo(function MessageView({
   );
 }, same);
 
-/** The two callbacks are new every time and always do the same. */
+/** The callbacks are new every time and always do the same. */
 function same(before: Props, after: Props): boolean {
   const keys = Object.keys({ ...before, ...after }) as (keyof Props)[];
   return keys.every(
     (key) =>
       key === "onOpenModels" ||
       key === "onOpenMemory" ||
+      key === "onReviewSkill" ||
       Object.is(before[key], after[key]) ||
       (key === "artifacts" && sameItems(before.artifacts, after.artifacts)),
   );

@@ -1,4 +1,5 @@
 import { expect, it } from "vitest";
+import { DRAFT_SYSTEM } from "../../server/src/learned.ts";
 import type { Asked, Field } from "../../server/src/questions.ts";
 import type { AskOwner, ToolSource } from "../../server/src/tool-source.ts";
 import { log, mailbox, type Options, openApp, say } from "./world.ts";
@@ -144,4 +145,35 @@ it("a service asks in the middle of an action, and hears only what the owner sen
     { action: "decline" },
   ]);
   expect(await card.count()).toBe(0);
+});
+
+it("a longer task becomes a skill only after the owner read and saved it", async () => {
+  const look = { name: "list_guests", description: "", inputSchema: {}, changes: false };
+  const { page, api, ids, engine } = await openApp({
+    source: { ...mailbox(), list: async () => [look], call: async () => ({ text: "Ana, Ben" }) },
+    reply: async function* ({ system, tools }) {
+      if (system === DRAFT_SYSTEM) {
+        const body = "Look up the guests first.";
+        return yield JSON.stringify({ name: "Guest list", description: "When I plan.", body });
+      }
+      for (const day of [1, 2, 3]) await tools?.call("mail_list_guests", { day });
+      yield "Five guests.";
+    },
+  });
+  const { id } = await api.tools.add({ name: "mail", kind: "mcp", target: "https://mail.example" });
+  await api.tools.refresh({ id });
+  await api.tools.setBot({ id, botId: ids.Kit?.botId ?? "", on: true });
+  await api.tools.setRule({ id, tool: "list_guests", rule: "allow" });
+  await say(page, "Who comes this week?");
+  await log(page).getByText("Save how I did this as a skill?").waitFor();
+  await log(page).getByRole("button", { name: "Write it down" }).click();
+  const skills = page.getByRole("dialog");
+  await skills.getByText("Save this skill?").waitFor();
+  expect(await api.skills.list()).toEqual([]);
+  await skills.getByRole("textbox", { name: "Instructions" }).fill("Ask for the day first.");
+  await skills.getByRole("button", { name: "Save", exact: true }).click();
+  await expect.poll(async () => (await api.skills.list())[0]?.body).toBe("Ask for the day first.");
+  await page.getByRole("button", { name: "Close skills" }).click();
+  await say(page, "And now?");
+  await expect.poll(() => engine.requests.at(-1)?.system).toContain("Ask for the day first.");
 });

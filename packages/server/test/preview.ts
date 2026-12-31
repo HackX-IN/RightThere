@@ -8,7 +8,7 @@ import type { IncomingMessage } from "node:http";
 import { join } from "node:path";
 import type { Duplex } from "node:stream";
 import { serve } from "@hono/node-server";
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, desc, eq } from "drizzle-orm";
 import { createApp } from "../src/app.ts";
 import { BrowserTools } from "../src/browser.ts";
 import { BrowserViews } from "../src/browser-view.ts";
@@ -24,6 +24,7 @@ import {
   messageFiles,
   messages,
   scheduleRuns,
+  skillDrafts,
   telegramBots,
   toolSources,
   tools,
@@ -615,6 +616,19 @@ if (isNew) {
   const kept: { id: string | null; text: string }[] = [];
   for (const text of facts) {
     kept.push({ id: (await api.memories.add({ botId: otto, text })).id, text });
+  }
+  const latest = db
+    .select({ id: messages.id })
+    .from(messages)
+    .where(and(eq(messages.botId, mira), eq(messages.status, "done")))
+    .orderBy(desc(messages.id))
+    .get();
+  if (latest) {
+    const description = "When I want to compare trains and flights for a trip.";
+    const body =
+      "1. Ask for the day and the latest arrival.\n2. Compare the total time, door to door.\n3. Name the cheapest and the fastest.";
+    const draft = { botId: mira, messageId: latest.id, name: "Compare trips", description, body };
+    db.insert(skillDrafts).values(draft).run();
   }
   note(otto, [...kept, { id: null, text: "Wants a receipt for everything." }]);
   await api.skills.save({

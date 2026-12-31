@@ -5,6 +5,7 @@ import { z } from "zod";
 import { editArtifact } from "./artifact-edit.ts";
 import { createBackup, MAX_BACKUP_BYTES, restoreBackup } from "./backup.ts";
 import { filesOf, readFiles } from "./files.ts";
+import { draftSkill, learnedFrom, openDrafts, settleDraft } from "./learned.ts";
 import { addDocuments, documentsOf } from "./library.ts";
 import { readMeasured, toolNote } from "./measured.ts";
 import { ownerRoutes, usageRoutes } from "./owner.ts";
@@ -466,9 +467,15 @@ export const router = {
             .all()
             .map((row) => row.id),
         );
+        const newest = page.at(-1)?.id;
         return {
           messages: page.map((row) => ({
             ...row,
+            // Only the newest reply shows it, and finding out takes several questions.
+            learned:
+              !input.before && row.id === newest && row.author === "bot"
+                ? learnedFrom(db, row)
+                : { offer: false, drafts: [] },
             memories: row.memories.map((one) => ({
               ...one,
               state: !one.id
@@ -625,6 +632,23 @@ export const router = {
           .run();
         events.changed();
         return { id: skillId };
+      }),
+    /** What bots suggest. Nothing of it reaches a bot before the owner saves it. */
+    drafts: base.handler(({ context: { db } }) => openDrafts(db)),
+    /** Asks the bot's model to write down how a reply was done. Uses the owner's plan. */
+    draft: base
+      .input(z.object({ messageId: z.int().positive() }))
+      .handler(async ({ context: { db, chat, events }, input }) => {
+        const draft = await draftSkill(db, input.messageId, (...ask) => chat.quick(...ask));
+        events.changed();
+        return draft;
+      }),
+    /** Without fields, the suggestion is thrown away. */
+    settle: base
+      .input(z.object({ id, fields: skillFields.nullable() }))
+      .handler(({ context: { db, events }, input }) => {
+        settleDraft(db, input.id, input.fields);
+        events.changed();
       }),
     delete: base.input(z.object({ id })).handler(({ context: { db, events }, input }) => {
       db.delete(skills).where(eq(skills.id, input.id)).run();

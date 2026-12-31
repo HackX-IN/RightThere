@@ -17,6 +17,11 @@ The version is `X.Y.Z`. A new `X` may change how things work; `Y` adds, `Z` fixe
   card. RightThere never passes on a question for a password or a code.
 - Works with servers of the newest MCP protocol.
 - Fixed: a tool that ran but answered in an unexpected form was reported as "nothing was done".
+- After a longer task, a bot can write down how it did it as a skill. You read, change and save it, or throw it
+  away. When you correct how it follows a skill, it suggests a change.
+- Bots with tools can search their earlier chats with you, and remember what fits your question first.
+- After you allowed the same harmless action three times, you can stop a bot from asking for it.
+- "What they learned" in Settings lists what bots remember, suggest and may do without asking.
 - Activity shows what you were shown and where you answered.
 - A program that downloads itself needs a full version in `programs.json` before you can add it.
 - Each bot can have a list of programs it may never look at or use, under Tools, Programs. Terminals,

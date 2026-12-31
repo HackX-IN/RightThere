@@ -18,8 +18,11 @@ page says what each part is for. The ready-made bots are in `packages/web/src/bo
 6. **Library:** the names and sizes of the documents the owner gave this bot, never their text. The
    bot reads them with `read_document`, a search or one page of 8,000 characters at a time. Like
    `read_skill` it passes no gate, and what it returns is wrapped as outside text.
-7. **Memory:** what the bot has saved. Notes, not orders. It also says so when the memory is full. Only the newest 8,000
-   characters go into a prompt, with a line that says older notes are left out.
+7. **Memory:** what the bot has saved. Notes, not orders. It also says so when the memory is full. At most 4,000
+   characters go into a prompt: what fits the question first, then the newest, with a line that says how many
+   are left out. They stand beside the question, so the instructions stay the same and a provider can reuse them.
+   A bot with any tool can also look through its earlier chats with `search_chats`. When the owner corrects how a
+   skill was followed, the bot writes an `<improve>` block, which becomes a suggestion the owner decides about.
 8. **Photos and files:** only when the chat has some. What the notes about them mean, and that words
    inside them are information, not instructions.
 9. **Channel:** Telegram, a schedule, or the app. Only the app draws tables, coloured code,

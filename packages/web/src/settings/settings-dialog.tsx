@@ -1,10 +1,9 @@
 // Adapted from Rakazo (https://github.com/elie222/rakazo), commit a167bc0, and OpenMausBot (https://github.com/milind-soni/openmausbot), commit 5998f3b, both Apache-2.0. Changed for RightThere; see NOTICE.
 
-import { useQueries, useQuery } from "@tanstack/react-query";
-import { Brain, FileLock2, KeyRound, Plus, Search, ShieldCheck, Trash2, XIcon } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import { FileLock2, KeyRound, Plus, Search, ShieldCheck, Trash2, XIcon } from "lucide-react";
 import { type ReactNode, useMemo, useRef, useState } from "react";
-import { BotAvatar, readLook } from "../bots/avatar.tsx";
-import { api, type Bot, errorText, useBots, useMemories, useSave } from "../lib/api.ts";
+import { api, errorText, useSave } from "../lib/api.ts";
 import { desktop } from "../lib/desktop.ts";
 import { AppLogo } from "../ui/app-logo.tsx";
 import { Button } from "../ui/button.tsx";
@@ -24,6 +23,7 @@ import { ActivityLog } from "./activity.tsx";
 import { Diagnostics } from "./diagnostics.tsx";
 import { EngineRows } from "./engines.tsx";
 import { General } from "./general.tsx";
+import { Learned } from "./learned.tsx";
 import { MeetingSettings } from "./meetings.tsx";
 import { ProjectSettings } from "./projects.tsx";
 import {
@@ -49,6 +49,8 @@ interface PageProps {
   onOpen: (threadId: string) => void;
   /** Shows a meeting that is going on. */
   onMeeting: (id: string) => void;
+  /** Shows a skill that a bot suggests. */
+  onReviewSkill: (draftId: string) => void;
   /** Whose activity to show first. Empty for everyone's. */
   activityOf: string;
 }
@@ -67,7 +69,7 @@ const CONTENT: Record<SettingsSection, (props: PageProps) => ReactNode> = {
   triggers: ({ onOpen }) => <TriggerSettings onOpen={onOpen} />,
   projects: () => <ProjectSettings />,
   telegram: () => <TelegramSettings />,
-  memory: () => <MemoryOverview />,
+  memory: ({ onReviewSkill }) => <Learned onReviewSkill={onReviewSkill} />,
   vault: () => <VaultSettings />,
   backup: () => <Backup />,
   activity: ({ activityOf }) => <ActivityLog of={activityOf} />,
@@ -179,119 +181,6 @@ export function SettingsDialog({
         </DialogClose>
       </DialogContent>
     </Dialog>
-  );
-}
-
-function MemoryOverview() {
-  const bots = useBots();
-  const known = useQueries({
-    queries: (bots.data ?? []).map(({ id }) => ({
-      queryKey: ["memories", id],
-      queryFn: () => api.memories.list({ botId: id }),
-    })),
-  });
-  if (known.every(({ data }) => data?.length === 0)) {
-    return (
-      <SettingsCard>
-        <EmptyState
-          look={{ kind: "sprout", color: "#55c75c" }}
-          icon={Brain}
-          title="Nothing remembered yet"
-        >
-          Your bots save what matters as you talk. You can read, change and delete it here and next
-          to each chat.
-        </EmptyState>
-      </SettingsCard>
-    );
-  }
-  const all = bots.data ?? [];
-  const facts = known.reduce((sum, { data }) => sum + (data?.length ?? 0), 0);
-  // A bot with nothing needs no card of its own, so they share one quiet line.
-  const empty = all.filter((_, index) => known[index]?.data?.length === 0);
-  const rest = all.filter((bot) => !empty.includes(bot));
-  return (
-    <>
-      <p aria-live="polite" className="px-4 text-body-sm text-ink-secondary">
-        {facts} {facts === 1 ? "thing" : "things"} remembered by {rest.length}{" "}
-        {rest.length === 1 ? "bot" : "bots"}.
-      </p>
-      {rest.map((bot) => (
-        <BotMemories key={bot.id} bot={bot} />
-      ))}
-      {empty.length > 0 ? (
-        <SettingsGroup title="Nothing yet">
-          <ul className="flex flex-wrap gap-2 p-3">
-            {empty.map((bot) => (
-              <li
-                key={bot.id}
-                className="flex items-center gap-2 rounded-full bg-ink/[0.05] py-1 ps-1.5 pe-3 text-body-sm text-ink-secondary"
-              >
-                <BotAvatar look={readLook(bot.avatar, bot.id)} size={22} />
-                {bot.name}
-              </li>
-            ))}
-          </ul>
-        </SettingsGroup>
-      ) : null}
-    </>
-  );
-}
-
-function BotMemories({ bot }: { bot: Bot }) {
-  const memories = useMemories(bot.id);
-  const remove = useSave((memoryId: string) => api.memories.delete({ id: memoryId }));
-  const look = readLook(bot.avatar, bot.id);
-  const count = memories.data?.length ?? 0;
-  return (
-    <SettingsGroup
-      title={
-        <span className="flex items-center gap-2">
-          <BotAvatar look={look} size={28} />
-          <span className="min-w-0 break-words">{bot.name}</span>
-        </span>
-      }
-      action={
-        count > 0 ? (
-          <span className="rounded-full bg-ink/[0.06] px-2 py-0.5 text-label text-ink-secondary tabular-nums">
-            {count}
-          </span>
-        ) : null
-      }
-    >
-      {memories.data?.map((memory) => (
-        <SettingsRow
-          key={memory.id}
-          leading={
-            <span
-              aria-hidden="true"
-              className="size-1.5 shrink-0 rounded-full"
-              style={{ background: look.color }}
-            />
-          }
-          label={memory.text}
-          control={
-            <Button
-              variant="destructive-ghost"
-              size="icon-sm"
-              aria-label={`Forget: ${memory.text}`}
-              disabled={remove.isPending}
-              onClick={() => remove.mutate(memory.id)}
-            >
-              <Trash2 />
-            </Button>
-          }
-        />
-      ))}
-      {count === 0 ? (
-        <SettingsRow
-          label={
-            <span className="text-muted-foreground">
-              {memories.isError ? "Could not load this." : "Loading"}
-            </span>
-          }
-        />
-      ) : null}
-    </SettingsGroup>
   );
 }
 

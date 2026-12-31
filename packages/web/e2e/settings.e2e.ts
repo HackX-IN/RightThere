@@ -34,7 +34,7 @@ it("the owner adds and removes a memory, and the bot knows it in between", async
     .click();
   await panel.getByText("Drinks tea, never coffee").waitFor();
   await say(page, "Order me a drink");
-  await expect.poll(() => engine.requests.at(-1)?.system).toContain("Drinks tea, never coffee");
+  await expect.poll(() => engine.requests.at(-1)?.prompt).toContain("Drinks tea, never coffee");
   await panel.getByRole("button", { name: "Forget: Drinks tea, never coffee" }).click();
   await expect.poll(() => panel.getByText("Drinks tea, never coffee").count()).toBe(0);
   expect(await api.memories.list({ botId: ids.Kit?.botId ?? "" })).toEqual([]);
