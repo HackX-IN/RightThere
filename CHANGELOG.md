@@ -29,6 +29,9 @@ The version is `X.Y.Z`. A new `X` may change how things work; `Y` adds, `Z` fixe
   card. RightThere never passes on a question for a password or a code.
 - Works with servers of the newest MCP protocol.
 - Fixed: a tool that ran but answered in an unexpected form was reported as "nothing was done".
+- Local models: the chat is read while you type, so the answer starts sooner. A small model that writes part of a
+  tool call as text is understood, and a wrong call is told which values are allowed.
+- Fixed: after you answered one of several actions, the notice kept the old number.
 - After a longer task, a bot can write down how it did it as a skill. You read, change and save it, or throw it
   away. When you correct how it follows a skill, it suggests a change.
 - Bots with tools can search their earlier chats with you, and remember what fits your question first.

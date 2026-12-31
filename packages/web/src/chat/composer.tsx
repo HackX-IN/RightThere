@@ -69,6 +69,7 @@ export function Composer({
   }, []);
 
   const update = (text: string) => {
+    if (draft === "" && text !== "") api.messages.prepare({ threadId: thread.id }).catch(() => {});
     setDraft(text);
     sessionStorage.setItem(draftKey(thread.id), text);
   };

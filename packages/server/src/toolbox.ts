@@ -66,6 +66,7 @@ import {
   SignInError,
   type ToolInfo,
   type ToolSource,
+  withObjects,
 } from "./tool-source.ts";
 import type { Asked } from "./voice-tiers.ts";
 
@@ -458,7 +459,7 @@ export class Toolbox {
     caller: Caller,
     source: SourceRow,
     name: string,
-    input: unknown,
+    sent: unknown,
     signal: AbortSignal,
   ): Promise<Answer> {
     signal.throwIfAborted();
@@ -471,6 +472,7 @@ export class Toolbox {
       this.#log({ ...audit, decision: "blocked", by: "rule", result: "none" });
       return refuse("The owner turned this tool off. Do not try another way.");
     }
+    const input = withObjects(tool.inputSchema, sent);
     const wrong = findInputError(tool.inputSchema, input);
     if (wrong) {
       const before = this.#wrong.get(caller) ?? new Set<string>();

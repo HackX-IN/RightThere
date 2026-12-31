@@ -169,6 +169,17 @@ describe("changes", () => {
     expect(news([asking], [thread({ asks: ["a", "b"] }, {})]).news).toHaveLength(1);
   });
 
+  it("puts the notice right when one of several actions was answered", () => {
+    const two = thread({ asks: ["a", "b"] }, {});
+    expect(news([two], [thread({ asks: ["b"] }, {})])).toEqual({
+      news: [{ type: "asks", threadId: "t", fewer: true }],
+      over: [],
+    });
+    expect(news([two], [thread({ asks: ["b", "c"] }, {})]).news).toEqual([
+      { type: "asks", threadId: "t" },
+    ]);
+  });
+
   it("takes back an action that was answered elsewhere, and a deleted chat", () => {
     expect(news([thread({ asks: ["a"] }, {})], [thread({}, {})])).toEqual({
       news: [],

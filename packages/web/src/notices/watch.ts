@@ -29,8 +29,8 @@ export type News =
   | { type: "paused"; control: Control }
   /** A service that a bot is using wants to know something. */
   | { type: "question"; question: Question }
-  /** A chat has new actions that wait for the owner. */
-  | { type: "asks"; threadId: string }
+  /** A chat has new actions that wait for the owner, or with `fewer` some were answered and others still wait. */
+  | { type: "asks"; threadId: string; fewer?: true }
   /** A bot stopped working on a reply. `since` is the newest message that was there before. */
   | { type: "reply"; threadId: string; messageId: number; since: number }
   | { type: "meeting"; meeting: Meeting }
@@ -64,7 +64,10 @@ export function changes(before: World, now: World): { news: News[]; over: string
         news.push({ type: "asks", threadId: thread.id });
         continue;
       }
-      if (old?.asks.length && thread.asks.length === 0) over.push(chatKey(thread.id));
+      if (old && old.asks.length > thread.asks.length) {
+        if (thread.asks.length > 0) news.push({ type: "asks", threadId: thread.id, fewer: true });
+        else over.push(chatKey(thread.id));
+      }
       const { last } = thread;
       // The owner stopped it, so they know. What waits for an OK is told already.
       if (last?.author !== "bot" || working(thread) || last.status === "stopped") continue;

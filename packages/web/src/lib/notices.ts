@@ -108,12 +108,15 @@ class Teller {
         void remind(item.messageId).catch(() => undefined);
       }
       if (!notice || preference(`tell-${notice.kind}`) === "off") continue;
+      const fewer = item?.type === "asks" && item.fewer;
+      // Only puts right what is still shown. The owner was told already.
+      if (fewer && !this.#told.has(notice.key)) continue;
       if (isHere() && isSeen(notice, this.#facts.current.looking)) {
         if (notice.threadId) this.#since.delete(notice.threadId);
         continue;
       }
       this.#show(notice);
-      told = true;
+      told ||= !fewer;
     }
     if (told) chime();
   }

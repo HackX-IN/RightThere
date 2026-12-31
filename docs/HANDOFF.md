@@ -5,26 +5,26 @@ Snapshot of the work. Rewrite it with the `handoff` skill; do not append. Old di
 ## Now
 
 - **1.0.2** is released (tag `v1.0.2`, Store, website) and tried by the owner.
-- Branch `feature/agent-capabilities`, not merged: the owner's brief of 30 December (decisions 69 to 88). Every
-  feature is built. It is pushed. The owner's PC runs a test build that also calls
-  itself 1.0.2 and lacks the last fixes (local models, effort, hearing English).
-- New on 31 December: a lighter model for steps on the screen (81), tests decide which models may see it (80), a
-  model decides what means "stop" and names chats (82), the talk bubble (83), what a real PC showed (84).
-- Faster talking, local models and the screen (85 to 88).
-- Newest: the answers to five Reddit comments. Approvals look again before they run (89,
-  `targets.ts`, migration 0023), plain bot pictures (90), six ready-made bots in the create dialog, a table of models
-  in the README, `website/pages/compare.html`, and a 30-second clip on the download page.
+- Branch `feature/agent-capabilities`, not merged: the owner's brief of 30 December (decisions 69 to 91). Every
+  feature is built. All of it is pushed. The owner's PC runs a build of `99bd939` that also calls
+  itself 1.0.2. A copy of the data from before it is in `~/.rightthere-before-update-55`.
+- After `99bd939`: the notice counts right after one of several answers, local models read ahead while the owner
+  types, and tool calls that a small model writes as text work (91).
+- In `99bd939`: approvals look again before they run (89, `targets.ts`, migration 0023), plain bot pictures (90),
+  six ready-made bots, `website/pages/compare.html` and a clip on the download page.
 
 ## Tried on the owner's Windows PC, 31 December
 
-| What                         | How                                                                                          | Result                                                                                                                                     |
-| ---------------------------- | -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| Tools per model, 3 runs each | `pnpm conformance` on the owner's plans                                                      | Sonnet 5.6 and Haiku 5.5: 33 of 33. GPT-6-Luna: 29 of 33                                                                                   |
-| Talking                      | Installed build, real speech and voice models, real Claude; recordings as microphone         | Heard, sent, answered aloud; the bubble stays above other programs. Cut short and "stop": tried in the app started from the code           |
-| Speed of talking             | Keys released to first sound: installed build with real Claude Sonnet, before the last fixes | About 1.9 s, was 5.6 s; the first after a pause 3.5 s. With least effort Haiku's first word came after 0.8 s instead of 1.5 s              |
-| Local models                 | Ollama 0.40 in `D:\Ollama` (`start.cmd`), 16k of room, `pnpm conformance`, one run           | qwen3.5:4b 6 of 11 and slow; it followed an order in a mail, which the approval stops. Smaller ones did worse. Not saved to the model menu |
-| Bot draws in Paint           | Installed build, real Sonnet                                                                 | Rectangle and exact diagonal; it no longer asks for pictures                                                                               |
-| Manners                      | `test/behaviour-live.ts`, 4 runs, Sonnet and Haiku                                           | 80 of 80, after bots learned that the buttons are Allow and Deny                                                                           |
+| What                         | How                                                                                          | Result                                                                                                                                                                                                              |
+| ---------------------------- | -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Tools per model, 3 runs each | `pnpm conformance` on the owner's plans                                                      | Sonnet 5.6 and Haiku 5.5: 33 of 33. GPT-6-Luna: 29 of 33                                                                                                                                                            |
+| Talking                      | Installed build, real speech and voice models, real Claude; recordings as microphone         | Heard, sent, answered aloud; the bubble stays above other programs. Cut short and "stop": tried in the app started from the code                                                                                    |
+| Speed of talking             | Keys released to first sound: installed build with real Claude Sonnet, before the last fixes | About 1.9 s, was 5.6 s; the first after a pause 3.5 s. With least effort Haiku's first word came after 0.8 s instead of 1.5 s                                                                                       |
+| Local models                 | Ollama in `D:\Ollama` (`start.cmd`), 16k of room, qwen3.5:4b, no graphics card               | `pnpm conformance` 6 of 11. In the app: first answer after over 100 s, the next 68 s. A reminder failed; its arguments now pass, and in the new build it made the right card after 48 s (91 s and a failure before) |
+| Installed build as an owner  | `99bd939`, test data, real Sonnet                                                            | Files, schedule, browser, search with source, memory, code, chart, Stop, Paint and Calculator: right. Talking 1.9 to 2.4 s, the first ever 6.0 s                                                                    |
+| Update of the real data      | The owner's own data, copied first                                                           | Migration 0023 ran, no row lost                                                                                                                                                                                     |
+| Bot draws in Paint           | Installed build, real Sonnet                                                                 | Rectangle and exact diagonal; it no longer asks for pictures                                                                                                                                                        |
+| Manners                      | `test/behaviour-live.ts`, 4 runs, Sonnet and Haiku                                           | 80 of 80, after bots learned that the buttons are Allow and Deny                                                                                                                                                    |
 
 Earlier, with the real service: ElevenLabs voices, approving by voice, a question in Hindi, drawing in Paint, Google Meet, Telegram, Gmail, Calendar, Notion and ClickUp through Composio, Codex and
 Gemini replies, backup and restore. Mac, 26 December: chat, files, approvals, schedules and browsing.
@@ -43,14 +43,15 @@ Gemini replies, backup and restore. Mac, 26 December: chat, files, approvals, sc
 
 ## Next
 
-1. The owner decides: a press on a picture inside a named button, such as the shapes in Paint, asks again although the
+1. The owner decides: every step in a program asks (decision 20), so 6 x 7 in Calculator took 8 cards; and Composio's
+   "manage connections" asks even when it only lists.
+2. The owner decides: a press on a picture inside a named button, such as the shapes in Paint, asks again although the
    task is allowed, because the picture itself has no name (`pressNeedsCard` in `screen-rules.ts`). Then try 125 %.
-2. In the installed app, the owner sets the keys in Settings, Voice, and talks with their own voice from another program, in English and Hindi. If the bot cuts itself short, raise
+3. In the installed app, the owner sets the keys in Settings, Voice, and talks with their own voice from another program, in English and Hindi. If the bot cuts itself short, raise
    `LOUD` in `packages/web/src/voice/talk.ts`.
-3. The same on the Mac: talk, mouse, take over. `front` in `hands-mac.js` has never run.
-4. Time talking again in a new installed build. Merge when the owner says so. A merge to `main`
-   also publishes the website, whose clip and compare page show the next version: merge close to the release. Then a new version number and `docs/release.md`.
-5. Older: faster replies in meetings; signing.
+4. The same on the Mac: talk, mouse, take over. `front` in `hands-mac.js` has never run.
+5. Merge when the owner says so. A merge to `main` also publishes the website, whose clip and compare page show the next version: merge close to the release. Then a new version number and `docs/release.md`.
+6. Older: faster replies in meetings; signing.
 
 ## Waiting on the owner
 

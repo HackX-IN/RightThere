@@ -862,6 +862,22 @@ it("readies exactly the reply that spoken words will ask for", async () => {
   expect((await api.messages.list({ threadId })).messages).toHaveLength(2);
 });
 
+it("reads a chat ahead while the owner types, only on their own model server", async () => {
+  const { api, engine, threadId } = await setup("look", { to: "a" });
+  const prepare = vi.fn();
+  Object.assign(engine, { prepare });
+  await api.messages.prepare({ threadId });
+  expect(prepare).not.toHaveBeenCalled();
+  Object.assign(engine, { readsAhead: true });
+  await api.messages.prepare({ threadId });
+  await api.messages.send({ threadId, text: "What is next?" });
+  await vi.waitFor(() => expect(engine.requests.length).toBeGreaterThan(0));
+  const same = ({ model, effort, system, tools }: (typeof engine.requests)[number]) => ({
+    ...{ model, effort, system, specs: tools?.specs },
+  });
+  expect(same(prepare.mock.calls[0]?.[0])).toEqual(same(engine.requests[0] as never));
+});
+
 it("lets a model think least for spoken words, unless the owner chose how long", async () => {
   const { api, engine, threadId, botId } = await setup("look", { to: "a" });
   const said = async (text: string, spoken = true) => {

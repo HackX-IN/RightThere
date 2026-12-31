@@ -21,6 +21,8 @@
 - Browse in a browser of their own, and run Python and JavaScript in a sandbox.
 - Keep schedules, start on new email or a webhook, and know your project folders.
 - Answer on Telegram with voice notes, and attend Google Meet calls.
+- Next version: talk to them by holding keys in any program, and let them point at or use one window on
+  your screen. Screen use is off until you turn it on.
 - **Ask you first** before they send, delete, buy or publish anything.
 
 They run on your Claude Code or Codex sign-in, an API key, or a local model. Everything stays on your

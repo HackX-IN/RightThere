@@ -356,7 +356,7 @@ ${outside("reply", reply.slice(0, 2_000))}`;
   }
 
   /** The owner is speaking now: what their next message in this chat needs is readied. */
-  async prepareReply(threadId: string): Promise<void> {
+  async prepareReply(threadId: string, via: "voice" | "app" = "voice"): Promise<void> {
     const members = this.#members(threadId);
     const last = this.#db
       .select({ botId: messages.botId })
@@ -368,7 +368,9 @@ ${outside("reply", reply.slice(0, 2_000))}`;
     const bot = members.find(({ id }) => id === last?.botId) ?? members[0];
     const engine = bot && this.#engines[bot.engine];
     if (!bot || !engine?.prepare) return;
-    const next = { id: Number.MAX_SAFE_INTEGER, threadId, botId: bot.id, via: "voice" as const };
+    // Typing takes longer than starting a CLI, so only a server that reads slowly gains from it.
+    if (via === "app" && !engine.readsAhead) return;
+    const next = { id: Number.MAX_SAFE_INTEGER, threadId, botId: bot.id, via };
     const { request } = await this.#requestFor(next, bot, AbortSignal.timeout(PREPARE_MS));
     engine.prepare(request);
   }

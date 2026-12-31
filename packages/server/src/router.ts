@@ -435,6 +435,10 @@ export const router = {
   },
 
   messages: {
+    /** The owner began to type, so their own model server may read the chat meanwhile. */
+    prepare: base
+      .input(z.object({ threadId: z.uuid() }))
+      .handler(({ context: { chat }, input }) => chat.prepareReply(input.threadId, "app")),
     /** The newest messages with these words, each with the text around them. */
     search: base
       .input(z.object({ query: z.string().trim().min(2).max(200) }))

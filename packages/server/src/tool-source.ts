@@ -142,8 +142,62 @@ export function findInputError(
   }
   const result = checker.safeParse(input);
   if (result.success) return undefined;
-  return result.error.issues
-    .slice(0, 5)
-    .map((issue) => `${issue.path.join(".") || "arguments"}: ${issue.message}`)
+  return result.error.issues.slice(0, 5).map(explainIssue).join("; ");
+}
+
+/** For a choice of shapes, "Invalid input" helps nobody: name the values, or what the closest shape misses. */
+function explainIssue(issue: z.core.$ZodIssue): string {
+  const at = (path: PropertyKey[]) => path.map(String).join(".") || "arguments";
+  const shapes = issue.code === "invalid_union" ? issue.errors.filter(({ length }) => length) : [];
+  if (shapes.length === 0) return `${at(issue.path)}: ${issue.message}`;
+  const values = shapes.map((issues) =>
+    issues.find((inner) => inner.code === "invalid_value" && inner.path.length > 0),
+  );
+  const [first] = values;
+  if (first && values.every((inner) => inner && at(inner.path) === at(first.path))) {
+    const all = values.flatMap((inner) => (inner?.code === "invalid_value" ? inner.values : []));
+    return `${at([...issue.path, ...first.path])}: must be one of ${all.map((value) => JSON.stringify(value)).join(", ")}`;
+  }
+  const closest = shapes.reduce((best, issues) => {
+    const wrongKind = issues.some((inner) => inner.code === "invalid_value");
+    const bestWrong = best.some((inner) => inner.code === "invalid_value");
+    if (wrongKind !== bestWrong) return wrongKind ? best : issues;
+    return issues.length < best.length ? issues : best;
+  });
+  return closest
+    .slice(0, 3)
+    .map((inner) => `${at([...issue.path, ...inner.path])}: ${inner.message}`)
     .join("; ");
+}
+
+/**
+ * Small models often write a nested object or list as a string of JSON. Where the schema takes no
+ * string, only that object can be meant. It is checked and shown to the owner like any other.
+ */
+export function withObjects(schema: Record<string, unknown>, input: unknown): unknown {
+  if (!isRecord(input) || !isRecord(schema.properties)) return input;
+  const fields = schema.properties;
+  return Object.fromEntries(
+    Object.entries(input).map(([key, value]) => {
+      if (typeof value !== "string" || !Object.hasOwn(fields, key)) return [key, value];
+      if (!takesOnlyObjects(fields[key])) return [key, value];
+      try {
+        const parsed: unknown = JSON.parse(value);
+        return [key, typeof parsed === "object" && parsed !== null ? parsed : value];
+      } catch {
+        return [key, value];
+      }
+    }),
+  );
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+function takesOnlyObjects(schema: unknown): boolean {
+  if (!isRecord(schema)) return false;
+  const choices = schema.oneOf ?? schema.anyOf;
+  if (Array.isArray(choices)) return choices.length > 0 && choices.every(takesOnlyObjects);
+  const types = [schema.type].flat();
+  return types.every((type) => type === "object" || type === "array");
 }
