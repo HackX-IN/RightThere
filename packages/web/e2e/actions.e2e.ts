@@ -1,4 +1,6 @@
 import { expect, it } from "vitest";
+import type { Asked, Field } from "../../server/src/questions.ts";
+import type { AskOwner, ToolSource } from "../../server/src/tool-source.ts";
 import { log, mailbox, type Options, openApp, say } from "./world.ts";
 
 async function withMail(allowed?: RegExp) {
@@ -83,4 +85,63 @@ it("a page made by a bot runs apart from the app and without network", async () 
     .poll(() => frame.locator("p").textContent())
     .toBe("blocked,blocked,blocked,blocked,blocked");
   await page.keyboard.press("Escape");
+});
+
+it("a service asks in the middle of an action, and hears only what the owner sends", async () => {
+  const heard: unknown[] = [];
+  let ask: AskOwner | undefined;
+  const source: ToolSource = {
+    ...mailbox(),
+    onQuestion: (given) => {
+      ask = given;
+    },
+    call: async (tool, _input, signal, botId = "", _long, threadId = "") => {
+      const fields = [
+        { name: "from", label: "Send from", hint: "", type: "choice", required: true },
+        { name: "copy", label: "Keep a copy", hint: "In Sent.", type: "yesno", required: true },
+        { name: "note", label: "Note", hint: "", type: "text", required: false },
+      ] satisfies Field[];
+      const [from, ...rest] = fields;
+      const options = [
+        { value: "w", label: "Work" },
+        { value: "h", label: "Home" },
+      ];
+      const about = { threadId, botId, tool };
+      const never = new AbortController().signal;
+      const message = "Which address do you want to use for Ana?";
+      const asked = { kind: "form" as const, message, fields: [{ ...from, options }, ...rest] };
+      heard.push(await ask?.(about, asked as Asked, signal ?? never));
+      const url = "https://mail.example/confirm?id=7";
+      heard.push(await ask?.(about, { kind: "link", message: "Confirm it.", url }, never));
+      return { text: "Sent." };
+    },
+  };
+  const { page, api, ids } = await openApp({
+    source,
+    reply: async function* ({ tools, prompt }) {
+      if (prompt.includes("Sent.")) return yield "Ana knows.";
+      await tools?.call("mail_send_email", { to: "ana@example.com" });
+      yield "It is ready.";
+    },
+  });
+  const { id } = await api.tools.add({ name: "mail", kind: "mcp", target: "https://mail.example" });
+  await api.tools.refresh({ id });
+  await api.tools.setBot({ id, botId: ids.Kit?.botId ?? "", on: true });
+  await say(page, "Write to Ana");
+  await page.getByRole("button", { name: "Allow once" }).click();
+  const card = page.getByRole("region", { name: "A question from mail" });
+  const send = card.getByRole("button", { name: "Send answer" });
+  await card.getByText("Which address do you want to use for Ana?").waitFor();
+  expect(await send.isDisabled()).toBe(true);
+  await card.getByRole("combobox", { name: "Send from" }).click();
+  await page.getByRole("option", { name: "Home" }).click();
+  await send.click();
+  await card.getByText("mail.example", { exact: true }).waitFor();
+  await card.getByRole("button", { name: "Do not answer" }).click();
+  await log(page).getByText("Ana knows.").waitFor();
+  expect(heard).toEqual([
+    { action: "accept", content: { from: "h", copy: false } },
+    { action: "decline" },
+  ]);
+  expect(await card.count()).toBe(0);
 });

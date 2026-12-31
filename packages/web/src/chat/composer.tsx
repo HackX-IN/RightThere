@@ -32,6 +32,7 @@ import { ControlBar } from "./control-bar.tsx";
 import { DropZone } from "./drop-zone.tsx";
 import { insertMention, mentionQuery } from "./mentions.ts";
 import { linksIn, withAddresses } from "./paste-links.ts";
+import { QuestionBar } from "./question-bar.tsx";
 import { VoiceBar } from "./voice-bar.tsx";
 
 const TEXT = "whitespace-pre-wrap break-words px-0.5 py-0.5 text-body-lg";
@@ -252,6 +253,7 @@ export function Composer({
     >
       {dropping ? <div aria-hidden="true" className="drop-wash" /> : null}
       <ControlBar />
+      <QuestionBar threadId={thread.id} />
       <ApprovalBar key={waiting[0]?.id} waiting={waiting} />
       {fileProblem ? (
         <p role="alert" className="mb-2 px-1 text-body-sm text-ink-secondary">

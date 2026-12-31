@@ -14,6 +14,7 @@ import { desktop } from "./desktop.ts";
 
 type Api = RouterClient<typeof router>;
 export type Bot = Awaited<ReturnType<Api["bots"]["list"]>>[number];
+export type Question = Awaited<ReturnType<Api["questions"]["list"]>>[number];
 export type Thread = Awaited<ReturnType<Api["threads"]["list"]>>[number];
 export type Message = Awaited<ReturnType<Api["messages"]["list"]>>["messages"][number];
 export type Memory = Awaited<ReturnType<Api["memories"]["list"]>>[number];
@@ -129,6 +130,9 @@ export const useArtifacts = (threadId: string) =>
 /** The bot that has the mouse and the keyboard right now. */
 export const useControl = () =>
   useQuery({ queryKey: ["control"], queryFn: () => api.control.state() });
+/** What running tools want to know from the owner, in every chat. */
+export const useQuestions = () =>
+  useQuery({ queryKey: ["questions"], queryFn: () => api.questions.list() });
 export const useVoice = () => useQuery({ queryKey: ["voice"], queryFn: () => api.voice.state() });
 export const useMeetings = () =>
   useQuery({ queryKey: ["meetings"], queryFn: () => api.meetings.list() });

@@ -11,6 +11,12 @@ The version is `X.Y.Z`. A new `X` may change how things work; `Y` adds, `Z` fixe
   only forbid something or make a bot ask, and counts after you read and saved it.
 - Cards, the work panel and Activity say in plain words what a tool is asked, so a wrong filter shows.
 - Bots no longer count days themselves, and correct a wrong call once instead of trying again and again.
+- With many connected tools, a bot finds the right one more often: it knows that "make" and "create" mean
+  the same, and prefers what worked before.
+- A connected service can ask you something while it works, such as which calendar to use. You answer on a
+  card. RightThere never passes on a question for a password or a code.
+- Works with servers of the newest MCP protocol.
+- Fixed: a tool that ran but answered in an unexpected form was reported as "nothing was done".
 - Activity shows what you were shown and where you answered.
 - A program that downloads itself needs a full version in `programs.json` before you can add it.
 - Each bot can have a list of programs it may never look at or use, under Tools, Programs. Terminals,

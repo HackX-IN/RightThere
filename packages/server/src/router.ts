@@ -545,6 +545,25 @@ export const router = {
       .handler(({ context: { control }, input }) => control?.stop(input.threadId)),
   },
 
+  /** What running tools want to know from the owner. */
+  questions: {
+    list: base.handler(({ context: { toolbox } }) => toolbox.questions.list()),
+    answer: base
+      .input(
+        z.object({
+          id,
+          /** Null: the owner does not want to answer. */
+          values: z
+            .record(
+              z.string().max(100),
+              z.union([z.string().max(4000), z.number(), z.boolean(), z.array(z.string()).max(50)]),
+            )
+            .nullable(),
+        }),
+      )
+      .handler(({ context: { toolbox }, input }) => toolbox.answerQuestion(input.id, input.values)),
+  },
+
   documents: {
     list: base
       .input(z.object({ botId: id }))

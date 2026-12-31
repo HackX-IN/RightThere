@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { ToolImage, ToolResult, Tools } from "@rightthere/llm";
-import { and, asc, desc, eq, gt, inArray, isNull, like, lt, or } from "drizzle-orm";
+import { and, asc, count, desc, eq, gt, inArray, isNull, like, lt, or } from "drizzle-orm";
 import {
   APP_LOOKS,
   COMPOSIO,
@@ -26,6 +26,7 @@ import { LiveWork } from "./live-work.ts";
 import { outside, ownWords, shortened } from "./outside.ts";
 import { judgeRules } from "./owner-rules.ts";
 import { actionLine } from "./plain-words.ts";
+import { Questions, type Values } from "./questions.ts";
 import {
   approvals,
   auditLog,
@@ -41,6 +42,7 @@ import {
 } from "./schema.ts";
 import { BATCH, USE_WINDOW } from "./screen.ts";
 import { MAX_CALL_IMAGES } from "./tool-images.ts";
+import { findTools, shorten, trimmed } from "./tool-search.ts";
 import {
   AnsweredError,
   type CallResult,
@@ -70,7 +72,8 @@ const MAX_WAITING = 10;
 const MAX_TOOLS_AT_ONCE = 40;
 /** An app with no more tools than this is always shown in full. */
 const SMALL_APP = 10;
-const MAX_FOUND = 8;
+/** How long the list of a server that names a time is kept, at least and at most. */
+const LIST_MS = { least: 5 * 60_000, most: 24 * 60 * 60_000 };
 const MAX_NAME = 46;
 
 const MAX_STEPS = 20;
@@ -168,10 +171,12 @@ export class Toolbox {
   readonly #sources = new Map<string, Promise<ToolSource>>();
   readonly #lapsed = new Set<string>();
   readonly #running = new Set<Promise<unknown>>();
-  /** Looking that the owner allowed until their next message. Forgotten on a restart, which asks again. */
   /** Tools that a reply called with wrong arguments: it may correct each once. */
   readonly #wrong = new WeakMap<Caller, Set<string>>();
+  /** Looking that the owner allowed until their next message. Forgotten on a restart, which asks again. */
   readonly #forTask = new Map<string, number>();
+  /** When to read a server's list again, for those that say how long it stays true. */
+  readonly #listUntil = new Map<string, number>();
   /** Chats where the owner allowed code until they write again. */
   readonly #codeFor = new Map<string, number>();
   /** Windows that the owner is about to allow for a whole task, and not for each action. */
@@ -184,6 +189,7 @@ export class Toolbox {
   readonly #images = new Map<string, KeptImages>();
   #review: Review | undefined;
   readonly work: LiveWork;
+  readonly questions: Questions;
   readonly accounts: ComposioAccounts;
 
   constructor(db: Db, events: Events, open: (row: SourceRow) => Promise<ToolSource>) {
@@ -191,6 +197,7 @@ export class Toolbox {
     this.#events = events;
     this.#open = open;
     this.work = new LiveWork(events);
+    this.questions = new Questions(events);
     this.accounts = new ComposioAccounts(this, events);
   }
 
@@ -219,6 +226,8 @@ export class Toolbox {
     try {
       const source = await this.#source(sourceId);
       offered = await source.list(signal);
+      if (source.listMs === undefined) this.#listUntil.delete(sourceId);
+      else this.#keepList(sourceId, source.listMs);
     } catch (error) {
       if (error instanceof SignInError) this.#signedOut(sourceId, true);
       throw error;
@@ -321,6 +330,7 @@ export class Toolbox {
       ({ source }) => source.kind !== "builtin" || !without.includes(source.target),
     );
     const offered = new Map(all.map((entry) => [nameFor(entry), entry]));
+    this.#renewLists(new Set(all.map(({ source }) => source.id)));
     const shelved = shelve(all);
     const usual = Object.entries(this.usualAccounts())
       .map(([app, account]) => `${app} uses ${account}`)
@@ -351,8 +361,25 @@ export class Toolbox {
           const query = (given as { query?: unknown } | null)?.query;
           if (typeof query !== "string") return refuse("Say in `query` what you want to do.");
           const known = [...offered].filter(([, { source }]) => shelved.has(source.id));
-          const found = search(known, query).map(specOf);
-          if (found.length === 0) return refuse("No tool matches. Try other words.");
+          const used = this.#usedBy(caller.bot.name);
+          const found = findTools(
+            known.map((entry) => {
+              const { name: own, description, inputSchema } = entry[1].tool;
+              const times = used.get(`${entry[1].source.name} ${own}`) ?? 0;
+              return { name: entry[0], description, inputSchema, used: times, entry };
+            }),
+            query,
+          ).map((one) => {
+            const spec = specOf(one.entry);
+            const description = spec.description.replace(one.description, shorten(one.description));
+            return { name: spec.name, description, inputSchema: trimmed(spec.inputSchema) };
+          });
+          if (found.length === 0) {
+            const nothing = { decision: "allowed", by: "no tool fits", result: "none" } as const;
+            const audit = { bot: caller.bot.name, source: "RightThere", tool: FIND, ...nothing };
+            this.#log(audit, caller, { query });
+            return refuse("No tool matches. Try other words.");
+          }
           return { text: outside("tools", JSON.stringify(found, null, 1)) };
         }
         if (shelved.size > 0 && asked === USE) {
@@ -1285,6 +1312,20 @@ export class Toolbox {
     return !!source && !tool.changes && onlyLooks({ source: source.name, tool: tool.name });
   }
 
+  #keepList(sourceId: string, ms: number): void {
+    const kept = Math.min(LIST_MS.most, Math.max(LIST_MS.least, ms));
+    this.#listUntil.set(sourceId, Date.now() + kept);
+  }
+
+  /** Reads old lists again, without making the reply wait for it. */
+  #renewLists(sourceIds: Set<string>): void {
+    for (const id of sourceIds) {
+      if ((this.#listUntil.get(id) ?? Number.POSITIVE_INFINITY) > Date.now()) continue;
+      this.#keepList(id, 0);
+      void this.refresh(id).catch(() => {});
+    }
+  }
+
   /** Reads the servers' lists again. One that is away keeps what it had. */
   async refreshAll(): Promise<void> {
     const servers = this.sources().filter(({ kind }) => kind === "mcp");
@@ -1314,6 +1355,10 @@ export class Toolbox {
       if (!row) throw new NotStartedError("This tool was removed.");
       const opening = this.#open(row).then((opened) => {
         opened.onToolsChanged?.(() => void this.refresh(id).catch(() => {}));
+        opened.onQuestion?.(({ threadId, botId, tool }, asked, signal) => {
+          const bot = this.#botName(botId);
+          return this.questions.ask({ threadId, bot, source: row.name, tool }, asked, signal);
+        });
         return opened;
       });
       source = opening;
@@ -1356,6 +1401,31 @@ export class Toolbox {
   #botName(id: string | null): string {
     const row = id && this.#db.select().from(bots).where(eq(bots.id, id)).get();
     return row ? row.name : "Deleted bot";
+  }
+
+  /** What the owner said to a question. The log keeps that they answered, and never what. */
+  answerQuestion(id: string, values: Values | null): void {
+    const { bot, source, tool } = this.questions.answer(id, values);
+    const by = "you, to its question";
+    this.#log({
+      bot,
+      source,
+      tool,
+      decision: values ? "approved" : "declined",
+      by,
+      result: "none",
+    });
+  }
+
+  /** How often a bot used each tool with success, by the names of source and tool. */
+  #usedBy(bot: string): Map<string, number> {
+    const rows = this.#db
+      .select({ source: auditLog.source, tool: auditLog.tool, times: count() })
+      .from(auditLog)
+      .where(and(eq(auditLog.bot, bot), eq(auditLog.result, "done")))
+      .groupBy(auditLog.source, auditLog.tool)
+      .all();
+    return new Map(rows.map(({ source, tool, times }) => [`${source} ${tool}`, times]));
   }
 
   #logEnd(id: number, status: Outcome["status"], refused = false): void {
@@ -1522,29 +1592,4 @@ function lookupSpecs(apps: string[]) {
       },
     },
   ];
-}
-
-const wordsOf = (text: string) => text.toLowerCase().match(/[a-z0-9]{2,}/g) ?? [];
-
-/** The tools that share most words with the question. A word in the name counts for more. */
-function search(entries: [string, Entry][], query: string): [string, Entry][] {
-  const asked = [...new Set(wordsOf(query))].map((word) => word.replace(/s$/, ""));
-  return entries
-    .map((entry) => {
-      const [name, { tool }] = entry;
-      const inName = wordsOf(name.replace(/_/g, " "));
-      const about = tool.description.toLowerCase();
-      const score = asked.reduce(
-        (sum, word) =>
-          sum +
-          (inName.some((one) => one.startsWith(word)) ? 3 : 0) +
-          (about.includes(word) ? 1 : 0),
-        0,
-      );
-      return { entry, score };
-    })
-    .filter(({ score }) => score > 0)
-    .sort((a, b) => b.score - a.score)
-    .slice(0, MAX_FOUND)
-    .map(({ entry }) => entry);
 }

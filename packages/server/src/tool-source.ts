@@ -1,5 +1,6 @@
 import type { ToolImage } from "@rightthere/llm";
 import { z } from "zod";
+import type { Asked, Reply } from "./questions.ts";
 
 /** One action that a source offers, as it describes itself. */
 export interface ToolInfo {
@@ -30,6 +31,13 @@ export interface Judged {
   /** Names what was granted, so that a grant for one thing never counts for another. */
   grant: string;
 }
+
+/** Shows the owner what a running action wants to know. Stops waiting when the action does. */
+export type AskOwner = (
+  about: { threadId: string; botId: string; tool: string },
+  asked: Asked,
+  signal: AbortSignal,
+) => Promise<Reply>;
 
 /** Something that can act: an MCP server, an imported API, or a part of RightThere itself. */
 export interface ToolSource {
@@ -65,6 +73,10 @@ export interface ToolSource {
   refusal?(tool: string, input: Record<string, unknown>, botId?: string): string | undefined;
   /** Called when the source says that its list of tools is different now. */
   onToolsChanged?(listener: () => void): void;
+  /** Lets this source ask the owner while an action of it runs. Without this it cannot. */
+  onQuestion?(ask: AskOwner): void;
+  /** For how long the source says that its newest list stays true. */
+  readonly listMs?: number | undefined;
   close(): Promise<void>;
 }
 
