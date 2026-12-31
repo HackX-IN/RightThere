@@ -34,6 +34,7 @@ import { type SourceRow, Toolbox } from "../src/toolbox.ts";
 import type { Fetch } from "../src/trigger-sources.ts";
 import { Triggers } from "../src/triggers.ts";
 import { Vault } from "../src/vault.ts";
+import { VoiceApprovals } from "../src/voice-approvals.ts";
 import { Voices } from "../src/voices.ts";
 
 export const TOKEN = "test-token";
@@ -208,6 +209,7 @@ export function start(
     ears,
     mouth,
     voices,
+    voiceApprovals: new VoiceApprovals(db, toolbox),
     meetings: new Meetings({
       ...shared,
       listening,

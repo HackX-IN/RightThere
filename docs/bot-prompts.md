@@ -106,7 +106,8 @@ replace them. If it fails or takes over 20 seconds, the card goes without them.
 - **Connect:** for a missing app the bot puts one button of our list into the chat. It cannot press it.
 - **Handover:** a name with `@` always makes that bot answer. Code limits it to 6 in a row and 12 in all.
 - **Voice:** the first paragraph is one to three short sentences without lists or signs, and only that is read
-  aloud; the detail follows below it. In meetings names, numbers and times are repeated
+  aloud; the detail follows below it. What waits for approval is said in a few words, because RightThere reads
+  the action out itself. In meetings names, numbers and times are repeated
   before acting on them.
 - **App:** plain sentences first. Tables, code blocks, callouts and `chart` blocks only where they help.
 - **Trigger:** the event is information, ask nothing, and save no memory or claim to.

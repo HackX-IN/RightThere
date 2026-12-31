@@ -1,4 +1,4 @@
-import { Mic, MicOff, Square, Volume2, X } from "lucide-react";
+import { Check, Mic, MicOff, Square, Volume2, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { BotAvatar, GroupAvatar, type Mood, readLook } from "../bots/avatar.tsx";
 import { queryClient, useBots, useThreads, useVoice } from "../lib/api.ts";
@@ -42,9 +42,9 @@ function useTalk(keys: string, chat: string | undefined) {
     };
     const act = (event: KeyboardEvent) => {
       const { at } = talk.state();
-      const isOpen = at !== "idle" && at !== "thinking" && at !== "over";
+      const isOpen = at !== "idle" && at !== "thinking" && at !== "doing" && at !== "over";
       if (isOpen && event.key === "Escape") talk.cancel();
-      else if (at === "ready" && event.key === "Enter") talk.sendNow();
+      else if ((at === "ready" || at === "approved") && event.key === "Enter") talk.sendNow();
       else return;
       // Esc and Enter mean something in the chat too.
       event.preventDefault();
@@ -77,7 +77,7 @@ export function PageTalk({ chat }: { chat: string | undefined }) {
   }, [keys, press]);
   if (state.at === "idle") return null;
   return (
-    <div className="pointer-events-none fixed inset-x-0 bottom-6 z-60 flex justify-center px-4">
+    <div className="pointer-events-none fixed inset-x-0 top-16 z-60 flex justify-center px-4">
       <Panel talk={talk} state={state} keys={keys} chat={chat} />
     </div>
   );
@@ -90,7 +90,7 @@ export function WindowTalk() {
   const [chat, setChat] = useState<string>();
   const { talk, state, press, presses } = useTalk(keys, chat);
   const isIdle = state.at === "idle";
-  const isAsked = state.at === "thinking";
+  const isAsked = state.at === "thinking" || state.at === "asking" || state.at === "doing";
 
   const list = useRef(threads.data);
   list.current = threads.data;
@@ -184,7 +184,7 @@ function Panel({
             Stop
           </Button>
         ) : null}
-        {onOpen && (canStop || state.at === "over") ? (
+        {onOpen && (canStop || state.at === "over" || state.at === "asking") ? (
           <Button variant="secondary" size="sm" onClick={onOpen}>
             Open chat
           </Button>
@@ -201,6 +201,8 @@ function Panel({
 }
 
 const QUIET = "text-body-sm text-ink-secondary";
+/** All of it has to be there to read, so it scrolls. */
+const ACTION = "scroller max-h-40 overflow-y-auto text-body [overflow-wrap:anywhere]";
 const WORDS = "line-clamp-4 text-body [overflow-wrap:anywhere]";
 
 function Now({ talk, state, keys }: { talk: Talk; state: TalkState; keys: string }) {
@@ -254,6 +256,45 @@ function Now({ talk, state, keys }: { talk: Talk; state: TalkState; keys: string
             </p>
           </div>
         </div>
+      );
+    case "asking":
+      return (
+        <div className="flex gap-2.5">
+          <Volume2 aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-ink-secondary" />
+          <div className="min-w-0 flex-1">
+            <p className={ACTION}>{state.say}</p>
+            <p className={`mt-1.5 ${state.isRead ? "text-body-sm" : QUIET}`}>
+              {state.isRead
+                ? `Hold ${keysOf(keys).join(" ")} and say ${state.answers.map((one) => `“${one}”`).join(" or ")}. Say “no” to decline.`
+                : "Listen to all of it first."}
+            </p>
+          </div>
+        </div>
+      );
+    case "approved":
+      return (
+        <>
+          <p className="flex items-center gap-2 text-body-sm font-medium">
+            <Check aria-hidden="true" className="size-4 shrink-0 text-success" />
+            You approved this by voice
+          </p>
+          <p className={`mt-1 ${ACTION}`}>{state.say}</p>
+          <div className="mt-2.5 flex items-center justify-end gap-2">
+            <Button variant="secondary" size="sm" onClick={() => talk.cancel()}>
+              Take it back
+            </Button>
+            <Button size="sm" onClick={() => talk.sendNow()}>
+              Do it now
+            </Button>
+          </div>
+        </>
+      );
+    case "doing":
+      return (
+        <>
+          <p className={ACTION}>{state.say}</p>
+          <p className={`mt-1 ${QUIET}`}>Doing it…</p>
+        </>
       );
     case "over":
       return (

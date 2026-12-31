@@ -57,9 +57,9 @@ function setUp(options: {
       return { text: one.text, ...(!one.plain && { sound: new Blob() }) };
     },
     play: ({ text }, signal, started) =>
-      new Promise<void>((resolve) => {
+      new Promise<boolean>((resolve) => {
         log.push(`says: ${text}`);
-        const end = () => resolve();
+        const end = () => resolve(!signal.aborted);
         sounds.push({ end });
         signal.addEventListener("abort", () => {
           log.push("silent");
@@ -68,6 +68,14 @@ function setUp(options: {
         started({ pause: () => log.push("paused"), resume: () => log.push("resumed") } as Playing);
       }),
     canInterrupt: () => true,
+    offer: async () => null,
+    readBack: async ({ piece }) => ({ text: `piece ${piece}`, sound: new Blob() }),
+    readToEnd: async () => log.push("read to the end"),
+    answer: async () => ({ outcome: "late", text: "", replies: [] }),
+    carryOut: async (token) => {
+      log.push(`did ${token}`);
+      return [];
+    },
     ...options.parts,
   };
   const talk = new Talk(parts);
@@ -241,6 +249,107 @@ it("says what went wrong, and only in words that are meant for the owner", async
     problem: true,
   });
   expect(await failing(new Error("ECONNREFUSED"))).toMatchObject({ text: "That did not work." });
+});
+
+type Outcome = Awaited<ReturnType<TalkParts["answer"]>>["outcome"];
+
+/** A bot whose reply is over and that has one action waiting. */
+async function asking(outcome: Outcome, tier = "medium", play?: TalkParts["play"]) {
+  const offers = [
+    { click: false as const, token: "one", tier, say: ["Send", "Lunch?"], answers: ["send it"] },
+  ];
+  const answer = vi.fn(async () => ({ outcome, text: "Send it to Bob, no", replies: [] }));
+  const made = setUp({
+    heard: [question],
+    parts: { offer: async () => offers.shift() ?? null, answer, ...(play && { play }) },
+  });
+  await made.ask();
+  const hold = async () => {
+    made.talk.press();
+    await made.settle();
+    await made.speak();
+  };
+  const readAll = async () => {
+    for (const { end } of [0, 1].map((at) => made.sounds[at] ?? { end: () => {} })) {
+      end();
+      await made.settle();
+      made.sounds[1]?.end();
+      await made.settle();
+    }
+  };
+  return { ...made, answer, hold, readAll };
+}
+
+it("reads an action back with the microphone off, and does it only after a held yes", async () => {
+  const { talk, log, microphones, settle, hold, readAll, answer } = await asking("yes");
+  expect(talk.state()).toMatchObject({ at: "asking", say: "Send Lunch?", isRead: false });
+  expect(microphones).toHaveLength(1);
+  await readAll();
+  expect(log.slice(-3)).toEqual(["says: piece 0", "says: piece 1", "read to the end"]);
+  expect(talk.state()).toMatchObject({ at: "asking", isRead: true });
+  await hold();
+  expect(answer).not.toHaveBeenCalled();
+  talk.release();
+  await settle();
+  expect(answer).toHaveBeenCalledOnce();
+  expect(talk.state()).toEqual({ at: "approved", say: "Send Lunch?" });
+  await settle(2_400);
+  expect(log).not.toContain("did one");
+  await settle(200);
+  expect(log.at(-1)).toBe("did one");
+});
+
+it("lets the owner take a spoken yes back", async () => {
+  const { talk, log, settle, hold, readAll } = await asking("yes");
+  await readAll();
+  await hold();
+  talk.release();
+  await settle(1_000);
+  talk.cancel();
+  await settle(60_000);
+  expect(log).not.toContain("did one");
+});
+
+it("does nothing without held keys, and stops waiting after a while", async () => {
+  // Nobody pressed anything, whatever was said in the room.
+  const quiet = await asking("yes");
+  await quiet.readAll();
+  await quiet.settle(30_000);
+  expect(quiet.talk.state()).toMatchObject({ at: "over" });
+  expect(quiet.microphones).toHaveLength(1);
+  // A press that was never let go: nobody shows that they are there.
+  const stuck = await asking("yes");
+  await stuck.readAll();
+  await stuck.hold();
+  await stuck.speak(Array<number>(61).fill(0.01));
+  // The other way: the release was missed, and a second press ended it.
+  const twice = await asking("yes");
+  await twice.readAll();
+  await twice.hold();
+  twice.talk.press();
+  await twice.settle();
+  for (const { answer, log } of [quiet, stuck, twice]) {
+    expect(answer).not.toHaveBeenCalled();
+    expect(log).not.toContain("did one");
+  }
+});
+
+it("does not ask about something that could not be said aloud", async () => {
+  const { talk, log } = await asking("yes", "medium", async () => false);
+  expect(talk.state()).toMatchObject({ at: "over" });
+  expect(log).not.toContain("read to the end");
+});
+
+it("sends what was no answer as a message, after showing it", async () => {
+  const { talk, log, settle, hold, readAll } = await asking("other");
+  await readAll();
+  await hold();
+  talk.release();
+  await settle();
+  expect(talk.state()).toEqual({ at: "ready", text: "Send it to Bob, no" });
+  await settle(2_600);
+  expect(log).toContain("asked: Send it to Bob, no");
+  expect(log).not.toContain("did one");
 });
 
 const press = (code: string, ...held: ("ctrlKey" | "altKey" | "shiftKey" | "metaKey")[]) =>

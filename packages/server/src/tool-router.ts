@@ -148,7 +148,7 @@ export const approvalRoutes = {
     .input(z.object({ id: z.uuid(), forTask: z.boolean().optional() }))
     .handler(({ context: { chat, toolbox }, input }) => {
       if (input.forTask) toolbox.allowForTask(input.id);
-      return chat.approve(input.id, OWNER);
+      return chat.approve(input.id, OWNER).then(() => {});
     }),
   /** Whether to offer that this bot need not ask for this any more. */
   offersAlways: base
@@ -166,7 +166,7 @@ export const approvalRoutes = {
     ),
   decline: base
     .input(z.object({ id }))
-    .handler(({ context: { chat }, input }) => chat.decline(input.id, OWNER)),
+    .handler(({ context: { chat }, input }) => void chat.decline(input.id, OWNER)),
   /** The model's plain words about a waiting action. The arguments stay the thing to read. */
   explain: base
     .input(z.object({ id: z.uuid() }))

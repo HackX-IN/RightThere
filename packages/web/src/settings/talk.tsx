@@ -1,12 +1,30 @@
-import { Mic, Speech } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { Mic, ShieldCheck, Speech } from "lucide-react";
+import { useEffect, useId, useRef, useState } from "react";
+import { api, errorText, useSave, useVoice } from "../lib/api.ts";
 import { desktop } from "../lib/desktop.ts";
 import { mac } from "../lib/keys.ts";
 import { setPreference, usePreference } from "../lib/preferences.ts";
 import { Button } from "../ui/button.tsx";
+import { OptionSelect } from "../ui/option-select.tsx";
 import { keysOf, shortcutOf } from "../voice/talk-key.ts";
 import { SettingsGroup, SettingsRow, SettingsSwitchRow } from "./rows.tsx";
 import { useChoices } from "./use-choices.ts";
+
+const LIMITS = [
+  { value: "off", label: "Nothing" },
+  { value: "low", label: "Small things" },
+  { value: "medium", label: "Also sending" },
+  { value: "high", label: "Also deleting" },
+  { value: "pay", label: "Also payments" },
+] as const;
+const MEANS: Record<(typeof LIMITS)[number]["value"], string> = {
+  off: "Every action needs a click.",
+  low: "Say “yes” to open a program or let a bot read something. Everything else needs a click.",
+  medium:
+    "A bot reads out the whole message or event first. Then “send it” or “create it” approves that one.",
+  high: "For what cannot be undone, sharing and deleting included, you say what it is, such as “delete this event”. Never one word.",
+  pay: "Also for paying and buying, you say what it is, such as “pay this invoice”.",
+};
 
 /** Which keys the owner holds to talk, and whether they can speak over the answer. */
 export function TalkSettings() {
@@ -57,7 +75,38 @@ export function TalkSettings() {
         checked={over === "on"}
         onCheckedChange={(on) => setPreference("talk-over", on ? "on" : "off")}
       />
+      <ApprovalsRow />
     </SettingsGroup>
+  );
+}
+
+function ApprovalsRow() {
+  const id = useId();
+  const upTo = useVoice().data?.approvals;
+  const save = useSave((next: (typeof LIMITS)[number]["value"]) =>
+    api.voice.setApprovals({ upTo: next }),
+  );
+  if (!upTo) return null;
+  return (
+    <SettingsRow
+      icon={<ShieldCheck />}
+      label="Approve by voice"
+      labelFor={id}
+      description={
+        save.error
+          ? errorText(save.error, "This was not saved.")
+          : `${MEANS[upTo]} Only while you hold the keys, and only for what you asked aloud.`
+      }
+      control={
+        <OptionSelect
+          id={id}
+          className="w-40"
+          value={upTo}
+          options={LIMITS}
+          onValueChange={(next) => save.mutate(next)}
+        />
+      }
+    />
   );
 }
 

@@ -22,7 +22,7 @@ const BEFORE: Record<string, string> = {
 const FREE = new Set(["query", "q", "search", "text", "words", "keywords", "search_query"]);
 
 /** 2026-12-01 and 2026/12/01 become 1 Dec 2026. The time stays as it was written. */
-function day(value: string): string | undefined {
+export function day(value: string): string | undefined {
   const [, year, month, date, time, zone] = DAY.exec(value) ?? [];
   const name = MONTHS[Number(month) - 1];
   if (!name) return;

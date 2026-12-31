@@ -57,6 +57,7 @@ import {
   type ToolInfo,
   type ToolSource,
 } from "./tool-source.ts";
+import type { Asked } from "./voice-tiers.ts";
 
 export type SourceRow = typeof toolSources.$inferSelect;
 export type ToolRow = typeof tools.$inferSelect;
@@ -1298,6 +1299,28 @@ export class Toolbox {
       if (bytes > MAX_KEPT_BYTES) kept.images = [];
       if (at >= MAX_KEPT_ACTIONS) this.#images.delete(kept.id);
     }
+  }
+
+  /**
+   * A waiting action of a reply to something the owner said aloud, for reading it back. `action` is
+   * different as soon as anything about the action or its tool is.
+   */
+  spokenCard(id: string): (Asked & { action: string }) | undefined {
+    const row = this.#db.select().from(approvals).where(eq(approvals.id, id)).get();
+    if (row?.status !== "waiting" || row.expiresAt < Date.now()) return undefined;
+    const message = this.#db.select().from(messages).where(eq(messages.id, row.messageId)).get();
+    if (message?.via !== "voice") return undefined;
+    const entry = this.#toolsOf(row.botId ?? "").find(
+      ({ source, tool }) => source.id === row.sourceId && tool.name === row.tool,
+    );
+    if (!entry || entry.tool.fingerprint !== row.fingerprint) return undefined;
+    const { name, kind, target } = entry.source;
+    return {
+      source: { name, kind, target },
+      ...{ tool: row.tool, changes: entry.tool.changes, input: row.input },
+      accounts: this.usualAccounts(),
+      action: `${row.fingerprint} ${actionHash(row)}`,
+    };
   }
 
   decline(id: string, by: string): void {

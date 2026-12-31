@@ -467,8 +467,11 @@ export class Chat {
     this.#startNext();
   }
 
-  /** Carries out what a bot asked for, then lets the bot go on with the result. */
-  async approve(approvalId: string, by: string): Promise<void> {
+  /**
+   * Carries out what a bot asked for, then lets the bot go on with the result. Returns that reply, if
+   * nothing else has to be answered before it.
+   */
+  async approve(approvalId: string, by: string): Promise<number | undefined> {
     const where = eq(approvals.id, approvalId);
     const row = this.#db.select().from(approvals).where(where).get();
     const threadId = row?.threadId ?? "";
@@ -477,7 +480,8 @@ export class Chat {
     try {
       const done = await this.#toolbox.approve(approvalId, by);
       // The owner stopped the bot meanwhile, so the result starts nothing new.
-      if (this.#controlStops.get(threadId) === stops) this.#goOn(done.messageId);
+      if (this.#controlStops.get(threadId) === stops) return this.#goOn(done.messageId);
+      return undefined;
     } finally {
       release?.();
     }
@@ -510,25 +514,25 @@ export class Chat {
   }
 
   /** The bot may still have to go on with other actions of the same reply. */
-  decline(approvalId: string, by: string): void {
+  decline(approvalId: string, by: string): number | undefined {
     const row = this.#db
       .select({ messageId: approvals.messageId })
       .from(approvals)
       .where(eq(approvals.id, approvalId))
       .get();
     this.#toolbox.decline(approvalId, by);
-    if (row) this.#goOn(row.messageId);
+    return row && this.#goOn(row.messageId);
   }
 
   /** Queues the bot again once nothing of its reply is open and at least one action was tried. */
-  #goOn(messageId: number): void {
+  #goOn(messageId: number): number | undefined {
     clearTimeout(this.#timers.get(messageId));
     this.#timers.delete(messageId);
     const actions = this.#toolbox.forMessages([messageId]);
-    if (actions.some(({ status }) => status === "running")) return;
+    if (actions.some(({ status }) => status === "running")) return undefined;
     const waiting = actions.filter(({ status }) => status === "waiting");
     if (waiting.length > 0) {
-      if (this.#closed) return;
+      if (this.#closed) return undefined;
       const last = Math.max(...waiting.map(({ expiresAt }) => expiresAt));
       const timer = setTimeout(
         () => {
@@ -538,14 +542,14 @@ export class Chat {
         Math.max(0, last - Date.now()) + 1000,
       );
       this.#timers.set(messageId, timer.unref());
-      return;
+      return undefined;
     }
     const asked = this.#db.select().from(messages).where(eq(messages.id, messageId)).get();
     const bot = asked && this.#members(asked.threadId).find(({ id }) => id === asked.botId);
-    if (!bot) return;
+    if (!bot) return undefined;
     // Also after a no or no answer at all: silence reads as if the answer got lost.
     const answered = ["done", "failed", "unknown", "declined", "expired"];
-    if (!actions.some(({ status }) => answered.includes(status))) return;
+    if (!actions.some(({ status }) => answered.includes(status))) return undefined;
     const queued = this.#db
       .select({ id: messages.id })
       .from(messages)
@@ -562,6 +566,7 @@ export class Chat {
     this.#follows.set(next, (this.#follows.get(next) ?? new Set()).add(messageId));
     this.#events.changed(asked.threadId);
     this.#startNext();
+    return next;
   }
 
   /** Stops the running reply and everything queued, in one thread or everywhere. */

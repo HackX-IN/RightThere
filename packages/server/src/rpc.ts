@@ -23,6 +23,7 @@ import { NotStartedError } from "./tool-source.ts";
 import { type Toolbox, ToolboxError } from "./toolbox.ts";
 import type { Triggers } from "./triggers.ts";
 import type { Vault } from "./vault.ts";
+import type { VoiceApprovals } from "./voice-approvals.ts";
 import type { Voices } from "./voices.ts";
 
 export interface Services {
@@ -39,6 +40,7 @@ export interface Services {
   telegram: Telegram;
   ears: Ears;
   voices: Voices;
+  voiceApprovals: VoiceApprovals;
   mouth: Mouth;
   meetings: Meetings;
   browser?: BrowserTools;

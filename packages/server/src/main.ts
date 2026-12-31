@@ -44,6 +44,7 @@ import { addBuiltins, sourceOpener, ToolSettings } from "./tool-settings.ts";
 import { Toolbox } from "./toolbox.ts";
 import { Triggers } from "./triggers.ts";
 import { loadVaultKey, Vault } from "./vault.ts";
+import { VoiceApprovals } from "./voice-approvals.ts";
 import { Voices } from "./voices.ts";
 
 const dataDir = resolve(process.env.RIGHTTHERE_DATA_DIR ?? join(homedir(), ".rightthere"));
@@ -179,6 +180,7 @@ const app = createApp({
     projects,
     ears,
     voices,
+    voiceApprovals: new VoiceApprovals(db, toolbox),
     mouth,
     meetings,
     browser,

@@ -8,6 +8,11 @@ export type TalkState =
   | { at: "ready"; text: string }
   | { at: "thinking"; asked: string }
   | { at: "speaking"; said: string; canInterrupt: boolean }
+  /** An action is read back. Once `isRead`, the owner may hold the keys and answer. */
+  | { at: "asking"; say: string; answers: string[]; isRead: boolean }
+  /** Approved, and about to be done unless the owner takes it back. */
+  | { at: "approved"; say: string }
+  | { at: "doing"; say: string }
   /** The last word on this turn. It goes away by itself. */
   | { at: "over"; text: string; problem?: boolean };
 
@@ -15,6 +20,15 @@ export type TalkState =
 export interface Playing {
   pause: () => void;
   resume: () => void;
+}
+
+/** One waiting action that the owner may approve by voice. The server judges what they say to it. */
+export interface Offer {
+  token: string;
+  tier: string;
+  /** The read-back, in the pieces it is spoken in. */
+  say: string[];
+  answers: string[];
 }
 
 export interface TalkParts {
@@ -33,12 +47,30 @@ export interface TalkParts {
     place: { messageId: number; sentence: number; plain: boolean },
     signal: AbortSignal,
   ) => Promise<{ text: string; sound?: Blob } | null>;
-  /** Plays to the end. Without `sound` a voice of the system says the text. */
+  /** Plays to the end, and returns whether all of it was heard. Without `sound` a voice of the system says the text. */
   play: (
     piece: { text: string; sound?: Blob },
     signal: AbortSignal,
     started: (playing: Playing) => void,
-  ) => Promise<void>;
+  ) => Promise<boolean>;
+  /** The next action of these replies to approve by voice, or that something waits for a click. */
+  offer: (replies: number[]) => Promise<({ click: false } & Offer) | { click: true } | null>;
+  readBack: (
+    place: { messageId: number; token: string; piece: number },
+    signal: AbortSignal,
+  ) => Promise<{ text: string; sound?: Blob }>;
+  readToEnd: (token: string) => Promise<unknown>;
+  /** Only for what was recorded while the keys were held for this offer. */
+  answer: (
+    audio: File,
+    token: string,
+    signal: AbortSignal,
+  ) => Promise<{
+    outcome: "yes" | "no" | "again" | "other" | "stop" | "late";
+    text: string;
+    replies: number[];
+  }>;
+  carryOut: (token: string) => Promise<number[]>;
   /** Whether the microphone listens while the bot speaks. */
   canInterrupt: () => boolean;
 }
@@ -46,6 +78,8 @@ export interface TalkParts {
 const BARS = 32;
 /** Time to read what was heard and to cancel it. */
 const PREVIEW_MS = 2_500;
+/** How long an answer to a read-back is waited for. The server has the same limit. */
+const ANSWER_MS = 30_000;
 const FAREWELL_MS = 3_500;
 /** Shorter than this is a slip of the finger. */
 const SHORTEST = 0.4;
@@ -58,11 +92,13 @@ const VOICE_FRAMES = 2;
 const QUIET_FRAMES = 7;
 const INTERRUPTION_FRAMES = 60;
 
+const BY_CARD = "It waits for you in the chat.";
 const HOLD = "Hold the keys while you speak.";
 
 /**
  * One owner talking with one chat: hold, speak, let go, see it, hear the answer. The microphone's sound
- * goes to our own server in memory and is never kept. Nothing said here approves anything.
+ * goes to our own server in memory and is never kept. Words approve something only when they were
+ * recorded with the keys held, right after that one action was read aloud (decision 79).
  */
 export class Talk {
   readonly #parts: TalkParts;
@@ -70,7 +106,9 @@ export class Talk {
   #state: TalkState = { at: "idle" };
   /** Ends whatever goes on: a recording, a sending that did not happen yet, or the speech. */
   #turn = new AbortController();
-  #release: (() => void) | undefined;
+  /** With whether the keys were really let go, which shows that somebody held them. */
+  #release: ((wasHeld: boolean) => void) | undefined;
+  #asking: { offer: Offer; replies: number[] } | undefined;
   #sendNow: (() => void) | undefined;
 
   constructor(parts: TalkParts) {
@@ -85,12 +123,16 @@ export class Talk {
 
   /** The keys went down. While it listens, a second press does what letting go does. */
   press(): void {
-    if (this.#state.at === "listening") this.release();
-    else void this.#listen(this.#begin());
+    if (this.#state.at === "listening") {
+      this.#release?.(false);
+      return;
+    }
+    const asking = this.#asking;
+    void this.#listen(this.#begin(), asking);
   }
 
   release(): void {
-    this.#release?.();
+    this.#release?.(true);
   }
 
   sendNow(): void {
@@ -123,6 +165,7 @@ export class Talk {
     this.#turn = new AbortController();
     this.#release = undefined;
     this.#sendNow = undefined;
+    this.#asking = undefined;
     return this.#turn.signal;
   }
 
@@ -137,11 +180,11 @@ export class Talk {
     if (!signal.aborted) this.#set({ at: "idle" });
   }
 
-  async #listen(signal: AbortSignal): Promise<void> {
+  async #listen(signal: AbortSignal, asking?: { offer: Offer; replies: number[] }): Promise<void> {
     this.#set({ at: "listening", levels: [] });
-    const over = new Promise<void>((resolve) => {
+    const over = new Promise<boolean>((resolve) => {
       this.#release = resolve;
-      signal.addEventListener("abort", () => resolve(), { once: true });
+      signal.addEventListener("abort", () => resolve(false), { once: true });
     });
     let recording: Recording | undefined;
     let heardAt = 0;
@@ -151,7 +194,7 @@ export class Talk {
         this.#set({ at: "listening", levels: [...this.#state.levels.slice(1 - BARS), level] });
         const seconds = recording?.seconds() ?? 0;
         if (level > LOUD) heardAt = seconds;
-        if (seconds >= LONGEST || seconds - heardAt >= SILENT_SECONDS) this.#release?.();
+        if (seconds >= LONGEST || seconds - heardAt >= SILENT_SECONDS) this.#release?.(false);
       });
     } catch {
       if (signal.aborted) return;
@@ -162,24 +205,22 @@ export class Talk {
       );
     }
     try {
-      await over;
+      const wasHeld = await over;
       if (signal.aborted) return;
       this.#release = undefined;
       if (recording.seconds() < SHORTEST) return await this.#end(HOLD, signal);
+      if (asking && !wasHeld) return await this.#end(`Nothing was approved. ${HOLD}`, signal);
       const audio = recording.finish();
       this.#set({ at: "writing" });
-      const { text, stop } = await this.#parts.hear(audio, "", signal);
-      if (signal.aborted) return;
+      const heard = asking
+        ? await this.#answer(audio, asking, signal)
+        : await this.#parts.hear(audio, "", signal);
+      if (signal.aborted || !heard) return;
+      const { text, stop } = heard;
       if (stop) return void this.stop();
       this.#set({ at: "ready", text });
-      await Promise.race([
-        passed(PREVIEW_MS, signal),
-        new Promise<void>((resolve) => {
-          this.#sendNow = resolve;
-        }),
-      ]);
+      await this.#aMoment(signal);
       if (signal.aborted) return;
-      this.#sendNow = undefined;
       this.#set({ at: "thinking", asked: text });
       const replies = await this.#parts.ask(text);
       if (!signal.aborted) await this.#follow(replies, signal);
@@ -188,6 +229,78 @@ export class Talk {
     } finally {
       recording.cancel();
     }
+  }
+
+  /** Time to take something back, unless the owner is in a hurry. */
+  async #aMoment(signal: AbortSignal): Promise<void> {
+    await Promise.race([
+      passed(PREVIEW_MS, signal),
+      new Promise<void>((resolve) => {
+        this.#sendNow = resolve;
+      }),
+    ]);
+    if (!signal.aborted) this.#sendNow = undefined;
+  }
+
+  /** Returns what was said when it was no answer but something new. */
+  async #answer(
+    audio: File,
+    { offer, replies }: { offer: Offer; replies: number[] },
+    signal: AbortSignal,
+  ): Promise<{ text: string; stop: boolean } | undefined> {
+    const { outcome, text, replies: next } = await this.#parts.answer(audio, offer.token, signal);
+    if (signal.aborted) return undefined;
+    if (outcome === "other" || outcome === "stop") return { text, stop: outcome === "stop" };
+    if (outcome === "late") {
+      await this.#end(`That came too late. Nothing was approved. ${BY_CARD}`, signal);
+    } else if (outcome === "again") await this.#askNext(replies, signal);
+    else if (outcome === "no") {
+      if (next.length > 0) await this.#follow(next, signal);
+      else await this.#askNext(replies, signal);
+    } else {
+      const say = offer.say.join(" ");
+      if (offer.tier !== "low") {
+        this.#set({ at: "approved", say });
+        await this.#aMoment(signal);
+        if (signal.aborted) return undefined;
+      }
+      this.#set({ at: "doing", say });
+      const after = await this.#parts.carryOut(offer.token);
+      if (signal.aborted) return undefined;
+      if (after.length > 0) await this.#follow(after, signal);
+      else await this.#askNext(replies, signal);
+    }
+    return undefined;
+  }
+
+  /** Reads the next waiting action aloud and waits for the keys. The microphone is off meanwhile. */
+  async #askNext(replies: number[], signal: AbortSignal, otherwise?: string): Promise<void> {
+    const offer = await this.#parts.offer(replies);
+    if (signal.aborted) return;
+    if (!offer) return otherwise ? this.#end(otherwise, signal) : this.#set({ at: "idle" });
+    if (offer.click) return this.#end(BY_CARD, signal);
+    const { say, answers, token } = offer;
+    const shown = { at: "asking" as const, say: say.join(" "), answers };
+    this.#set({ ...shown, isRead: false });
+    this.#asking = { offer, replies };
+    const [messageId = 0] = replies;
+    for (const piece of say.keys()) {
+      const sound = await this.#parts.readBack({ messageId, token, piece }, signal);
+      if (signal.aborted) return;
+      const isHeard = await this.#parts.play(sound, signal, () => {});
+      if (signal.aborted) return;
+      if (!isHeard) {
+        this.#asking = undefined;
+        return this.#end(`This could not be read aloud. ${BY_CARD}`, signal);
+      }
+    }
+    await this.#parts.readToEnd(token);
+    if (signal.aborted) return;
+    this.#set({ ...shown, isRead: true });
+    await passed(ANSWER_MS, signal);
+    if (signal.aborted) return;
+    this.#asking = undefined;
+    await this.#end(`Nothing was approved. ${BY_CARD}`, signal);
   }
 
   async #follow(replies: number[], signal: AbortSignal): Promise<void> {
@@ -225,8 +338,7 @@ export class Talk {
     } finally {
       ears.close();
     }
-    if (isSaid) this.#set({ at: "idle" });
-    else await this.#end("Look in the chat.", signal);
+    await this.#askNext(replies, signal, isSaid ? undefined : "Look in the chat.");
   }
 
   async #interrupted(outcome: Outcome, signal: AbortSignal): Promise<void> {
@@ -288,7 +400,8 @@ class Interruptions {
       if (this.#isHeard) playing.pause();
     });
     try {
-      return (await Promise.race([this.outcome, played])) ?? undefined;
+      const first = await Promise.race([this.outcome, played]);
+      return typeof first === "string" ? first : undefined;
     } finally {
       mine.abort();
       this.#playing = undefined;

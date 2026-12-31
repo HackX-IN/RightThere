@@ -36,8 +36,19 @@ export function talkParts(chat: () => string | undefined): TalkParts {
       api.voice
         .spoken(place, { signal })
         .catch(clear("The answer is in the chat. It could not be read aloud.")),
-    play: ({ text, sound }, signal, started) =>
-      sound ? play(sound, signal, started) : sayPlainly(text, signal, started),
+    play: async ({ text, sound }, signal, started) => {
+      if (!sound) return sayPlainly(text, signal, started);
+      await play(sound, signal, started);
+      return !signal.aborted;
+    },
+    offer: (replies) => api.voice.offer({ replies }),
+    readBack: (place, signal) =>
+      api.voice.readBack(place, { signal }).catch(clear("It could not be read aloud.")),
+    readToEnd: (token) => api.voice.readToEnd({ token }),
+    answer: (audio, token, signal) =>
+      api.voice.answer({ audio, token }, { signal }).catch(clear("Nothing was approved.")),
+    carryOut: async (token) =>
+      (await api.voice.carryOut({ token }).catch(clear("Look at the card in the chat."))).replies,
     canInterrupt: () => preference("talk-over") === "on",
   };
 }
@@ -48,31 +59,35 @@ const LANGUAGES = [
 ];
 
 /**
- * A voice that the system has on this computer. Some voices of a browser send the text to a server, so
+ * A voice that the system has on this computer. Returns whether it said all of it. Some voices of a browser send the text to a server, so
  * those are never used. Without a fitting one the words are only shown.
  */
 async function sayPlainly(
   text: string,
   signal: AbortSignal,
   started: (playing: { pause: () => void; resume: () => void }) => void,
-): Promise<void> {
+): Promise<boolean> {
   const language = LANGUAGES.find(({ script }) => script.test(text))?.language ?? "en";
   const fits = (await systemVoices()).filter(
     (voice) => voice.localService && voice.lang.toLowerCase().startsWith(language),
   );
   const voice = fits.find((one) => one.default) ?? fits[0];
-  if (signal.aborted) return;
-  if (!voice) return shownFor(text, signal);
+  if (signal.aborted) return false;
+  if (!voice) {
+    await shownFor(text, signal);
+    return false;
+  }
   const speech = new SpeechSynthesisUtterance(text);
   speech.voice = voice;
   speech.lang = voice.lang;
-  await new Promise<void>((resolve) => {
-    speech.onend = speech.onerror = () => resolve();
+  return new Promise<boolean>((resolve) => {
+    speech.onend = () => resolve(!signal.aborted);
+    speech.onerror = () => resolve(false);
     signal.addEventListener(
       "abort",
       () => {
         speechSynthesis.cancel();
-        resolve();
+        resolve(false);
       },
       { once: true },
     );

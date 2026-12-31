@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { log, openApp, openSettings } from "./world.ts";
+import { log, mailbox, type Options, openApp, openSettings } from "./world.ts";
 
 /** Stands in for the speech model, which is a large download. */
 const hearing = { ready: () => true, transcribe: async () => "Which train should I take?" };
@@ -38,11 +38,12 @@ const longSound = {
 };
 
 /** An app where the owner chose keys to talk with. The made-up microphone hears `words`, in turn. */
-async function withTalk(words: string[]) {
+async function withTalk(words: string[], options: Options = {}) {
   const app = await openApp({
     reply: async function* () {
       yield "You have two meetings. The first is at three.\n\nThe whole list.";
     },
+    ...options,
   });
   const { page, ears, mouth } = app;
   Object.assign(ears, { state: () => ready, ready: () => true });
@@ -136,4 +137,54 @@ it("speaking over an answer silences it, and so do the keys", async () => {
   console.info(`Silent ${byKeys.toFixed(1)} ms after the keys went down.`);
   expect(byKeys).toBeLessThan(200);
   for (const key of ["Space", "Shift", "Control"]) await page.keyboard.up(key);
+});
+
+it("an email read aloud goes out after a spoken yes, and only that one", async () => {
+  const source = mailbox();
+  const app = await withTalk(["Write to Ana", "Yes", "Send it", "Send it"], {
+    source,
+    reply: async function* ({ tools, prompt }) {
+      if (prompt.includes("Sent.")) return yield "Ana knows.";
+      await tools?.call("mail_send_email", { to: "ana@example.com" });
+      yield "It is ready.";
+    },
+  });
+  const { page, panel, talk, api, ids, mouth } = app;
+  const beep = { pcm: Buffer.from(longSound.pcm.subarray(0, 16_000)), rate: 16_000 };
+  const spoken: string[] = [];
+  Object.assign(mouth, {
+    speak: async (_voice: string, text: string) => {
+      spoken.push(text);
+      return beep;
+    },
+  });
+  const { id } = await api.tools.add({ name: "mail", kind: "mcp", target: "https://mail.example" });
+  await api.tools.refresh({ id });
+  await api.tools.setBot({ id, botId: ids.Kit?.botId ?? "", on: true });
+  const settings = await openSettings(page, "Voice");
+  await settings.getByRole("combobox", { name: "Approve by voice" }).click();
+  await page.getByRole("option", { name: "Also sending" }).click();
+  await settings.getByText("A bot reads out the whole message").waitFor();
+  // The made-up microphone would speak over the first sentence.
+  await settings.getByRole("switch", { name: "Speak over an answer" }).click();
+  await page.keyboard.press("Escape");
+
+  await talk();
+  const ready = panel.getByText(/Hold .* and say “send it”/);
+  await ready.waitFor();
+  expect(spoken.join(" ")).toContain("Send email in mail. to: ana@example.com.");
+  await page.waitForTimeout(500);
+  // A bare yes is not enough for a message: it is read again.
+  await talk();
+  await panel.getByText("Listen to all of it first.").waitFor();
+  await ready.waitFor();
+  expect(source.sent).toEqual([]);
+  await page.waitForTimeout(500);
+  await talk();
+  await panel.getByText("You approved this by voice").waitFor();
+  expect(source.sent).toEqual([]);
+  await log(page).getByText("Ana knows.").waitFor();
+  expect(source.sent).toEqual([{ to: "ana@example.com" }]);
+  const again = await openSettings(page, "Activity");
+  await again.getByText("You approved by voice (medium risk)").waitFor();
 });

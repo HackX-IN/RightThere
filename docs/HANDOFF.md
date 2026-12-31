@@ -5,8 +5,8 @@ Snapshot of the work. Rewrite it with the `handoff` skill; do not append. Old di
 ## Now
 
 - **1.0.2** is released (tag `v1.0.2`, Store, website) and tried by the owner.
-- Branch `feature/agent-capabilities`, pushed, not merged: the owner's brief of 30 December (decisions 69 to 78).
-  Everything in it is built except approvals by voice, which wait for the owner's yes.
+- Branch `feature/agent-capabilities`, pushed, not merged: the owner's brief of 30 December (decisions 69 to 79).
+  Everything in it is built, approvals by voice included.
 
 | Part                                                          | Where                                                         | How it was tried                                                |
 | ------------------------------------------------------------- | ------------------------------------------------------------- | --------------------------------------------------------------- |
@@ -16,14 +16,14 @@ Snapshot of the work. Rewrite it with the `handoff` skill; do not append. Old di
 | Speed: lookups side by side, `read_more`                      | `toolbox.ts`, `speed.ts`                                      | Made-up tools: three 400 ms lookups 1202 to 401 ms              |
 | Pointing at things                                            | `guide.ts` in server and desktop                              | Real Electron on Linux                                          |
 | Talking                                                       | `aloud.ts`, `web/src/voice/talk*.ts`, `desktop/src/talk.ts`   | Real Electron on Linux and Chrome, made-up microphone and words |
+| Approving by voice                                            | `voice-tiers.ts`, `voice-approvals.ts`, `talk.ts`             | Real Chrome, made-up microphone, voice and words                |
 
 - Talking: speech falls silent about 0.2 s after a voice begins, with a made-up microphone. The real speech and
   voice models, a loudspeaker next to the microphone, and giving the keyboard back on Windows and macOS were not
   tried. The whole desktop app does not start in the Linux container (no keyring), so its wiring in `main.ts` is
   only type-checked.
 - Last check, 31 December, Linux container: lint, types and all tests pass but "runs behind the browser's own
-  sandbox", which fails there before the change too. Journeys: 61 of 62; "a page made by a bot runs apart" lost
-  a click once and then passed 11 times, cause unknown. Windows and macOS were not run.
+  sandbox", which fails there before the change too. Journeys: 63 of 63, in two halves. "A page made by a bot runs apart" lost a click once before, cause unknown. Windows and macOS were not run.
 
 ## Proven with the real service
 
@@ -40,12 +40,11 @@ Snapshot of the work. Rewrite it with the `handoff` skill; do not append. Old di
 
 ## Next
 
-1. Ask the owner about approvals by voice: "Voice may approve, by tier, only from the owner's microphone with
-   push-to-talk held, bound to one read-back action." After a yes, build step 3 of Feature 5 of the brief. The
-   brief is the owner's file and not in the repo.
-2. On the owner's PC, run `pnpm check` and `pnpm e2e` on the branch, then try talking: Settings, Voice, download both models, choose keys, then talk from another program in English
+1. On the owner's PC, run `pnpm check` and `pnpm e2e` on the branch, then try talking: Settings, Voice, download both models, choose keys, then talk from another program in English
    and Hindi. Done when the keyboard is back in that program after sending, "stop" ends a task, and the bot does
    not cut itself short through the loudspeaker. If it does, raise `LOUD` in `talk.ts`.
+2. There too: Approve by voice on "Also sending", then ask aloud for an email to themselves. Done when the read-back
+   is clear, "yes" alone sends nothing, and "send it" sends one. The words that count are in `voice-tiers.ts`.
 3. The owner runs `pnpm conformance --runs 3 --save` (their plan). Then propose fewer tools for engines that fail.
 4. Run `node packages/server/test/hands-live.ts Paint` and `node packages/server/test/apps-live.ts calculator` on
    Windows, then the screen tools and "where is the Save button?" also at 125 % and on a second monitor.

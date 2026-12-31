@@ -3,9 +3,11 @@ import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { isOwnVoice, MAX_SPOKEN, saysStop, sentenceOf } from "./aloud.ts";
 import { listenFields, meetingFields } from "./meetings.ts";
-import { base, id, requireRow } from "./rpc.ts";
+import { base, id, requireRow, type Services } from "./rpc.ts";
 import { bots, messages } from "./schema.ts";
-import { readVoice, writeDown } from "./voice-message.ts";
+import { ANSWER_MS, readVoiceLimit, saveVoiceLimit } from "./voice-approvals.ts";
+import { readVoice, secondsOf, writeDown } from "./voice-message.ts";
+import { voiceLimit } from "./voice-tiers.ts";
 import { ELEVENLABS_KEY, pieces, speakable, writeWav } from "./voices.ts";
 
 const voice = z.object({
@@ -21,10 +23,14 @@ const key = z
 /** The longest that a reply may take. */
 const WAIT_MS = 30 * 60_000;
 
+const token = z.uuid();
+const replyIds = z.array(z.int().positive()).max(20);
+
 const model = z.object({ model: z.enum(["hearing", "speaking"]) });
 
 export const voiceRoutes = {
-  state: base.handler(({ context: { ears, mouth, vault } }) => ({
+  state: base.handler(({ context: { db, ears, mouth, vault } }) => ({
+    approvals: readVoiceLimit(db),
     hearing: ears.state(),
     speaking: mouth.state(),
     elevenlabs: vault.get(ELEVENLABS_KEY) !== undefined,
@@ -94,14 +100,66 @@ export const voiceRoutes = {
       const parts = { events, written: chat.written };
       const text = await sentenceOf(parts, message.id, input.sentence, over);
       if (!text) return null;
-      const bot = message.botId
-        ? db.select().from(bots).where(eq(bots.id, message.botId)).get()
-        : undefined;
-      const voice = bot?.voice ?? { kind: "system" as const, name: "" };
-      const sound = input.plain ? undefined : await voices.soon(voice, text, signal);
-      const file =
-        sound && new File([new Uint8Array(writeWav(sound))], "reply.wav", { type: "audio/wav" });
-      return { text, ...(file && { sound: file }) };
+      if (input.plain) return { text };
+      return { text, ...(await soundOf({ db, voices }, message.botId, text, signal)) };
+    }),
+  /** Up to which risk the owner approves by voice (decision 79). */
+  setApprovals: base
+    .input(z.object({ upTo: voiceLimit }))
+    .handler(({ context: { db, events }, input }) => {
+      saveVoiceLimit(db, input.upTo);
+      events.changed();
+    }),
+  /**
+   * The next action of these replies that the owner may approve by voice, to read aloud. `click` says
+   * that something waits which needs the card.
+   */
+  offer: base
+    .input(z.object({ replies: replyIds }))
+    .handler(({ context: { voiceApprovals }, input }) => {
+      const offer = voiceApprovals.next(input.replies);
+      if (!offer || offer === "click") return offer ? { click: true as const } : null;
+      const { token, tier, say, answers, tries } = offer;
+      return { click: false as const, token, tier, say: pieces(say), answers, again: tries > 0 };
+    }),
+  /** One piece of the read-back, in the bot's voice. Without `sound` the page says it. */
+  readBack: base
+    .input(z.object({ messageId: z.int().positive(), token, piece: z.int().min(0).max(20) }))
+    .handler(async ({ context, input, signal }) => {
+      const text = pieces(context.voiceApprovals.offered(input.token)?.say ?? "")[input.piece];
+      if (!text) throw new ORPCError("CONFLICT", { message: "This is no longer waiting." });
+      const where = eq(messages.id, input.messageId);
+      const { botId } = requireRow(context.db.select().from(messages).where(where).get());
+      return { text, ...(await soundOf(context, botId, text, signal)) };
+    }),
+  /** The page read all of it aloud. The time to answer starts now. */
+  readToEnd: base
+    .input(z.object({ token }))
+    .handler(({ context: { voiceApprovals }, input }) => voiceApprovals.read(input.token)),
+  /**
+   * What the owner said to one offer while they held the keys. The words are judged here and not in
+   * the page, and there is no way in for words without a recording.
+   */
+  answer: base
+    .input(z.object({ token, audio: z.instanceof(File) }))
+    .handler(async ({ context: { ears, chat, voiceApprovals }, input, signal }) => {
+      const recording = await readVoice(input.audio);
+      const startedAt = Date.now() - secondsOf(recording) * 1000;
+      const text = await writeDown(recording, ears, signal).catch(() => "");
+      const outcome = voiceApprovals.hear(input.token, text, startedAt);
+      if (outcome !== "no") return { outcome, text, replies: [] };
+      const refused = voiceApprovals.refuse(input.token);
+      const next = refused && chat.decline(refused.id, refused.by);
+      return { outcome, text, replies: next ? [next] : [] };
+    }),
+  /** Does what was just approved by voice, once. Returns the reply that tells how it went. */
+  carryOut: base
+    .input(z.object({ token }))
+    .handler(async ({ context: { chat, voiceApprovals }, input }) => {
+      const approved = voiceApprovals.take(input.token);
+      if (!approved) throw new ORPCError("CONFLICT", { message: NOT_DONE });
+      const next = await chat.approve(approved.id, approved.by);
+      return { replies: next ? [next] : [] };
     }),
   /** Reads one piece of a message aloud, in the voice of the bot that wrote it. */
   read: base
@@ -134,6 +192,22 @@ export const voiceRoutes = {
       events.changed();
     }),
 };
+
+const NOT_DONE = `Nothing was done. An approval by voice counts for ${ANSWER_MS / 1000} seconds and only for what was read aloud.`;
+
+/** Nothing when a voice of the system has to say it. */
+async function soundOf(
+  { db, voices }: Pick<Services, "db" | "voices">,
+  botId: string | null,
+  text: string,
+  signal: AbortSignal | undefined,
+): Promise<{ sound?: File }> {
+  const bot = botId ? db.select().from(bots).where(eq(bots.id, botId)).get() : undefined;
+  const sound = await voices.soon(bot?.voice ?? { kind: "system", name: "" }, text, signal);
+  if (!sound) return {};
+  const file = new File([new Uint8Array(writeWav(sound))], "reply.wav", { type: "audio/wav" });
+  return { sound: file };
+}
 
 export const meetingRoutes = {
   list: base.handler(({ context: { meetings } }) => meetings.list()),

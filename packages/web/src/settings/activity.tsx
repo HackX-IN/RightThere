@@ -29,7 +29,7 @@ const RESULTS: Record<Entry["result"], { text: string; dot: string } | null> = {
 
 const decided = ({ decision, by }: Entry) => {
   if (decision === "allowed" && by.startsWith("owner, ")) return "You allowed it for this task";
-  return `${DECISIONS[decision]}${by.startsWith("owner, in ") ? by.slice("owner,".length) : ""}`;
+  return `${DECISIONS[decision]}${/^owner, (in|by) /.test(by) ? by.slice("owner,".length) : ""}`;
 };
 
 export function ActivityLog({ of = "" }: { of?: string }) {
