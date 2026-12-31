@@ -101,7 +101,9 @@ if (args[0] === "--version") {
       type: "stream_event",
       event: { type: "content_block_start", content_block: { type: "text" } },
     });
-    text(`${stranger} ${content[0].text}`);
+    text(
+      `${stranger} ${content[0].text}${prompt.startsWith("tool image") ? JSON.stringify(content.slice(1)) : ""}`,
+    );
   } else if (prompt === "email-error") {
     fail("Something failed for owner@example.com");
   } else if (prompt === "hang") {

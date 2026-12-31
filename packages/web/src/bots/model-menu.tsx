@@ -245,8 +245,15 @@ function ModelItem({
   onPick: () => void;
 }) {
   return (
-    <DropdownMenuItem title={model.hint} aria-current={isChosen || undefined} onClick={onPick}>
+    <DropdownMenuItem
+      title={[model.hint, model.tools.text].filter(Boolean).join(". ")}
+      aria-current={isChosen || undefined}
+      onClick={onPick}
+    >
       <span className="truncate">{model.label}</span>
+      {model.tools.warns ? (
+        <TriangleAlert aria-label={model.tools.text} className="size-3.5 shrink-0 text-warning!" />
+      ) : null}
       {isChosen ? (
         <Check />
       ) : number ? (

@@ -13,9 +13,10 @@ import {
   UnauthorizedError,
 } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
-import { cliEnv, findCli } from "@rightthere/llm";
+import { cliEnv, findCli, type ToolImage } from "@rightthere/llm";
 import { z } from "zod";
 import { guardedFetch, isLocalHost } from "./guarded-fetch.ts";
+import { readImage } from "./tool-images.ts";
 import {
   AnsweredError,
   type CallResult,
@@ -146,7 +147,7 @@ export class McpSource implements ToolSource {
         .catch((error: unknown) => {
           throw explained(error);
         });
-      return { text: readContent(result), isError: result.isError === true };
+      return { ...readContent(result), isError: result.isError === true };
     }, signal);
   }
 
@@ -264,19 +265,29 @@ function isRefusal(error: unknown): boolean {
   return status === 401 || status === 403;
 }
 
-function readContent(result: { content?: unknown; structuredContent?: unknown }): string {
+function readContent(result: { content?: unknown; structuredContent?: unknown }): CallResult {
   const blocks = Array.isArray(result.content) ? result.content : [];
+  const images: ToolImage[] = [];
+  let pictures = 0;
   const text = blocks
     .map((block: Record<string, unknown>) => {
       if (block.type === "text") return String(block.text);
       if (block.type === "resource_link") return `[Link: ${String(block.uri)}]`;
+      if (block.type === "image") {
+        const { image, note } = readImage(block.data, ++pictures);
+        if (image) images.push(image);
+        return note;
+      }
       const resource = block.resource as { text?: unknown } | undefined;
       if (typeof resource?.text === "string") return resource.text;
       return `[${String(block.type)}: not shown]`;
     })
     .join("\n\n");
   const answer = text || (result.structuredContent ? JSON.stringify(result.structuredContent) : "");
-  return answer.slice(0, MAX_TEXT) || "(empty answer)";
+  return {
+    text: answer.slice(0, MAX_TEXT) || "(empty answer)",
+    ...(images.length > 0 && { images }),
+  };
 }
 
 /**

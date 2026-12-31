@@ -1,3 +1,4 @@
+import type { ToolImage } from "@rightthere/llm";
 import { z } from "zod";
 
 /** One action that a source offers, as it describes itself. */
@@ -14,6 +15,8 @@ export interface ToolInfo {
 export interface CallResult {
   text: string;
   isError?: boolean;
+  /** Already checked by `readImage`. */
+  images?: ToolImage[];
 }
 
 /** Something that can act: an MCP server, an imported API, or a part of RightThere itself. */

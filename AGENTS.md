@@ -13,6 +13,7 @@ meetings and answer on Telegram. Everything runs on the owner's PC unless they h
    - [docs/decisions.md](docs/decisions.md): what was decided, why, and when to revisit it.
    - [docs/security.md](docs/security.md): threats and the control each one needs.
    - [docs/bot-prompts.md](docs/bot-prompts.md): how product bots are instructed.
+   - [docs/engines.md](docs/engines.md): how well each model works with tools. Generated.
 3. Decisions there are settled. Ask the owner before changing one. Do not ask again about them.
 
 If a doc and the code disagree, trust the code, then fix the doc in the same change.
@@ -23,6 +24,7 @@ If a doc and the code disagree, trust the code, then fix the doc in the same cha
 pnpm install
 pnpm check      # lint, types and tests; must pass before any task is called done
 pnpm e2e        # the main journeys in a real browser, with scripted replies
+pnpm conformance --help   # real models with made-up tools; uses the owner's plan, so only when asked
 pnpm format
 pnpm test <path>
 ```

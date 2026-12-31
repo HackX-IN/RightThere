@@ -64,7 +64,9 @@ compared by eye: no gradient or centred stack, and a blank for the unknown town.
 
 ## Other models
 
-Nothing here depends on one provider. The cases in `packages/server/test/behaviour-live.ts` passed on
+Nothing here depends on one provider. `pnpm conformance` measures how well a real model works with tools,
+and `--save` writes the result to [engines.md](engines.md) and to the notes in the model menu. A model
+nobody measured says so there. The cases in `packages/server/test/behaviour-live.ts` passed on
 Claude Haiku and Sonnet; Codex, the API providers and local models were not tried with a real model.
 `<think>` blocks are removed from the explanation, the reply check and summaries, but not from the
 review on Auto, where anything but a plain yes still asks.

@@ -16,6 +16,7 @@
     "format": "biome check --write .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "conformance": "node packages/server/test/conformance/run.ts",
     "e2e": "vitest run --config packages/web/e2e/vitest.config.ts",
     "package": "pnpm --filter @rightthere/desktop run package"
   },

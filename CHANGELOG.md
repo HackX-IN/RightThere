@@ -2,6 +2,12 @@
 
 The version is `X.Y.Z`. A new `X` may change how things work; `Y` adds, `Z` fixes.
 
+## Next
+
+- Bots see images that a connected tool gives back, when their model can see. Images are never saved.
+- The model menu warns about a model that did badly in our tool tests. `pnpm conformance` runs them.
+- Long tool results reach Claude Code whole, and no longer end up as a file in its folder.
+
 ## 1.0.2
 
 Released on 29 December 2026.

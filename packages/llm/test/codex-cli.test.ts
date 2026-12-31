@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { expect, test } from "vitest";
 import { CodexCliEngine } from "../src/codex-cli.ts";
 import type { Attachment, EngineEvent } from "../src/engine.ts";
@@ -86,18 +86,17 @@ test("lists models with the default first and hidden ones left out", async () =>
   ]);
 });
 
-test("hands photos over as private files that are gone afterwards", async () => {
+test("hands photos over inside the message, so that none is written to the disk", async () => {
   const files: Attachment[] = [
     { name: "../../evil.png", type: "image/png", data: Buffer.from("one") },
     { name: "b.jpg", type: "image/jpeg", data: Buffer.from("two") },
   ];
   const sent = JSON.parse(await reply(engine("echo").run({ ...request, files })));
   const [first, second, last] = sent.turn.input;
-  expect(sent.files).toEqual(["one", "two"]);
-  expect(first).toEqual({ type: "localImage", path: join(sent.started.cwd, "image-1.png") });
-  expect(dirname(second.path)).toBe(sent.started.cwd);
+  expect(first).toEqual({ type: "image", url: "data:image/png;base64,b25l" });
+  expect(second).toEqual({ type: "image", url: "data:image/jpeg;base64,dHdv" });
   expect(last).toEqual({ type: "text", text: "Hi", text_elements: [] });
-  expect(existsSync(first.path)).toBe(false);
+  expect(existsSync(sent.started.cwd)).toBe(false);
 
   const plain = JSON.parse(await reply(engine("echo").run(request)));
   expect(plain.turn.input).toEqual([last]);

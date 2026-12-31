@@ -40,3 +40,6 @@ export const CUT_OFF = "[The reply stops here because it reached the model's len
 
 /** The rounds of tool use in one reply, in case a model never stops asking. */
 export const MAX_ROUNDS = 40;
+
+/** The model called tools for as many rounds as a reply may have. */
+export const NO_ANSWER = "The bot used tools without coming to an answer.";

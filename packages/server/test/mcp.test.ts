@@ -8,6 +8,7 @@ import { startToolServer } from "../../llm/src/tool-server.ts";
 import { guardedFetch, isLocalHost, isPublicAddress } from "../src/guarded-fetch.ts";
 import { McpSource, readPrograms } from "../src/mcp.ts";
 import { start } from "./helpers.ts";
+import { png } from "./pictures.ts";
 
 const quiet = async function* () {
   yield "ok";
@@ -243,5 +244,19 @@ it("leaves out tools with a name that misleads or a description without end", as
     await source.close();
   } finally {
     server.close();
+  }
+});
+
+it("takes an image from a server over the real protocol, and names what it leaves out", async () => {
+  const args = [join(import.meta.dirname, "fake-mcp.mjs")];
+  const program = McpSource.program({ command: "node", args, env: {} });
+  try {
+    const { text, images } = await program.call("pictures", { png: png().toString("base64") });
+    expect(images).toEqual([{ type: "image/png", data: new Uint8Array(png()) }]);
+    expect(text).toMatch(
+      /^Two\.\n\n\[Image 1: PNG, 4x3\..*\]\n\n\[Image left out: .*\]\n\n\[audio/,
+    );
+  } finally {
+    await program.close();
   }
 });

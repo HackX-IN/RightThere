@@ -317,3 +317,24 @@ it("a trigger watches a web page, after it was told which one", async () => {
     query: "https://shop.example/bike",
   });
 });
+
+it("a model that failed the tool tests is marked before the owner picks it", async () => {
+  const { page } = await openApp();
+  const note = "Unreliable with tools: passed 3 of 11 tool tests on 2026-12-30";
+  await page.route("**/rpc/engines/models", async (route) => {
+    const response = await route.fetch();
+    const answer = await response.json();
+    const haiku = answer.json.find(({ id }: { id: string }) => id === "haiku");
+    haiku.tools = { text: note, warns: true };
+    await route.fulfill({ response, json: answer });
+  });
+  await page.reload();
+  await page.getByRole("button", { name: "Model: Sonnet 5.5" }).click();
+  const marked = page.getByRole("menuitem", { name: /Haiku 5\.5/ });
+  await marked.waitFor();
+  expect(await marked.getByLabel(note).count()).toBe(1);
+  const sonnet = page.getByRole("menuitem", { name: /Sonnet 5\.5/ });
+  expect(await sonnet.getAttribute("title")).toContain("Not measured with tools yet");
+  expect(await sonnet.getByLabel(/Unreliable/).count()).toBe(0);
+  if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
+});

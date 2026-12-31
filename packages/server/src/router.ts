@@ -6,6 +6,7 @@ import { editArtifact } from "./artifact-edit.ts";
 import { createBackup, MAX_BACKUP_BYTES, restoreBackup } from "./backup.ts";
 import { filesOf, readFiles } from "./files.ts";
 import { addDocuments, documentsOf } from "./library.ts";
+import { readMeasured, toolNote } from "./measured.ts";
 import { ownerRoutes, usageRoutes } from "./owner.ts";
 import { KEYS, LOCAL_ADDRESS, localAddress } from "./providers.ts";
 import { base, id, requireRow, type Services } from "./rpc.ts";
@@ -39,6 +40,7 @@ import {
 } from "./work-router.ts";
 
 const PAGE = 50;
+const MEASURED = readMeasured();
 const FOUND = 8;
 
 /** One line of text with the words in it, or nothing when they are not there. */
@@ -99,7 +101,11 @@ export const router = {
       .handler(async ({ context, input, signal }) => {
         requireEngine(context, input.engine);
         try {
-          return (await context.engines[input.engine]?.models(signal)) ?? [];
+          const models = (await context.engines[input.engine]?.models(signal)) ?? [];
+          return models.map((model) => ({
+            ...model,
+            tools: toolNote(MEASURED, input.engine, model),
+          }));
         } catch (error) {
           signal?.throwIfAborted();
           throw new ORPCError("CONFLICT", {

@@ -15,8 +15,10 @@ export {
   IMAGE_TYPES,
   type ModelInfo,
   PDF_TYPE,
+  type ToolImage,
   type ToolResult,
   type ToolSpec,
   type Tools,
 } from "./engine.ts";
 export { OpenAiApiEngine, type OpenAiApiOptions } from "./openai-api.ts";
+export { NO_ANSWER } from "./parse.ts";

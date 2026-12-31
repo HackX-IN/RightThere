@@ -8,9 +8,9 @@ import {
   type EngineStatus,
   type ModelInfo,
 } from "./engine.ts";
-import { claudeContent } from "./files.ts";
+import { base64, claudeContent } from "./files.ts";
 import { httpError } from "./openai-api.ts";
-import { CUT_OFF, MAX_ROUNDS, PARAGRAPH } from "./parse.ts";
+import { CUT_OFF, MAX_ROUNDS, NO_ANSWER, PARAGRAPH } from "./parse.ts";
 
 const CHECK_TIMEOUT_MS = 15_000;
 const DEFAULT_IDLE_TIMEOUT_MS = 120_000;
@@ -68,6 +68,7 @@ export class AnthropicApiEngine implements Engine {
     const messages: Anthropic.MessageParam[] = [
       { role: "user", content: files ? claudeContent(files, request.prompt) : request.prompt },
     ];
+    let withFiles = files !== undefined;
     const total = { inputTokens: 0, outputTokens: 0 };
     let wrote = false;
     try {
@@ -124,21 +125,36 @@ export class AnthropicApiEngine implements Engine {
         for (const block of content) {
           if (block.type !== "tool_use") continue;
           signal?.throwIfAborted();
-          const { text, isError = false } = await tools.call(block.name, block.input);
+          const { text, isError = false, images = [] } = await tools.call(block.name, block.input);
+          withFiles ||= images.length > 0;
           results.push({
             type: "tool_result",
             tool_use_id: block.id,
-            content: text,
+            // Never taken out again in a later round: the newer models tie their thinking to the exact
+            // messages before it and refuse a changed history.
+            content: images.length
+              ? [
+                  { type: "text", text },
+                  ...images.map((image) => ({
+                    type: "image" as const,
+                    source: {
+                      type: "base64" as const,
+                      media_type: image.type,
+                      data: base64(image),
+                    },
+                  })),
+                ]
+              : text,
             is_error: isError,
           });
         }
         messages.push({ role: "assistant", content }, { role: "user", content: results });
       }
-      throw new EngineError("failed", "The bot used tools without coming to an answer.", true);
+      throw new EngineError("failed", NO_ANSWER, true);
     } catch (error) {
       signal?.throwIfAborted();
       if (idle.signal.aborted) throw new EngineError("timeout", "Anthropic stopped responding.");
-      throw toEngineError(error, files !== undefined);
+      throw toEngineError(error, withFiles);
     } finally {
       clearTimeout(timer);
     }

@@ -26,6 +26,17 @@ for await (const line of createInterface({ input: process.stdin })) {
       ],
     },
   };
+  if (params?.name === "pictures") {
+    const image = (data) => ({ type: "image", data, mimeType: "image/png" });
+    const content = [
+      { type: "text", text: "Two." },
+      image(params.arguments.png),
+      image("PHN2Zz4="),
+      { type: "audio", data: "AA==", mimeType: "audio/wav" },
+    ];
+    console.log(JSON.stringify({ jsonrpc: "2.0", id, result: { content } }));
+    continue;
+  }
   if (params?.name === "refuses") {
     console.log(JSON.stringify({ jsonrpc: "2.0", id, error: { code: -32602, message: "bad to" } }));
     continue;

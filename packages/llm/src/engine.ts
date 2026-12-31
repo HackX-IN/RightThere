@@ -62,9 +62,17 @@ export interface ToolSpec {
   inputSchema: Record<string, unknown>;
 }
 
+/** A picture that a tool gave back. It is only ever held in memory. */
+export interface ToolImage {
+  type: "image/png" | "image/jpeg";
+  data: Uint8Array;
+}
+
 export interface ToolResult {
   text: string;
   isError?: boolean;
+  /** Only for a model that sees images, and never beside `isError`. The text says what they are. */
+  images?: ToolImage[];
 }
 
 /** An engine only passes on what the model asks for. `call` decides whether anything happens. */

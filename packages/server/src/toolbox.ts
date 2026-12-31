@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { ToolResult, Tools } from "@rightthere/llm";
+import type { ToolImage, ToolResult, Tools } from "@rightthere/llm";
 import { and, asc, desc, eq, gt, inArray, like, lt } from "drizzle-orm";
 import {
   APP_LOOKS,
@@ -68,6 +68,11 @@ const MAX_STEPS = 20;
 const MAX_ABOUT = 200;
 /** Of each result, for the turns that follow. */
 const MAX_KEPT_RESULT = 6_000;
+/** Images of approved actions that wait for the reply that follows, in all chats together. */
+const MAX_KEPT_BYTES = 64 * 1024 * 1024;
+const MAX_KEPT_ACTIONS = 100;
+/** Replies that may fail or go without them before they are let go. */
+const MAX_IMAGE_TRIES = 2;
 
 /**
  * The same look, by the same bot, in the same chat. What is asked for has to be the same too: words
@@ -147,6 +152,8 @@ export class Toolbox {
   readonly #codeFor = new Map<string, number>();
   /** Changes that Auto made in one reply, so it cannot repeat one or go on without end. */
   readonly #auto = new Map<number, string[]>();
+  /** Images of approved actions, by approval, until a reply has shown them to the model. */
+  readonly #images = new Map<string, KeptImages>();
   #review: Review | undefined;
   readonly work: LiveWork;
   readonly accounts: ComposioAccounts;
@@ -594,7 +601,13 @@ export class Toolbox {
           },
           "",
         );
-    const { status, result } = await this.#run(source.id, tool, checked, caller.bot.id, signal);
+    const { status, result, images } = await this.#run(
+      source.id,
+      tool,
+      checked,
+      caller.bot.id,
+      signal,
+    );
     finish(status, result);
     this.#db.update(auditLog).set({ result: status }).where(eq(auditLog.id, id)).run();
     this.#remember(
@@ -617,7 +630,11 @@ export class Toolbox {
       result,
       at,
     );
-    return { text: outside(source.name, result), isError: status !== "done" };
+    return {
+      text: outside(source.name, result),
+      isError: status !== "done",
+      ...(images && { images }),
+    };
   }
 
   /** Whether this very action ended in one of these ways since the owner last wrote. */
@@ -815,6 +832,7 @@ export class Toolbox {
     const audit = { bot: this.#botName(claimed.botId), source: claimed.source, tool: claimed.tool };
     let status: "done" | "failed" | "unknown" = "failed";
     let result: string;
+    let images: ToolImage[] | undefined;
     const tool = this.#toolsOf(claimed.botId ?? "").find(
       (entry) => entry.source.id === claimed.sourceId && entry.tool.name === claimed.tool,
     )?.tool;
@@ -832,13 +850,49 @@ export class Toolbox {
         tool: claimed.tool,
         input: claimed.input,
       });
-      ({ status, result } = await this.#runInTime(claimed.sourceId, tool, claimed));
+      ({ status, result, images } = await this.#runInTime(claimed.sourceId, tool, claimed));
       finish(status, result);
       this.#db.update(auditLog).set({ result: status }).where(eq(auditLog.id, logId)).run();
     }
+    if (images && status === "done") this.#keepImages(claimed, images);
     this.#db.update(approvals).set({ status, result }).where(eq(approvals.id, claimed.id)).run();
     this.#events.changed(claimed.threadId);
     return { ...claimed, status, result };
+  }
+
+  /**
+   * What approved actions of this bot in this chat gave back as images, and no finished reply has
+   * seen yet. They are only in memory: after a restart the bot knows that there were some.
+   */
+  imagesFor(threadId: string, botId: string): KeptImages[] {
+    return [...this.#images.values()].filter(
+      (kept) => kept.threadId === threadId && kept.botId === botId,
+    );
+  }
+
+  forgetImages(approvalIds: string[]): void {
+    for (const id of approvalIds) this.#images.delete(id);
+  }
+
+  /** For images that a reply could not use. One that a provider refuses must not break the chat. */
+  countTry(approvalIds: string[]): void {
+    for (const id of approvalIds) {
+      const kept = this.#images.get(id);
+      if (kept && ++kept.tries >= MAX_IMAGE_TRIES) this.#images.delete(id);
+    }
+  }
+
+  #keepImages(approval: Approval, images: ToolImage[]): void {
+    const { id, messageId, threadId, botId, source, tool } = approval;
+    const count = images.length;
+    this.#images.set(id, { id, messageId, threadId, botId, source, tool, images, count, tries: 0 });
+    let bytes = 0;
+    for (const [at, kept] of [...this.#images.values()].toReversed().entries()) {
+      bytes += kept.images.reduce((sum, { data }) => sum + data.byteLength, 0);
+      // What is let go stays on the list, so that the bot is told and does not guess.
+      if (bytes > MAX_KEPT_BYTES) kept.images = [];
+      if (at >= MAX_KEPT_ACTIONS) this.#images.delete(kept.id);
+    }
   }
 
   decline(id: string, by: string): void {
@@ -943,7 +997,7 @@ export class Toolbox {
   async #runInTime(sourceId: string, tool: ToolRow, { input, botId }: Approval) {
     const stop = new AbortController();
     let timer: NodeJS.Timeout | undefined;
-    const late = new Promise<{ status: "unknown"; result: string }>((resolve) => {
+    const late = new Promise<Outcome & { status: "unknown" }>((resolve) => {
       timer = setTimeout(() => {
         resolve({ status: "unknown", result: `This took too long. ${UNCLEAR}` });
         stop.abort();
@@ -964,12 +1018,16 @@ export class Toolbox {
     botId?: string,
     signal?: AbortSignal,
     long?: boolean,
-  ): Promise<{ status: "done" | "failed" | "unknown"; result: string }> {
+  ): Promise<Outcome> {
     try {
       const source = await this.#source(sourceId);
       const answer: CallResult = await source.call(tool.name, input, signal, botId, long);
       this.#signedOut(sourceId, false);
-      return { status: answer.isError ? "failed" : "done", result: answer.text };
+      return {
+        status: answer.isError ? "failed" : "done",
+        result: answer.text,
+        ...(answer.images && { images: answer.images }),
+      };
     } catch (error) {
       if (error instanceof SignInError) this.#signedOut(sourceId, true);
       if (error instanceof NotStartedError) {
@@ -1118,6 +1176,24 @@ function stepAbout(isBrowser: boolean, input: Record<string, unknown>, result: s
   const { origin, pathname } = new URL(address);
   return `${asked} at ${(origin + pathname).slice(0, MAX_ABOUT).replace(/[[\]]/g, encodeURIComponent)}`;
 }
+
+export type KeptImages = Pick<
+  Approval,
+  "id" | "messageId" | "threadId" | "botId" | "source" | "tool"
+> & {
+  /** Empty when they had to be let go. */
+  images: ToolImage[];
+  /** How many there were. */
+  count: number;
+  tries: number;
+};
+
+/** How one run of a tool ended. */
+type Outcome = {
+  status: "done" | "failed" | "unknown";
+  result: string;
+  images?: ToolImage[];
+};
 
 type Entry = { source: SourceRow; tool: ToolRow };
 
