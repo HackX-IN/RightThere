@@ -214,3 +214,84 @@ describe("what an action is about", () => {
     expect(await readPath(join(folder, "none"))).toBe("missing");
   });
 });
+
+describe("the fields of an app's action", () => {
+  const PATCH = "GOOGLECALENDAR_PATCH_EVENT";
+  const schemas = (fields: string[]) =>
+    JSON.stringify({
+      data: {
+        tool_schemas: {
+          [PATCH]: {
+            tool_slug: PATCH,
+            input_schema: { properties: Object.fromEntries(fields.map((name) => [name, {}])) },
+          },
+        },
+      },
+    });
+  /** A bot that first uses a made-up field name, and then the right one. */
+  async function move(lookup: () => string) {
+    const inputSchema = { type: "object", properties: {} };
+    const answers: string[] = [];
+    const called: string[] = [];
+    const source = {
+      list: async (): Promise<ToolInfo[]> => [
+        { name: "COMPOSIO_MULTI_EXECUTE_TOOL", description: "Runs.", inputSchema, changes: true },
+        { name: "COMPOSIO_GET_TOOL_SCHEMAS", description: "Looks.", inputSchema, changes: false },
+      ],
+      call: async (name: string, input: Record<string, unknown>) => {
+        called.push(JSON.stringify(input));
+        return { text: name === "COMPOSIO_GET_TOOL_SCHEMAS" ? lookup() : "{}" };
+      },
+      close: async () => {},
+    };
+    const server = start(
+      async function* ({ tools }) {
+        for (const field of ["start_datetime", "start_time"]) {
+          const given = { event_id: "e1", [field]: "2027-01-02T16:00:00" };
+          const input = { tools: [{ tool_slug: PATCH, arguments: given }] };
+          const answer = await tools?.call("composio_COMPOSIO_MULTI_EXECUTE_TOOL", input);
+          answers.push(answer?.text ?? "");
+        }
+        yield "Reply.";
+      },
+      ":memory:",
+      undefined,
+      async () => source,
+    );
+    const { api } = server;
+    const botId = await server.addBot("Pip");
+    const { id } = await api.tools.add({ name: "composio", kind: "mcp", target: COMPOSIO.address });
+    await api.tools.refresh({ id });
+    await api.tools.setBot({ id, botId, on: true });
+    const { id: threadId } = await api.threads.create({ title: "Pip", botIds: [botId] });
+    await api.messages.send({ threadId, text: "Move it to 16:00" });
+    await server.settled(threadId);
+    const { messages } = await api.messages.list({ threadId });
+    const cards = messages.flatMap(({ actions }) =>
+      actions.map(({ input }) => JSON.stringify(input)),
+    );
+    return { answers, cards, called };
+  }
+
+  it("are checked before the owner is asked, and the bot is told the right ones", async () => {
+    const { answers, cards } = await move(() => schemas(["event_id", "start_time", "end_time"]));
+    expect(answers[0]).toContain(`${PATCH} has no start_datetime. It takes: event_id, start_time`);
+    expect(cards).toHaveLength(1);
+    expect(cards[0]).toContain("start_time");
+  });
+
+  it.each([
+    ["is no list", () => "Try later."],
+    ["lists no fields", () => schemas([])],
+    [
+      "fails",
+      () => {
+        throw new Error("No network.");
+      },
+    ],
+  ])("leave the decision to the owner when the answer %s", async (_, lookup) => {
+    const { cards, called } = await move(lookup);
+    expect(cards[0]).toContain("start_datetime");
+    expect(called.some((input) => input.includes("start_datetime"))).toBe(false);
+  });
+});

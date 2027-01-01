@@ -6,14 +6,18 @@ Snapshot of the work. Rewrite it with the `handoff` skill; do not append. Old di
 
 - **1.0.2** is released (tag `v1.0.2`, Store, website) and tried by the owner.
 - Branch `feature/agent-capabilities`, not merged: the owner's brief of 30 December (decisions 69 to 91). Every
-  feature is built. All of it is pushed. The owner's PC runs a build of the newest commit of 1 January that also
+  feature is built. All of it is pushed. The owner's PC runs a build of `d39554b` (1 January) that also
   calls itself 1.0.2. A copy of the data from before it is in `~/.rightthere-before-update-57`.
-- Newest, pushed: decision 92 (`toolbox.ts`, `apps.ts`, `auto.ts`, `openai-api.ts`). One card for a program per task, a
+- Pushed and installed: decision 92 (`toolbox.ts`, `apps.ts`, `auto.ts`, `openai-api.ts`). One card for a program per task, a
   model judges the steps, no word list; local models keep what they read. On 1 January, with the code started on
   test data: 77 x 6 in the real Calculator with real Sonnet took 1 card and 28 s; 7 x 7
   took 1 card and 50 s, with the one-time exam of the model. `pnpm check` 1078 of 1078, journeys 64 of 64. qwen3.5:4b first answer 15 s after
   reading ahead for 100 s, the next 22 s, a reminder 76 s. In the installed build, 6 x 7 took 1 card. In a
   real small window, Send asked and a denied Delete was not pressed. Fixed after that: a program already open is also known by its whole window title (3 cards instead of 5).
+- Newest, pushed but not installed: decision 93 (`composio.ts`, `toolbox.ts`, `chat.ts`). Field names are checked before a
+  card, and a false "waiting for you" is replaced. Tried with real Sonnet and Haiku on a stand-in calendar: 5 of 5 then
+  made the card. Composio's real list of fields was never fetched by this code; its shape comes from their docs.
+- Looking again works with the owner's real Google Calendar: read at the card and at Allow. A refusal was not tried.
 - After `99bd939`: the notice counts right after one of several answers, local models read ahead while the owner
   types, and tool calls that a small model writes as text work (91).
 - In `99bd939`: approvals look again before they run (89, `targets.ts`, migration 0023), plain bot pictures (90),
@@ -37,7 +41,7 @@ Gemini replies, backup and restore. Mac, 26 December: chat, files, approvals, sc
 
 ## Not tried for real
 
-- Looking again before an approval runs, with real Gmail, Calendar, Drive or Notion through Composio: only stand-ins.
+- Looking again before an approval runs, with real Gmail, Drive or Notion through Composio: only stand-ins.
   The names of the reading tools come from Composio's documentation. An answer without the expected fields says
   "cannot tell". Real files and git folders are tested.
 - The clip was recorded with the real server and real Sonnet in Chrome. It does not show the Store installing.

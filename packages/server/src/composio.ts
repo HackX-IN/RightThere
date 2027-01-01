@@ -2,6 +2,33 @@ import { COMPOSIO_APPS } from "./app-catalog.ts";
 
 /** The one Composio tool that the app itself calls, for what the owner does on its page. */
 export const COMPOSIO_CONNECT = "COMPOSIO_MANAGE_CONNECTIONS";
+export const COMPOSIO_SCHEMAS = "COMPOSIO_GET_TOOL_SCHEMAS";
+
+/** The names of the fields that each action takes, out of Composio's answer. One it does not list is left out. */
+export function readFieldNames(text: string): Map<string, string[]> {
+  const found = new Map<string, string[]>();
+  const walk = (node: unknown, key = "", depth = 0): void => {
+    if (typeof node !== "object" || node === null || depth > 8) return;
+    const one = node as Record<string, unknown>;
+    const schema = one.input_schema as Record<string, unknown> | null | undefined;
+    const fields = typeof schema === "object" ? schema?.properties : undefined;
+    if (typeof fields === "object" && fields !== null && !schema?.additionalProperties) {
+      const slug = [one.tool_slug, one.slug, one.name, key].find(
+        (name) => typeof name === "string" && /^[A-Z0-9]+(_[A-Z0-9]+)+$/.test(name),
+      );
+      const names = Object.keys(fields);
+      if (slug && names.length > 0) found.set(String(slug), names);
+      return;
+    }
+    for (const [name, inner] of Object.entries(one)) walk(inner, name, depth + 1);
+  };
+  try {
+    walk(JSON.parse(text));
+  } catch {
+    // Not an answer we can read, so nothing is known.
+  }
+  return found;
+}
 
 export interface ComposioAccount {
   id: string;

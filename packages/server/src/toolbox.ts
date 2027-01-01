@@ -24,7 +24,7 @@ import {
   saysYes,
   stepsPrompt,
 } from "./auto.ts";
-import { COMPOSIO_CONNECT } from "./composio.ts";
+import { COMPOSIO_CONNECT, COMPOSIO_SCHEMAS, readFieldNames } from "./composio.ts";
 import { ComposioAccounts } from "./composio-accounts.ts";
 import type { Db } from "./db.ts";
 import type { Events } from "./events.ts";
@@ -215,6 +215,8 @@ export class Toolbox {
   readonly #forTask = new Map<string, number>();
   /** Programs that the owner allowed for a task, until they write again or the limits are reached. */
   readonly #programs = new Map<string, { asked: number; until: number; steps: number }>();
+  /** The fields that an action of a connected app takes, by its name. */
+  readonly #fields = new Map<string, string[]>();
   /** Whether a model is good enough to judge steps, by its name. */
   readonly #judges = new Map<string, Promise<boolean>>();
   /** What a model said about the steps of a window, until the window is read again. */
@@ -586,6 +588,13 @@ export class Toolbox {
     // Asking again for what was just declined is nagging. "Ask again" is a new word from the owner.
     if (this.#sinceAsked(caller.threadId, source.id, name, same, ["declined"])) {
       return refuse(DECLINED);
+    }
+    const unknown = await this.#unknownFields(source, tool, checked, signal);
+    if (unknown) {
+      this.#log({ ...audit, decision: "blocked", by: "rule", result: "none" });
+      return refuse(
+        `Nothing was done, and the owner was not asked: the app would ignore a field it does not know and still report success. ${unknown} Correct the names and call it once more.`,
+      );
     }
     if (!ruled && source.target === "meetings" && source.kind === "builtin" && name === "join") {
       // The owner gave this very link and wants the bot there, maybe while they are away (decision 60).
@@ -1508,6 +1517,57 @@ export class Toolbox {
     if (this.#looks(source.id, tool, input)) return [];
     if (source.kind === "program") return pathTargets(input);
     return isComposio(source) && composioActions(tool.name, input) ? appTargets(input.tools) : [];
+  }
+
+  /**
+   * Names the fields that an app's action does not have. This only spares the owner a card for what
+   * cannot work, so when nothing can be looked up the owner is asked as always.
+   */
+  async #unknownFields(
+    source: SourceRow,
+    tool: ToolRow,
+    { tools: list }: Record<string, unknown>,
+    signal: AbortSignal,
+  ): Promise<string | undefined> {
+    if (!isComposio(source) || !Array.isArray(list) || !composioActions(tool.name, { tools: list }))
+      return;
+    const actions = list.flatMap((one: { tool_slug?: unknown; arguments?: unknown } | null) =>
+      typeof one?.tool_slug === "string" && typeof one.arguments === "object" && one.arguments
+        ? [{ slug: one.tool_slug, given: Object.keys(one.arguments) }]
+        : [],
+    );
+    const wrong = () =>
+      actions.flatMap(({ slug, given }) => {
+        const fields = this.#fields.get(slug);
+        const unknown = given.filter((name) => fields && !fields.includes(name));
+        return unknown.length > 0
+          ? [`${slug} has no ${unknown.join(", ")}. It takes: ${fields?.join(", ")}.`]
+          : [];
+      });
+    // An app may have changed since, so a name is wrong only by a fresh answer.
+    if (actions.every(({ slug }) => this.#fields.has(slug)) && wrong().length === 0) return;
+    try {
+      const where = and(eq(tools.sourceId, source.id), eq(tools.name, COMPOSIO_SCHEMAS));
+      const lookup = this.#db.select().from(tools).where(where).get();
+      if (!lookup || lookup.rule === "off") return;
+      const slugs = [...new Set(actions.map(({ slug }) => slug))];
+      const answer = await this.#run(
+        source.id,
+        lookup,
+        { tool_slugs: slugs },
+        { signal: AbortSignal.any([signal, AbortSignal.timeout(CHECK_MS)]) },
+      );
+      const found = answer.status === "done" ? readFieldNames(answer.result) : new Map();
+      for (const slug of slugs) {
+        const fields = found.get(slug);
+        if (fields) this.#fields.set(slug, fields);
+        else this.#fields.delete(slug);
+      }
+    } catch {
+      signal.throwIfAborted();
+      return;
+    }
+    return wrong().join(" ") || undefined;
   }
 
   /** What these things look like now. One that cannot be seen is left out. */

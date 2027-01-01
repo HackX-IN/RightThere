@@ -1100,6 +1100,16 @@ ${outside("reply", reply.slice(0, 2_000))}`;
       .where(and(eq(messages.threadId, threadId), gt(messages.id, id)))
       .get();
     if (newer) return;
+    // The owner should not keep reading that something waits when nothing does, so a reply that did
+    // nothing at all is written again in its place. Telegram and voice have already passed it on.
+    if (via === "app" && (reply?.steps ?? []).length === 0) {
+      this.#nudged.add(id);
+      try {
+        return this.retry(id);
+      } catch {
+        this.#nudged.delete(id);
+      }
+    }
     this.#nudged.add(this.#queue(threadId, bot, hop, via));
     this.#events.changed(threadId);
     this.#startNext();
@@ -1731,7 +1741,7 @@ const GO_ON =
   "The owner has answered. What you wrote before the answer was right then and needs no correcting. Give the result now. If the task has another step, call its tool in this reply instead of saying that you will. A schedule that was added does its work later, at its time: do not do that work now. If they declined or did not answer in time, say in a sentence that it was not done and ask what they want instead.";
 
 const NOT_ASKED =
-  "No request is open and nothing ran, so the owner sees no prompt. Writing that you search or send does neither: only a tool call does. If the task needs the action, call its tool now, in this reply. Looking usually runs at once, and for a change the tool itself asks the owner. Do not apologise or talk about the earlier reply.";
+  "No request is open and nothing ran, so the owner sees no prompt. Writing that you search or send does neither: only a tool call does. If the task needs the action, call its tool now, in this reply. Looking usually runs at once, and for a change the tool itself asks the owner, so do not ask in words for what they already told you to do. Do not apologise or talk about the earlier reply.";
 
 const OUTCOMES: Record<Approval["status"], string> = {
   waiting: "is waiting for the owner. It has not been done.",

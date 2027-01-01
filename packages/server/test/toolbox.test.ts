@@ -128,37 +128,54 @@ it("still reports the result when something else was said before the owner answe
   expect(after).toContain("The owner has answered.");
 });
 
-it("gives a bot one more turn when it says it asked and did not", async () => {
-  const server = start(
-    async function* () {
-      yield "I have asked for your approval.";
-    },
-    ":memory:",
-    undefined,
-    async () => ({
-      list: async () => [MAIL],
-      call: async () => ({ text: "" }),
-      close: async () => {},
-    }),
-  );
-  const { api, engine, settled } = server;
-  const botId = await server.addBot("Kit");
-  const { id } = await api.tools.add({ name: "mail", kind: "mcp", target: "https://mail.example" });
-  await api.tools.refresh({ id });
-  await api.tools.setBot({ id, botId, on: true });
-  const thread = await api.threads.create({ title: "Kit", botIds: [botId] });
-  engine.unsaid = () => "yes";
-  await api.messages.send({ threadId: thread.id, text: "Send it" });
-  await expect.poll(() => engine.requests.length).toBe(2);
-  await settled(thread.id);
-  expect(engine.checks[0]?.prompt).toContain("I have asked for your approval.");
-  expect(engine.checks[0]?.effort).toBe("low");
-  expect(engine.requests[1]?.prompt).toContain("No request is open");
-  // The app's record stands next to the claim.
-  expect(engine.requests[1]?.prompt).toContain("No tool was called in this reply");
-  // Once only: the second reply is not checked again.
-  expect(engine.checks).toHaveLength(1);
-});
+it.each([
+  ["app", 1],
+  ["telegram", 2],
+] as const)(
+  "gives a bot one more turn when it says it asked and did not, in %s",
+  async (via, shown) => {
+    const server = start(
+      async function* () {
+        yield "I have asked for your approval.";
+      },
+      ":memory:",
+      undefined,
+      async () => ({
+        list: async () => [MAIL],
+        call: async () => ({ text: "" }),
+        close: async () => {},
+      }),
+    );
+    const { api, engine, settled } = server;
+    const botId = await server.addBot("Kit");
+    const { id } = await api.tools.add({
+      name: "mail",
+      kind: "mcp",
+      target: "https://mail.example",
+    });
+    await api.tools.refresh({ id });
+    await api.tools.setBot({ id, botId, on: true });
+    const thread = await api.threads.create({ title: "Kit", botIds: [botId] });
+    engine.unsaid = () => "yes";
+    server.chat.send(thread.id, "Send it", via);
+    await expect.poll(() => engine.requests.length).toBe(2);
+    await settled(thread.id);
+    expect(engine.checks[0]?.prompt).toContain("I have asked for your approval.");
+    expect(engine.checks[0]?.effort).toBe("low");
+    expect(engine.requests[1]?.prompt).toContain("No request is open");
+    const replies = (await api.messages.list({ threadId: thread.id })).messages.filter(
+      ({ author }) => author === "bot",
+    );
+    // In the app the new reply takes the place of the wrong one. Telegram has already sent it, so
+    // there the app's record stands next to the claim.
+    expect(replies).toHaveLength(shown);
+    expect(engine.requests[1]?.prompt.includes("No tool was called in this reply")).toBe(
+      shown === 2,
+    );
+    // Once only: the second reply is not checked again.
+    expect(engine.checks).toHaveLength(1);
+  },
+);
 
 it("does not ask again when the owner answered before the reply was finished", async () => {
   let release = () => {};
