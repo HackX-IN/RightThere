@@ -508,9 +508,20 @@ export class Apps implements ToolSource {
         const why = this.#whyNot({ path: wanted }, never);
         if (why) throw new RefusedError(why);
       }
-      const lines = open
-        .filter((one) => !wanted || isNamed(one))
-        .map(({ id, title, path }) => `${id} ${nameOf(path)}: ${quote(title)}`);
+      let found = open.filter((one) => !wanted || isNamed(one));
+      // People name a program by what its window says. Only the whole title of one program counts, so
+      // that a document cannot pass for a program that is not open.
+      if (found.length === 0 && !was) {
+        const titled = open.filter(
+          ({ title }) => title.trim().toLowerCase() === wanted.toLowerCase(),
+        );
+        const [path, ...others] = new Set(titled.map((one) => one.path));
+        if (path && others.length === 0) {
+          found = titled;
+          this.#opened.set(wanted.toLowerCase(), { path, id: "" });
+        }
+      }
+      const lines = found.map(({ id, title, path }) => `${id} ${nameOf(path)}: ${quote(title)}`);
       const shown =
         lines.join("\n") ||
         (wanted

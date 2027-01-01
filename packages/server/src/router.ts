@@ -516,7 +516,8 @@ export const router = {
                   tool,
                   /** The owner can allow the whole program until they write again. */
                   forProgram:
-                    status === "waiting" && toolbox.offersProgram({ source, tool, messageId }),
+                    status === "waiting" &&
+                    toolbox.offersProgram({ source, tool, input, messageId }),
                   // Only for the eyes of the owner. What runs is the saved original.
                   input: visible(input),
                   status,

@@ -1192,8 +1192,16 @@ export class Toolbox {
    * Whether a card offers to allow its program for the task. Not a press or a text: those ask only
    * when they should be looked at one by one.
    */
-  offersProgram({ source, tool, messageId }: Pick<Approval, "source" | "tool" | "messageId">) {
-    return source === "apps" && !["click", "fill"].includes(tool) && this.#ownerAsked(messageId);
+  offersProgram({
+    source,
+    tool,
+    input,
+    messageId,
+  }: Pick<Approval, "source" | "tool" | "input" | "messageId">) {
+    if (source !== "apps" || tool === "click" || tool === "fill") return false;
+    // A list of every window is about no program.
+    const named = tool !== "windows" || String(input.program ?? "").trim() !== "";
+    return named && this.#ownerAsked(messageId);
   }
 
   #viaOf(messageId: number): string | undefined {

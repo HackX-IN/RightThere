@@ -391,7 +391,12 @@ describe("a program that the owner allowed for a task", () => {
   /** One message of the owner, and a bot that makes one turn of calls in each reply. */
   async function task(
     turns: (readonly [string, object])[][],
-    options: { careless?: boolean; judge?: "silent" | "chatty"; afterRead?: () => unknown } = {},
+    options: {
+      careless?: boolean;
+      judge?: "silent" | "chatty";
+      twins?: boolean;
+      afterRead?: () => unknown;
+    } = {},
   ) {
     const acts: string[] = [];
     let memo = "";
@@ -401,6 +406,9 @@ describe("a program that the owner allowed for a task", () => {
           windows: [
             { id: "7", title: "Calculator", path: `${store}\\CalculatorApp.exe` },
             { id: "8", title: "Secret letter", path: mail },
+            ...(options.twins
+              ? [{ id: "9", title: "Secret letter", path: "C:\\x\\other.exe" }]
+              : []),
           ],
         };
       }
@@ -521,6 +529,31 @@ describe("a program that the owner allowed for a task", () => {
     await world.allow(true);
     expect(world.acts).toEqual([]);
     expect(await world.cards()).toMatchObject([{ tool: "click" }]);
+  });
+
+  it("knows an open program by the title of its window, but not by a title two programs show", async () => {
+    const letter = { window: "8", title: "Secret letter" };
+    const turns = () => [
+      [["windows", { program: "secret letter" }] as const],
+      [["read", letter] as const],
+    ];
+    const world = await task(turns());
+    await world.say();
+    expect(await world.cards()).toMatchObject([{ tool: "windows", forProgram: true }]);
+    await world.allow(true);
+    expect(world.answers[1]).toContain("Six");
+    expect(await world.cards()).toEqual([]);
+
+    const two = await task(turns(), { twins: true });
+    await two.say();
+    await two.allow(true);
+    expect(await two.cards()).toMatchObject([{ tool: "read" }]);
+  });
+
+  it("does not offer to allow a list of every window for the task", async () => {
+    const world = await task([[["windows", {}]]]);
+    await world.say();
+    expect(await world.cards()).toMatchObject([{ tool: "windows", forProgram: false }]);
   });
 
   it.each(["silent", "chatty"] as const)("asks when the model is %s", async (judge) => {
