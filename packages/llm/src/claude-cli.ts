@@ -95,6 +95,9 @@ export class ClaudeCliEngine implements Engine {
   }
 
   /** Asks Claude Code what the owner's plan offers. No message is sent and nothing is used up. */
+  /** Small models miss what matters in a program's window, and the owner would be asked at each step. */
+  readonly judge = "sonnet";
+
   async models(signal?: AbortSignal): Promise<ModelInfo[]> {
     const cli = this.#findCli();
     if (!cli) return [];

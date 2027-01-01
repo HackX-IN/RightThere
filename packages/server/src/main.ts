@@ -93,7 +93,7 @@ const nameOf = (botId: string) =>
 const guide = process.parentPort && new Guide(process.parentPort, nameOf);
 const apps =
   process.platform === "win32" || process.platform === "darwin"
-    ? new Apps(undefined, undefined, (botId) => neverOf(db, botId), guide?.point)
+    ? new Apps(undefined, undefined, (botId) => neverOf(db, botId), guide?.point, 6_000)
     : undefined;
 const hands = new Hands();
 const control = apps && new Control(events, hands.watch);

@@ -6,7 +6,7 @@ import type { Toolbox } from "./toolbox.ts";
 type Accounts = ComposioAnswer["accounts"];
 
 /** Not asked again this soon: one change on the page can ask several times. */
-const FRESH_MS = 1500;
+const FRESH_MS = 5_000;
 
 /**
  * The connected accounts, answered from what was heard last so that the page never waits, and asked

@@ -197,14 +197,16 @@ const NUMBERS = "one two three four five six seven eight nine ten".split(" ");
 const FILLERS = words("yes please okay ok now this these the that just so हाँ हां जी प्लीज़ प्लीज इसे");
 const YESES = new Set([
   ...["yes", "yes please", "yeah", "yep", "yup", "ok", "okay", "sure", "go ahead", "yes go ahead"],
+  ...["approve", "approve it", "yes approve", "yes approve it", "approved", "allow", "allow it"],
   ...["yes yes", "do it", "yes do it", "okay go ahead", "ok go ahead", "please go ahead"],
   ...["हाँ", "हां", "जी हाँ", "जी हां", "ठीक है", "हाँ ठीक है", "कर दो", "हाँ कर दो", "हां कर दो", "आगे बढ़ो"],
 ]);
+const APPROVES = ["approve", "approve it"];
 const SAME: Record<string, string[]> = {
-  "send it": ["send", "भेज दो", "भेजो", "भेज दीजिए"],
-  "create it": ["create", "add it", "बना दो", "बनाओ", "जोड़ दो"],
-  "change it": ["change", "update it", "बदल दो", "बदलो"],
-  "allow it": ["allow", "अनुमति है", "अनुमति दो"],
+  "send it": ["send", ...APPROVES, "भेज दो", "भेजो", "भेज दीजिए"],
+  "create it": ["create", ...APPROVES, "add it", "बना दो", "बनाओ", "जोड़ दो"],
+  "change it": ["change", ...APPROVES, "update it", "बदल दो", "बदलो"],
+  "allow it": ["allow", ...APPROVES, "अनुमति है", "अनुमति दो"],
 };
 
 const wordsOf = (text: string) =>

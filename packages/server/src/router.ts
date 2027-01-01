@@ -187,7 +187,7 @@ export const router = {
         const { db, events } = context;
         const bot = db
           .insert(bots)
-          .values({ ...input, nameKey: input.name.toLowerCase() })
+          .values({ ...input, permission: "smart", nameKey: input.name.toLowerCase() })
           .returning({ id: bots.id })
           .get();
         for (const { id: sourceId } of db

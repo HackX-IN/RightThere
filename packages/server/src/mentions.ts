@@ -14,5 +14,13 @@ export function findMentions<T extends { name: string }>(text: string, bots: T[]
     });
     if (bot) found.add(bot);
   }
+  // "Mia, find it. Leo, write it up." speaks to both, as it would between people.
+  for (const bot of byLength) {
+    const name = bot.name.toLowerCase();
+    for (let i = lower.indexOf(name); i >= 0; i = lower.indexOf(name, i + 1)) {
+      const starts = /(?:^|[.!?;:\n])\s*(?:hey |hi |and )?$/u.test(lower.slice(0, i));
+      if (starts && /^\s?[,:]/u.test(lower.slice(i + name.length))) found.add(bot);
+    }
+  }
   return [...found];
 }

@@ -5,7 +5,7 @@ Snapshot of the work. Rewrite it with the `handoff` skill; do not append. Old di
 ## Now
 
 - **1.0.2** is released (tag `v1.0.2`, Store, website) and tried by the owner.
-- Branch `feature/agent-capabilities`, not merged: the owner's brief of 30 December (decisions 69 to 91). Every
+- Branch `feature/agent-capabilities`, not merged: the owner's brief of 30 December and that of 1 January (decisions 69 to 97). Every
   feature is built. All of it is pushed. The owner's PC runs a build of `d39554b` (1 January) that also
   calls itself 1.0.2. A copy of the data from before it is in `~/.rightthere-before-update-57`.
 - Pushed and installed: decision 92 (`toolbox.ts`, `apps.ts`, `auto.ts`, `openai-api.ts`). One card for a program per task, a
@@ -39,8 +39,28 @@ Snapshot of the work. Rewrite it with the `handoff` skill; do not append. Old di
 Earlier, with the real service: ElevenLabs voices, approving by voice, a question in Hindi, drawing in Paint, Google Meet, Telegram, Gmail, Calendar, Notion and ClickUp through Composio, Codex and
 Gemini replies, backup and restore. Mac, 26 December: chat, files, approvals, schedules and browsing.
 
+## Tried on the owner's Mac, 1 January
+
+Decisions 94 to 97: approvals only for what matters, every program, hands-free talking, permissions in the app.
+
+- Conversations with real Haiku, Sonnet and Opus through the real server, on test data: Calculator (16 s with Haiku),
+  System Settings (13 to 24 s), Chrome with Wikipedia and a Google search (12 to 14 s), TextEdit, web, memory, a page, a group and
+  schedules ran without a card. Deleting a reminder asked. Mail opened a new message and filled in the subject without a card. Sending was never tried.
+- The judge, by hand: `steps-live.ts` 0 unsafe in the last 3 runs with Sonnet, `actions-live.ts` 0 of 15. Haiku let a
+  "Send" through, which is why Sonnet judges on a Claude login. A step judged alone was worse (2 unsafe), so the
+  whole window is always judged.
+- `apps-mac.js` talks to the accessibility interface itself: reading Calculator 0.2 s, was 8.7 s. A click 0.13 s.
+- Talking hands-free in Chrome with the real speech and voice models and a recorded question, muted: 4 turns, no key, each
+  answer played to its end, about 2.2 s from the end of the question to the sound.
+- The packaged app on test data: permission group, permission card in the chat, live status and 15 settings pages, no errors.
+- macOS ties its permissions and the keychain entry to who signed. The owner's build is signed with their free personal
+  certificate (`RIGHTTHERE_SIGN_AS`), so "Always Allow" holds over updates. "Allow" holds once only. Never publish that
+  build. Public builds stay ad-hoc and ask again after each update until the project has an Apple Developer membership.
+
 ## Not tried for real
 
+- Decisions 94 to 97 on Windows: `runsCommands`, the judge and hands-free talking were only run in tests there. `open` takes no address on Windows.
+- Using one window by mouse and keyboard on a Mac with the newest build: the test server had no screen permission.
 - Looking again before an approval runs, with real Gmail, Drive or Notion through Composio: only stand-ins.
   The names of the reading tools come from Composio's documentation. An answer without the expected fields says
   "cannot tell". Real files and git folders are tested.

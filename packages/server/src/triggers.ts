@@ -88,7 +88,8 @@ export class Triggers {
   /** Where this server is reached. */
   readonly #origin: () => string;
   #timer: NodeJS.Timeout | undefined;
-  #looking = false;
+  #looking: Promise<void> | undefined;
+  #again = false;
   /** When each page was last asked for. */
   readonly #asked = new Map<string, number>();
   readonly #dataDir: string;
@@ -249,21 +250,31 @@ export class Triggers {
   }
 
   /** Looks for news for every trigger that has to look, one after another. */
-  async check(): Promise<void> {
-    if (this.#looking) return;
-    this.#looking = true;
+  check(): Promise<void> {
+    // One that was added during a look gets its first look right after it, not a round later.
+    this.#again = true;
+    this.#looking ??= this.#lookAtAll();
+    return this.#looking;
+  }
+
+  async #lookAtAll(): Promise<void> {
+    // Without this, a look with nothing to do would end before it is remembered.
+    await Promise.resolve();
     try {
-      for (const row of this.#rows()) {
-        if (row.kind === "webhook" || !row.on || this.#stopped.signal.aborted) continue;
-        try {
-          await this.#look(row);
-        } catch (error) {
-          // One that cannot look must not stop the others.
-          this.#tell(row, error instanceof ToolboxError ? error.message : "Could not check.");
+      while (this.#again) {
+        this.#again = false;
+        for (const row of this.#rows()) {
+          if (row.kind === "webhook" || !row.on || this.#stopped.signal.aborted) continue;
+          try {
+            await this.#look(row);
+          } catch (error) {
+            // One that cannot look must not stop the others.
+            this.#tell(row, error instanceof ToolboxError ? error.message : "Could not check.");
+          }
         }
       }
     } finally {
-      this.#looking = false;
+      this.#looking = undefined;
     }
   }
 

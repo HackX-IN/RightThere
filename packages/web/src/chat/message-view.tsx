@@ -180,7 +180,7 @@ export const MessageView = memo(function MessageView({
         </details>
       ) : null}
       {working && !waiting ? (
-        <Progress message={message} look={look} named={named} written={text !== ""} />
+        <Progress message={message} look={look} named={named} written={text} />
       ) : null}
       <Actions message={message} />
       {message.status === "done" && message.error && TAKEN[message.error] ? (

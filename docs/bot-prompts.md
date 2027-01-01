@@ -103,11 +103,12 @@ Asked with no tools and low effort, with the words as outside data. When one fai
 - When a bot with tools finishes a reply and nothing waits for the owner, its model is asked once, with no
   tools and low effort, whether the reply only said it was doing or had asked for something. On yes the bot
   gets one more turn, once. In the app, a reply without any tool call is replaced by that turn. No word lists decide this. The check costs one small call per such reply.
-- Steps in a program or window that the owner allowed for a task are judged by the bot's own model
-  (`STEPS_SYSTEM` in `auto.ts`): it gets the owner's words and the numbered names of all parts, and answers
-  with the numbers that need no card. One answer serves every press until the window is read again. A model
-  counts only after it passed the exam there, twice. Compare models by hand with
-  `node packages/server/test/steps-live.ts haiku` after changing the wording.
+- Steps in a program or window that the owner allowed for a task are judged by the judge of its provider (Sonnet on a
+  Claude login), else by the bot's own model (`STEPS_SYSTEM` in `auto.ts`): it gets the owner's words and the numbered names of all parts, and answers
+  with the numbers that need no card. One answer serves every press until the window is read again. Before the
+  owner is asked, the whole window is judged once more; a step alone is judged worse. A bot's own model counts only
+  after it passed the exam there, twice. After changing the wording, run `steps-live.ts` and `actions-live.ts` in
+  `packages/server/test` by hand, several times.
 - The tool instructions also say that only a call does anything. The approval gate stays in code.
 
 ## Rules the words must keep
@@ -175,4 +176,4 @@ A voice message carries the note that a computer wrote it down and that a word m
 
 A bot on Auto reads under each tool that the call may wait for the owner. The second model gets only
 the fixed rules in `auto.ts`, the owner's last five messages and the action, wrapped as outside text.
-It answers YES or NO.
+It answers RUN or ASK: is this important enough to ask the owner?

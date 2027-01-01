@@ -38,7 +38,7 @@ const longSound = {
 };
 
 /** An app where the owner chose keys to talk with. The made-up microphone hears `words`, in turn. */
-async function withTalk(words: string[], options: Options = {}) {
+async function withTalk(words: string[], options: Options = {}, handsFree = false) {
   const app = await openApp({
     reply: async function* () {
       yield "You have two meetings. The first is at three.\n\nThe whole list.";
@@ -72,11 +72,19 @@ async function withTalk(words: string[], options: Options = {}) {
       }
     };
   });
+  if (!handsFree) {
+    await page.evaluate(() => {
+      localStorage.setItem("talk-hands-free", "off");
+      localStorage.setItem("talk-over", "on");
+    });
+  }
   await page.reload();
   const settings = await openSettings(page, "Voice");
   await settings.getByRole("button", { name: "Choose keys" }).click();
   await page.keyboard.press("Control+Shift+Space");
-  await settings.getByRole("button", { name: "Ctrl + Shift + Space" }).waitFor();
+  // A Mac names the keys by their signs. The browser runs on the same system as the test.
+  const shown = process.platform === "darwin" ? "⌃ ⇧ Space" : "Ctrl + Shift + Space";
+  await settings.getByRole("button", { name: shown }).waitFor();
   await page.keyboard.press("Escape");
   const panel = page.getByRole("region", { name: "Talk" });
   const talk = async (forMs = 900) => {
@@ -121,6 +129,27 @@ it("holding the keys asks a question aloud, and Esc takes it back", async () => 
   await panel.getByText("You have two meetings.").waitFor();
   await log(page).getByText("The whole list.").waitFor();
   await panel.getByRole("button", { name: "Close" }).click();
+  await expect.poll(() => panel.count()).toBe(0);
+});
+
+it("one press starts a conversation that goes on until the next", async () => {
+  const beep = { pcm: Buffer.from(longSound.pcm.subarray(0, 16_000)), rate: 16_000 };
+  const { page, panel, mouth } = await withTalk(
+    ["What is next?", "And tomorrow?"],
+    {
+      reply: async function* ({ prompt }) {
+        yield prompt.includes("And tomorrow?") ? "Tomorrow is free." : "You have two meetings.";
+      },
+    },
+    true,
+  );
+  Object.assign(mouth, { speak: async () => beep });
+  await page.keyboard.press("Control+Shift+Space");
+  // The made-up microphone speaks for a moment every 4.2 seconds, and nobody holds a key.
+  await log(page).getByText("You have two meetings.").waitFor();
+  await log(page).getByText("Tomorrow is free.").waitFor();
+  await panel.getByText("Listening").waitFor();
+  await page.keyboard.press("Control+Shift+Space");
   await expect.poll(() => panel.count()).toBe(0);
 });
 

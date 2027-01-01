@@ -98,7 +98,7 @@ export class VoiceApprovals {
     if (offer) offer.readAt ??= Date.now() + ECHO_MS;
   }
 
-  /** `text` was said into the microphone with the keys held, by whoever called. */
+  /** `text` was said into the microphone by whoever called, with the keys held for what is risky. */
   hear(token: string, text: string, startedAt: number): Heard | "stop" | "late" {
     const offer = this.offered(token);
     if (!offer || offer.grantedAt) return "late";

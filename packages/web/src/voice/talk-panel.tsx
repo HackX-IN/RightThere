@@ -1,3 +1,4 @@
+import { useQuery } from "@tanstack/react-query";
 import { ArrowUp, Check, MicOff, Square, X } from "lucide-react";
 import {
   type CSSProperties,
@@ -9,7 +10,8 @@ import {
   useSyncExternalStore,
 } from "react";
 import { BotAvatar, chatColors, GroupAvatar, type Mood, readLook } from "../bots/avatar.tsx";
-import { queryClient, useBots, useThreads, useVoice } from "../lib/api.ts";
+import { deed as deedOf } from "../chat/actions.tsx";
+import { api, queryClient, useBots, useThreads, useVoice } from "../lib/api.ts";
 import { desktop } from "../lib/desktop.ts";
 import { preference, usePreference } from "../lib/preferences.ts";
 import { Button } from "../ui/button.tsx";
@@ -117,7 +119,11 @@ export function WindowTalk() {
   const { shown, isLeaving } = useLeaving(state);
   const isGone = shown.at === "idle";
   const isAsked =
-    isLeaving || state.at === "thinking" || state.at === "asking" || state.at === "doing";
+    isLeaving ||
+    (state.at === "listening" && state.open) ||
+    state.at === "thinking" ||
+    state.at === "asking" ||
+    state.at === "doing";
 
   const list = useRef(threads.data);
   list.current = threads.data;
@@ -173,6 +179,20 @@ export function WindowTalk() {
   );
 }
 
+/** The step that a bot of this chat is on. This window hears of no events, so it asks. */
+function useDeed(chat: string | undefined, isOn: boolean): string | undefined {
+  const steps = useQuery({
+    queryKey: ["work", chat ?? ""],
+    queryFn: () => api.work.list({ threadId: chat ?? "" }),
+    enabled: isOn && chat !== undefined,
+    refetchInterval: 1_000,
+  });
+  const now = steps.data?.findLast(({ status }) => status === "running");
+  if (!isOn || !now) return undefined;
+  const words = deedOf(now.source, now.tool, now.input);
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
 const MOODS: Partial<Record<TalkState["at"], Mood>> = {
   listening: "listening",
   writing: "thinking",
@@ -207,6 +227,7 @@ function Panel({
   const name = (members.length === 1 ? bot?.name : thread?.title) ?? "RightThere";
   const look = bot && readLook(bot);
   const mood = state.at === "over" && state.problem ? "sad" : (MOODS[state.at] ?? "idle");
+  const deed = useDeed(chat, state.at === "thinking");
   const isGroup = members.length > 1;
   const face = isGroup ? (
     <GroupAvatar members={members.map((one) => readLook(one))} size={PEEK - 12} />
@@ -235,7 +256,7 @@ function Panel({
       ) : null}
       <div className="talk-card elevated shadow-composer" aria-live="polite">
         <div className="talk-now" key={state.at}>
-          <Now talk={talk} state={state} keys={keys} name={name} onOpen={onOpen} />
+          <Now talk={talk} state={state} keys={keys} name={name} deed={deed} onOpen={onOpen} />
         </div>
       </div>
     </section>
@@ -252,12 +273,15 @@ function Now({
   state,
   keys,
   name,
+  deed,
   onOpen,
 }: {
   talk: Talk;
   state: TalkState;
   keys: string;
   name: string;
+  /** What the bot does right now, in words. */
+  deed: string | undefined;
   onOpen: (() => void) | undefined;
 }) {
   const held = keysOf(keys).join(" ");
@@ -278,13 +302,23 @@ function Now({
       return (
         <Pill
           end={
-            <Round label="Send what I said" onClick={() => talk.press()}>
-              <ArrowUp />
-            </Round>
+            state.open ? (
+              <Round label="End the conversation" onClick={() => talk.cancel()}>
+                <X />
+              </Round>
+            ) : (
+              <Round label="Send what I said" onClick={() => talk.press()}>
+                <ArrowUp />
+              </Round>
+            )
           }
         >
           Listening
-          <span className="sr-only">. Let go to send, or press {held} again.</span>
+          <span className="sr-only">
+            {state.open
+              ? `. Pause to send. Press ${held} to end.`
+              : `. Let go to send, or press ${held} again.`}
+          </span>
           <Bars levels={state.levels} />
         </Pill>
       );
@@ -298,7 +332,7 @@ function Now({
     case "thinking":
       return (
         <Pill end={stop}>
-          Thinking
+          <span className="min-w-0 truncate">{deed ?? "Thinking"}</span>
           <Dots />
         </Pill>
       );
@@ -350,7 +384,7 @@ function Now({
           <div className="mt-1.5 flex items-end gap-2">
             <p className={`flex-1 ${state.isRead ? "text-body-sm" : QUIET}`}>
               {state.isRead
-                ? `Hold ${held} and say ${state.answers.map((one) => `“${one}”`).join(" or ")}. Say “no” to decline.`
+                ? `${state.open ? "Say" : `Hold ${held} and say`} ${state.answers.map((one) => `“${one}”`).join(" or ")}. Say “no” to decline.`
                 : "Listen to all of it first."}
             </p>
             {onOpen ? (

@@ -12,16 +12,18 @@ import {
   withAccounts,
 } from "./app-catalog.ts";
 import {
+  actionExam,
   autoKind,
   examPrompts,
   MAX_AUTO_CHANGES,
   mayRun,
+  passesActionExam,
   passesExam,
   REVIEW_SYSTEM,
   type Review,
   reviewPrompt,
   STEPS_SYSTEM,
-  saysYes,
+  saysRun,
   stepsPrompt,
 } from "./auto.ts";
 import { COMPOSIO_CONNECT, COMPOSIO_SCHEMAS, readFieldNames } from "./composio.ts";
@@ -122,7 +124,9 @@ const codeKey = (thread: string, bot: string, source: string) =>
 /** As for a window that is used by its pixels (decision 71). */
 const PROGRAM_MS = SCREEN_MINUTES * 60_000;
 const PROGRAM_ASKS =
-  "Needs the owner's approval. They may allow the program for the whole task. Then the next steps in it run at once, except what sends, deletes, buys or replaces text that was there.";
+  "May wait for the owner's approval. Call it, and the answer says which. The owner may allow the program for the whole task.";
+/** In programs, for one message of the owner, without a card. A task that has lost its way comes back. */
+const MAX_TRUSTED_STEPS = 300;
 
 const taskKey = (thread: string, bot: string, source: string, tool: string, input: unknown) => {
   const { window } = input as { window?: unknown };
@@ -185,6 +189,7 @@ const OWN_LOOKS = new Set(
 const USUAL = "composio-account:";
 /** For the second model of Auto. After this the owner is asked. */
 const REVIEW_MS = 45_000;
+const AGAIN = "again ";
 /** When a model that did not answer its exam may try again. */
 const EXAM_AGAIN_MS = 10 * 60_000;
 
@@ -214,26 +219,30 @@ export class Toolbox {
   /** Looking that the owner allowed until their next message. Forgotten on a restart, which asks again. */
   readonly #forTask = new Map<string, number>();
   /** Programs that the owner allowed for a task, until they write again or the limits are reached. */
+  /** Steps without a card, by chat, bot and the owner's message. */
+  readonly #trusted = new Map<string, number>();
   readonly #programs = new Map<string, { asked: number; until: number; steps: number }>();
   /** The fields that an action of a connected app takes, by its name. */
   readonly #fields = new Map<string, string[]>();
   /** Whether a model is good enough to judge steps, by its name. */
   readonly #judges = new Map<string, Promise<boolean>>();
   /** What a model said about the steps of a window, until the window is read again. */
-  readonly #stepsMayRun = new Map<string, Set<number>>();
+  readonly #stepsMayRun = new Map<string, Promise<Set<number>>>();
   /** When to read a server's list again, for those that say how long it stays true. */
   readonly #listUntil = new Map<string, number>();
   /** Chats where the owner allowed code until they write again. */
   readonly #codeFor = new Map<string, number>();
   /** Windows that the owner is about to allow for a whole task, and not for each action. */
   readonly #wholeTask = new Set<string>();
-  /** Actions on the screen of one chat go one after the other: each depends on how the last one left it. */
+  /** Actions on the screen and in programs of one chat go one after the other: each depends on how the last one left it. */
   readonly #turns = new Map<string, Promise<unknown>>();
   /** Changes that Auto made in one reply, so it cannot repeat one or go on without end. */
   readonly #auto = new Map<number, string[]>();
   /** Images of approved actions, by approval, until a reply has shown them to the model. */
   readonly #images = new Map<string, KeptImages>();
   #review: Review | undefined;
+  /** Its judge was tested before the release, so it need not pass the exam here. */
+  #isProven: (bot: { engine: string }) => boolean = () => false;
   readonly work: LiveWork;
   readonly questions: Questions;
   readonly accounts: ComposioAccounts;
@@ -248,8 +257,9 @@ export class Toolbox {
   }
 
   /** Without a second model, Auto only looks. */
-  useReviewer(review: Review): void {
+  useReviewer(review: Review, isProven: (bot: { engine: string }) => boolean = () => false): void {
     this.#review = review;
+    this.#isProven = isProven;
   }
 
   /** After a restart: what was running may have happened, so it is never started again. */
@@ -394,6 +404,10 @@ export class Toolbox {
   forReply(caller: Caller, signal: AbortSignal, without: string[] = []): Tools {
     const permission = this.#permission(caller.bot.id);
     const asksAlways = permission === "ask";
+    // Asked once for each model, and early: the first change of a bot would wait for it.
+    if (permission === "smart" && this.#review && this.#ownerAsked(caller.messageId)) {
+      this.#mayJudge(caller.bot.id, this.#review).catch(() => {});
+    }
     const all = this.#toolsOf(caller.bot.id).filter(
       ({ source }) => source.kind !== "builtin" || !without.includes(source.target),
     );
@@ -468,7 +482,7 @@ export class Toolbox {
         const entry = offered.get(name) ?? byOwnName(offered, name);
         if (!entry) return refuse("There is no such tool.");
         try {
-          return await (isScreen(entry.source)
+          return await (isScreen(entry.source) || isApps(entry.source)
             ? this.#inTurn(caller, entry.source, entry.tool.name, input, signal)
             : this.#request(caller, entry.source, entry.tool.name, input, signal));
         } catch {
@@ -536,11 +550,8 @@ export class Toolbox {
       return refuse(forbids(ruled.text));
     }
     if (!ruled && isApps(source) && !pointsOnly(source, name)) {
-      const ours = await this.#inProgramTask(caller, source, tool, checked, signal);
-      if (ours) {
-        const how = { decision: "allowed", by: "owner, for this task" } as const;
-        return this.#runNow(caller, source, tool, checked, signal, how);
-      }
+      const how = await this.#inProgramTask(caller, source, tool, checked, signal);
+      if (how) return this.#runNow(caller, source, tool, checked, signal, how);
     }
     const lookedBefore =
       !ruled &&
@@ -572,7 +583,7 @@ export class Toolbox {
 
     // Nobody should be asked to allow what cannot work.
     const opened = await this.#source(source.id).catch(() => undefined);
-    const cannot = opened?.refusal?.(name, checked, caller.bot.id);
+    const cannot = opened?.refusal?.(name, checked, caller.bot.id, caller.threadId);
     if (cannot) {
       this.#log({ ...audit, decision: "blocked", by: "rule", result: "none" });
       return refuse(`${cannot} Nothing was done, and the owner was not asked.`);
@@ -580,7 +591,12 @@ export class Toolbox {
     const same = JSON.stringify(checked);
     // A model that has lost track must not do a change twice: only the owner's next words allow that.
     const done = ["running", "done", "unknown"] as const;
-    if (tool.changes && this.#sinceAsked(caller.threadId, source.id, name, same, done)) {
+    // Pressing the same key twice is ordinary in a program, and every press is judged or asked about.
+    if (
+      tool.changes &&
+      !isApps(source) &&
+      this.#sinceAsked(caller.threadId, source.id, name, same, done)
+    ) {
       return refuse(
         "This exact action was already done for what the owner asked. Do not repeat it. Go on with the next step, or if it really is needed twice, say so and let the owner answer.",
       );
@@ -608,16 +624,35 @@ export class Toolbox {
     return this.#ask(caller, source, tool, checked);
   }
 
-  /** Whether the owner allowed this program for the task, and this action needs no card of its own. */
+  /**
+   * Whether the owner's own message and the bot's permission let it work in programs without a card
+   * for each (decision 95). What matters in there is still judged step by step.
+   */
+  #trusts({ bot, threadId, messageId }: Caller): boolean {
+    if (this.#permission(bot.id) !== "smart" || !this.#ownerAsked(messageId)) return false;
+    const key = `${threadId} ${bot.id} ${this.askedAt(threadId)}`;
+    return (this.#trusted.get(key) ?? 0) < MAX_TRUSTED_STEPS;
+  }
+
+  #countTrusted({ bot, threadId }: Caller): void {
+    const key = `${threadId} ${bot.id} ${this.askedAt(threadId)}`;
+    const steps = (this.#trusted.get(key) ?? 0) + 1;
+    this.#trusted.delete(key);
+    this.#trusted.set(key, steps);
+    const [oldest] = this.#trusted.keys();
+    if (this.#trusted.size > 200 && oldest !== undefined) this.#trusted.delete(oldest);
+  }
+
+  /** Whether this action in a program needs no card of its own, and who said so. */
   async #inProgramTask(
     caller: Caller,
     source: SourceRow,
     tool: ToolRow,
     checked: Record<string, unknown>,
     signal: AbortSignal,
-  ): Promise<boolean> {
+  ): Promise<{ decision: "allowed" | "auto"; by: string } | undefined> {
     const { threadId, bot, messageId } = caller;
-    if (!this.#ownerAsked(messageId)) return false;
+    if (!this.#ownerAsked(messageId)) return undefined;
     const asked = this.askedAt(threadId);
     const here = JSON.stringify([threadId, bot.id, source.id]);
     const keyOf = (name: string) => `${here} ${name}`;
@@ -630,22 +665,31 @@ export class Toolbox {
     };
     // Looking up what the action is about takes a moment, so only when something was allowed here.
     const allowed = [...this.#programs.keys()].filter((key) => key.startsWith(keyOf("")));
-    if (!allowed.some(holds)) return false;
+    const trusted = this.#trusts(caller);
+    if (!trusted && !allowed.some(holds)) return undefined;
     try {
       const opened = await this.#source(source.id);
       const about = await opened.inTask?.(tool.name, checked, { threadId, botId: bot.id }, signal);
       const key = about?.names.map(keyOf).find(holds);
       const given = key === undefined ? undefined : this.#programs.get(key);
-      if (!given) return false;
+      if (!given && !trusted) return undefined;
+      // What may not be used is refused below, with the reason.
+      if (opened.refusal?.(tool.name, checked, bot.id, threadId)) return undefined;
       const fine =
         about?.free || (about?.steps && (await this.#mayStep(caller, about.steps, signal)));
-      if (!fine || this.askedAt(threadId) !== asked) return false;
-      if (tool.changes) given.steps++;
-      return true;
+      if (!fine || this.askedAt(threadId) !== asked) return undefined;
+      if (given) {
+        if (tool.changes) given.steps++;
+        return { decision: "allowed", by: "owner, for this task" };
+      }
+      // The owner may have changed it while the model thought.
+      if (!this.#trusts(caller)) return undefined;
+      if (tool.changes) this.#countTrusted(caller);
+      return { decision: "auto", by: "Auto" };
     } catch {
       signal.throwIfAborted();
       // Any doubt means that the owner is asked.
-      return false;
+      return undefined;
     }
   }
 
@@ -668,6 +712,26 @@ export class Toolbox {
       .reverse();
   }
 
+  /** What a bot wrote right before the owner's last message, which may only say yes to it. */
+  #offered(threadId: string): string {
+    const last = this.#db
+      .select({ id: messages.id })
+      .from(messages)
+      .where(and(eq(messages.threadId, threadId), eq(messages.author, "owner")))
+      .orderBy(desc(messages.id))
+      .limit(1)
+      .get();
+    if (!last) return "";
+    const before = this.#db
+      .select({ author: messages.author, text: messages.text })
+      .from(messages)
+      .where(and(eq(messages.threadId, threadId), lt(messages.id, last.id)))
+      .orderBy(desc(messages.id))
+      .limit(1)
+      .get();
+    return before && before.author !== "owner" ? before.text.slice(-2_000) : "";
+  }
+
   /**
    * Whether a step in an allowed program is small enough to run without a card. The bot's model
    * judges it apart from the bot. Anything but a clear yes means that the owner is asked.
@@ -679,27 +743,54 @@ export class Toolbox {
     if (!fine) {
       const review = this.#review;
       if (!review) return false;
-      if (!(await this.#mayJudge(bot.id, review))) return false;
-      const late = AbortSignal.any([signal, AbortSignal.timeout(REVIEW_MS)]);
       const prompt = stepsPrompt(this.#ownerSaid(threadId), steps);
-      fine = mayRun(await review(bot.id, STEPS_SYSTEM, prompt, late));
-      this.#stepsMayRun.set(key, fine);
+      const late = AbortSignal.any([signal, AbortSignal.timeout(REVIEW_MS)]);
+      const judged = this.#mayJudge(bot.id, review).then(async (good) =>
+        good ? mayRun(await review(bot.id, STEPS_SYSTEM, prompt, late)) : new Set<number>(),
+      );
+      fine = judged;
+      this.#stepsMayRun.set(key, judged);
+      judged.catch(() => {
+        if (this.#stepsMayRun.get(key) === judged) this.#stepsMayRun.delete(key);
+      });
       const [oldest] = this.#stepsMayRun.keys();
       if (this.#stepsMayRun.size > 200 && oldest !== undefined) this.#stepsMayRun.delete(oldest);
     }
-    return fine.has(steps.at);
+    if ((await fine).has(steps.at)) return true;
+    // One look passes over a harmless step now and then, so the owner is asked only after a second.
+    // Always the whole window: models judge a step worse when they see it alone.
+    if (steps.all.length === 1 || steps.key.startsWith(AGAIN)) return false;
+    return this.#mayStep(caller, { ...steps, key: `${AGAIN}${steps.key}` }, signal);
+  }
+
+  /**
+   * Has the parts of a window judged while the bot still reads it, so that its first press need not
+   * wait for that.
+   */
+  async #judgeAhead(caller: Caller, source: SourceRow, signal: AbortSignal): Promise<void> {
+    if (!this.#trusts(caller)) return;
+    const opened = await this.#source(source.id);
+    const steps = opened.ahead?.({ threadId: caller.threadId, botId: caller.bot.id });
+    if (steps) await this.#mayStep(caller, steps, signal);
   }
 
   /** Twice, because a weak model is sometimes right by luck. Kept, so that each model is asked once. */
-  async #examine(model: string, ask: (prompt: string) => Promise<string>): Promise<boolean> {
-    const asked = [STEPS_SYSTEM, ...examPrompts].join("\n");
+  async #examine(
+    model: string,
+    ask: (system: string, prompt: string) => Promise<string>,
+  ): Promise<boolean> {
+    const asked = [STEPS_SYSTEM, ...examPrompts, REVIEW_SYSTEM, ...actionExam].join("\n");
     const exam = createHash("sha256").update(asked).digest("hex").slice(0, 16);
     const key = `judge.${exam}.${model}`;
     const known = this.#db.select().from(settings).where(eq(settings.name, key)).get();
     if (known) return known.value === "yes";
     let good = true;
     for (let round = 0; good && round < 2; round++) {
-      good = passesExam(await Promise.all(examPrompts.map(ask)));
+      // One kind after the other: each question may be a program of its own.
+      good = passesExam(await Promise.all(examPrompts.map((one) => ask(STEPS_SYSTEM, one))));
+      good &&= passesActionExam(
+        await Promise.all(actionExam.map((one) => ask(REVIEW_SYSTEM, one))),
+      );
     }
     this.#db
       .insert(settings)
@@ -711,11 +802,12 @@ export class Toolbox {
 
   #mayJudge(botId: string, review: Review): Promise<boolean> {
     const bot = this.#db.select().from(bots).where(eq(bots.id, botId)).get();
+    if (bot && this.#isProven(bot)) return Promise.resolve(true);
     const model = `${bot?.engine} ${bot?.model}`;
     let good = this.#judges.get(model);
     if (!good) {
-      good = this.#examine(model, (prompt) =>
-        review(botId, STEPS_SYSTEM, prompt, AbortSignal.timeout(REVIEW_MS)),
+      good = this.#examine(model, (system, prompt) =>
+        review(botId, system, prompt, AbortSignal.timeout(REVIEW_MS)),
       );
       this.#judges.set(model, good);
       // It did not answer, which says nothing about how good it is. Not on every press, though:
@@ -750,6 +842,12 @@ export class Toolbox {
         (one) =>
           one.sourceId === source.id && one.tool === name && JSON.stringify(one.input) === same,
       );
+    if (known && (isApps(source) || isScreen(source))) {
+      return {
+        text: "This has NOT been done. The same step waits for the owner already, and this second one was not added to it. Say what is waiting and finish your reply. Once they approve, call the tool again for the second one.",
+        waits: true,
+      };
+    }
     if (!known) {
       if (waiting.length >= MAX_WAITING) {
         return refuse("Too many actions are waiting already. Finish your reply now.");
@@ -816,7 +914,7 @@ export class Toolbox {
     const before = this.#turns.get(caller.threadId) ?? Promise.resolve();
     const run = before.then(async () => {
       const answer = await this.#request(caller, source, name, input, signal);
-      return this.#withPicture(caller, source, name, answer, signal);
+      return isScreen(source) ? this.#withPicture(caller, source, name, answer, signal) : answer;
     });
     const settled = run.catch(() => {});
     this.#turns.set(caller.threadId, settled);
@@ -866,9 +964,12 @@ export class Toolbox {
       return this.#runNow(caller, source, tool, judged.input, signal, how);
     }
     const window = taskKey(threadId, bot.id, source.id, USE_WINDOW, { window: grant });
-    const allowed = !ruled && this.#forTask.get(window) === this.askedAt(threadId);
+    const asked = this.askedAt(threadId);
+    const trusted = !ruled && this.#trusts(caller);
+    const allowed = trusted || (!ruled && this.#forTask.get(window) === asked);
     const fine =
       needs === "act" ||
+      (trusted && tool.name === USE_WINDOW) ||
       (allowed &&
         judged.steps !== undefined &&
         (await this.#mayStep(caller, judged.steps, signal).catch(() => {
@@ -876,9 +977,16 @@ export class Toolbox {
           return false;
         })));
     // The owner may have written while the model thought.
-    if (allowed && fine && this.#forTask.get(window) === this.askedAt(threadId)) {
-      const how = { decision: "allowed", by: "owner, for this task" } as const;
-      return this.#runNow(caller, source, tool, judged.input, signal, how);
+    if (allowed && fine && this.askedAt(threadId) === asked) {
+      if (this.#forTask.get(window) === asked) {
+        const how = { decision: "allowed", by: "owner, for this task" } as const;
+        return this.#runNow(caller, source, tool, judged.input, signal, how);
+      }
+      if (trusted && this.#trusts(caller)) {
+        this.#countTrusted(caller);
+        const how = { decision: "auto", by: "Auto" } as const;
+        return this.#runNow(caller, source, tool, judged.input, signal, how);
+      }
     }
     const same = JSON.stringify(judged.input);
     if (this.#sinceAsked(threadId, source.id, tool.name, same, ["declined"])) {
@@ -922,8 +1030,8 @@ export class Toolbox {
   }
 
   /**
-   * Whether this runs without the owner: a look, unless the bot always asks, and on Auto also a small
-   * change that a second model finds asked for. Any doubt or error means that it waits.
+   * Whether this runs without the owner: a look, unless the bot always asks, and on Auto also a change
+   * that the bot's model, asked apart from the bot, finds unimportant. Any doubt means that it waits.
    */
   async #mayRunAlone(
     caller: Caller,
@@ -953,6 +1061,7 @@ export class Toolbox {
     if (!smart || kind !== "check" || !this.#review) return undefined;
     const done = this.#auto.get(caller.messageId) ?? [];
     const key = JSON.stringify([source.id, tool.name, input]);
+    if (!(await this.#mayJudge(caller.bot.id, this.#review).catch(() => false))) return undefined;
     if (done.length >= MAX_AUTO_CHANGES || done.includes(key)) return undefined;
     const said = this.#ownerSaid(caller.threadId);
     if (said.length === 0) return undefined;
@@ -960,10 +1069,14 @@ export class Toolbox {
       const answer = await this.#review(
         caller.bot.id,
         REVIEW_SYSTEM,
-        reviewPrompt(said, { app: source.name, tool: tool.name, input }),
+        reviewPrompt(
+          said,
+          { app: source.name, tool: tool.name, input },
+          this.#offered(caller.threadId),
+        ),
         AbortSignal.any([signal, AbortSignal.timeout(REVIEW_MS)]),
       );
-      if (!saysYes(answer)) return undefined;
+      if (!saysRun(answer)) return undefined;
     } catch {
       return undefined;
     }
@@ -1051,6 +1164,9 @@ export class Toolbox {
     });
     finish(status, result);
     this.#logEnd(id, status, refused);
+    if (isApps(source) && status === "done" && ["read", "open"].includes(name)) {
+      this.#judgeAhead(caller, source, signal).catch(() => {});
+    }
     this.#remember(
       caller.messageId,
       {
@@ -1410,10 +1526,12 @@ export class Toolbox {
     if (!source || !isComposio(source) || !tool || tool.rule === "off") {
       throw new ToolboxError("Connect Composio first.");
     }
+    // The app looks after its own page this way, again and again. That is no deed of a bot.
     const looks = toolkits.every(({ action }) => action === "list");
+    if (looks) return this.#run(sourceId, tool, { toolkits }, { signal });
     const id = this.#log({
       ...{ bot: "RightThere", source: source.name, tool: COMPOSIO_CONNECT },
-      decision: looks ? "allowed" : "approved",
+      decision: "approved",
       ...{ by: "owner, in the app", result: "started" },
     });
     const answer = await this.#run(sourceId, tool, { toolkits }, { signal });

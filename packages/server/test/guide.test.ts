@@ -97,6 +97,7 @@ describe("the gate", () => {
     await addBuiltins(world.db, world.toolbox, [target]);
     const fields = { engine: "fake", model: "sonnet" };
     const { id: botId } = await world.api.bots.create({ name: "Kit", ...fields });
+    await world.api.bots.setPermission({ id: botId, permission: "auto" });
     const [source] = world.toolbox.sources();
     await world.api.tools.setBot({ id: source?.id ?? "", botId, on: true });
     const { id: threadId } = await world.api.threads.create({ title: "T", botIds: [botId] });

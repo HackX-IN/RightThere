@@ -90,11 +90,18 @@ export interface ToolSource {
     caller: { threadId: string; botId: string },
     signal?: AbortSignal,
   ): Promise<{ names: string[]; free: boolean; steps?: Steps }>;
+  /** What can be pressed in the window that was just read, to be judged before a press is asked for. */
+  ahead?(caller: { threadId: string; botId: string }): Steps | undefined;
   /**
    * Says why an action cannot work, before the owner is asked to allow it. Only what is certain now:
    * it runs again when the action runs.
    */
-  refusal?(tool: string, input: Record<string, unknown>, botId?: string): string | undefined;
+  refusal?(
+    tool: string,
+    input: Record<string, unknown>,
+    botId?: string,
+    threadId?: string,
+  ): string | undefined;
   /** Connects, so that the first action need not wait for it. Asks nothing. */
   warm?(): Promise<void>;
   /** Called when the source says that its list of tools is different now. */

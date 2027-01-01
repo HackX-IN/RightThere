@@ -3,6 +3,7 @@ import { join } from "node:path";
 import {
   app,
   BrowserWindow,
+  desktopCapturer,
   dialog,
   globalShortcut,
   type IpcMainInvokeEvent,
@@ -33,6 +34,7 @@ import { dueLine } from "./due.ts";
 import { GuideOverlay } from "./guide.ts";
 import { handleInstaller } from "./installer.ts";
 import { LocalServer, ServerError } from "./local-server.ts";
+import { macAccess, macAccessAsk } from "./mac-access.ts";
 import { Restarts } from "./restarts.ts";
 import { TalkWindow, talkChange } from "./talk.ts";
 import { Updates } from "./updates.ts";
@@ -279,6 +281,27 @@ async function start(): Promise<void> {
     return { version: app.getVersion(), newer };
   });
 
+  handle("mac-access", (_from, input) =>
+    macAccess(
+      {
+        platform: process.platform,
+        status: (kind) => systemPreferences.getMediaAccessStatus(kind),
+        isTrusted: (ask) => systemPreferences.isTrustedAccessibilityClient(ask),
+        askMicrophone: () => systemPreferences.askForMediaAccess("microphone"),
+        askScreen: () =>
+          desktopCapturer.getSources({
+            types: ["screen"],
+            thumbnailSize: { width: 1, height: 1 },
+          }),
+        openPane: (pane) =>
+          void shell.openExternal(
+            `x-apple.systempreferences:com.apple.preference.security?${pane}`,
+          ),
+      },
+      macAccessAsk.parse(input),
+    ),
+  );
+
   // Only for this computer: a server has folders of its own.
   handle("choose-folder", async () => {
     if (!window || (await loadRemote())) return null;
@@ -335,7 +358,8 @@ function handle(
 async function showSplash(): Promise<void> {
   if (current || startedHidden) return;
   window ??= createWindow();
-  await window.loadFile(join(import.meta.dirname, "splash.html")).catch(() => {});
+  const hash = process.platform === "darwin" ? "mac" : "";
+  await window.loadFile(join(import.meta.dirname, "splash.html"), { hash }).catch(() => {});
 }
 
 async function openLocal(): Promise<void> {

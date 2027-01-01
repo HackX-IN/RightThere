@@ -461,12 +461,13 @@ const RULES = [
   { value: "off", label: "Off" },
 ] as const;
 
-/** Nothing to set up: a bot asks each time, so no list of this computer's programs is kept. */
+/** Nothing to set up: what a bot may do there is judged step by step. */
 function Programs() {
   return (
     <p className="px-4 text-body-sm text-ink-secondary">
-      A bot asks you every time it wants to look at or use an open program. Browsers, terminals,
-      password managers and system settings are never offered.
+      Name a program in the chat, and a bot on Auto opens and uses it, browsers and System Settings
+      included. It asks you before it sends, deletes or pays there, and before each change in a
+      terminal or an editor. Password managers and RightThere itself stay closed.
     </p>
   );
 }
@@ -489,8 +490,10 @@ function NeverUse() {
   );
   if (!bot) return null;
   const wanted = name.trim();
-  const add = () => {
-    const known = installed.data?.find((one) => one.name.toLowerCase() === wanted.toLowerCase());
+  const add = async () => {
+    // Its id bars it under every name, so a list that is still on its way is waited for.
+    const list = installed.data ?? (await installed.refetch()).data;
+    const known = list?.find((one) => one.name.toLowerCase() === wanted.toLowerCase());
     if (wanted) save.mutate([...bot.never, known ?? { name: wanted }]);
   };
   return (
@@ -530,7 +533,7 @@ function NeverUse() {
         className="px-4 py-3"
         onSubmit={(event) => {
           event.preventDefault();
-          add();
+          void add();
         }}
       >
         <div className="flex items-center gap-2">

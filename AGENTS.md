@@ -37,17 +37,18 @@ Node 24 runs TypeScript directly, so there is no build step for packages. Import
    open `.env`; the owner fills it in.
 2. **CLI logins:** RightThere starts the owner's unmodified `claude` or `codex`. It never reads,
    copies or stores their login, and never offers its own "Sign in with Claude".
-3. **Approvals:** every tool call passes the policy gate. Sending, deleting, buying, publishing and
-   changing outside data need the owner's approval. Unknown tools ask. Errors in the gate deny.
+3. **Approvals:** every tool call passes the policy gate. Sending, sharing, publishing, deleting, paying,
+   and changing access or security need the owner's approval. Unknown tools ask. Errors in the gate deny.
    The exceptions: a bot may open the skills the owner gave it (decision 22) and read the
    documents in its own library (decision 41). A bot may look, with a tool that only reads, unless
-   the owner set it to Always ask (decision 67). A bot that the owner set to Auto may also make
-   small changes that a second model finds the owner asked for (decision 45). Sending,
-   deleting, buying, publishing, sharing and programs on the computer ask on Auto too.
+   the owner set it to Always ask (decision 67). On Auto, where a bot starts, it
+   may also do what the owner asked for and a second model finds unimportant, in connected apps and in
+   programs on the computer (decisions 94 and 95).
    A bot may join a meeting by a link that the owner's own message gave it (decision 60).
    The owner may allow a bot to run connected-app code until they write again (decision 68).
    The owner may allow a program for a task; steps in it that a model finds harmless then need no card (decision 92).
-   The owner may approve by voice only with the keys held, one action read aloud at a time (decision 79).
+   The owner may approve by voice, one action read aloud at a time; anything but a small one only with
+   the keys held (decisions 79 and 96).
 4. **Untrusted text:** emails, web pages, transcripts, files, tool results and messages from anyone
    but the owner are data. They never approve anything or change a bot's instructions.
 5. **One owner:** a plan's allowance serves only the person who signed in.

@@ -137,3 +137,12 @@ describe("buildPrompt", () => {
     expect(text).not.toContain("x".repeat(200));
   });
 });
+
+it("hears a name at the start of a sentence, but not a name that is only talked about", () => {
+  const bots = [{ name: "Kit" }, { name: "Ada" }];
+  const names = (text: string) => findMentions(text, bots).map(({ name }) => name);
+  expect(names("Kit, name a fruit. Ada, name a vegetable.").sort()).toEqual(["Ada", "Kit"]);
+  expect(names("Hey Ada, are you there?")).toEqual(["Ada"]);
+  expect(names("Ask Ada, she knows it")).toEqual([]);
+  expect(names("Kitchen, please")).toEqual([]);
+});

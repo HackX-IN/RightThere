@@ -19,42 +19,42 @@ export interface NeverProgram {
 }
 
 /**
- * Programs that would give a bot more than one app: a way to run commands, the web without our
- * browser's rules, the system's settings, stored passwords, or RightThere and its approvals.
+ * Never for a bot, whoever asks: stored passwords, and RightThere with its own approvals, because a
+ * bot could press Allow there (decision 95).
  */
-const FILES = [
-  "rightthere|node|claude|codex",
+const KEPT = ["rightthere", "1password.*|bitwarden|keepass.*|lastpass|dashlane|keychain access"];
+const KEPT_TOO = ["passwords|credentialmanager|protonpass|proton pass|nordpass|credential manager"];
+/**
+ * Programs that run whatever is typed or opened in them. A bot may open and read them, and the owner
+ * is asked about each change, because no name of a button says what a command does.
+ */
+const COMMANDS = [
+  "node|claude|codex",
   "cmd|powershell|powershell_ise|pwsh|windowsterminal|wt|conhost|openconsole|wsl|bash|sh|zsh|mintty|git-.*",
   "python.*|pyw?|idle|wscript|cscript|mshta|rundll32|regsvr32|msiexec|installer|java|javaw|docker desktop",
   "terminal|iterm2?|warp|alacritty|kitty|ghostty|hyper|wezterm.*|putty|tabby",
-  "explorer|finder|taskmgr|regedit|mmc|control|systemsettings|system settings|system preferences|activity monitor|msconfig|services|applicationframehost|script editor|automator|shortcuts",
-  "chrome|google chrome|msedge|microsoft edge|firefox|brave|brave browser|opera|vivaldi|arc|safari|chromium|zen|tor browser",
+  "taskmgr|regedit|mmc|activity monitor|msconfig|services|script editor|automator|shortcuts",
   "code|visual studio code|cursor|windsurf|zed|devenv|xcode|idea64|intellij idea|pycharm64|pycharm|webstorm64|webstorm|sublime_text|sublime text|notepad\\+\\+",
-  "1password.*|bitwarden|keepass.*|lastpass|dashlane|keychain access|passwords|credentialmanager|protonpass|proton pass|nordpass",
-];
-/** As the Start menu and the Applications folder call them. */
-const ENTRIES = [
+  "windows command processor|windows terminal.*",
   "command prompt|windows powershell.*|developer (command|powershell).*|.* command prompt|git (bash|cmd|gui)|node\\.js.*|python .*|idle .*|anaconda.*",
-  "file explorer|settings|control panel|windows tools|run|registry editor|task manager|task scheduler|services|computer management|event viewer|local security policy|system configuration|component services|system information|windows security|recovery drive|remote desktop.*|quick assist|odbc.*|iscsi.*|print management|steps recorder|uninstall.*|install .*|.*(setup|installer)",
+  "run|registry editor|task manager|task scheduler|computer management|local security policy|system configuration|component services|remote desktop.*|quick assist|uninstall.*|install .*|.*(setup|installer)",
 ];
 const whole = (words: string[]) => new RegExp(`^(${words.join("|")})$`, "i");
-const BLOCKED = whole(["electron", ...FILES, ...ENTRIES]);
-/**
- * For the names inside a file. Not "electron", which many ordinary apps still carry there, and not
- * the words of the Start menu, which are descriptions. These are what makers give the same files.
- */
-const BLOCKED_INSIDE = whole([
-  ...FILES,
-  "windows command processor|windows terminal.*|(chrome|msedge|brave|vivaldi|opera)_exe",
-]);
+const BLOCKED = whole([...KEPT, ...KEPT_TOO]);
+const CAREFUL = whole(COMMANDS);
 const BLOCKED_SIGNERS = /\b(1password|agilebits|bitwarden|lastpass|dashlane|nordpass)\b/i;
 const BLOCKED_BUNDLES = new RegExp(
   `^(${[
-    "com\\.apple\\.(terminal|finder|safari(technologypreview)?|systempreferences|systemsettings|activitymonitor|scripteditor2|automator|shortcuts|keychainaccess|passwords|installer|dt\\.xcode)",
-    "com\\.googlecode\\.iterm2|dev\\.warp\\..*|org\\.alacritty|io\\.alacritty|net\\.kovidgoyal\\.kitty|com\\.mitchellh\\.ghostty|co\\.zeit\\.hyper|com\\.github\\.wez\\.wezterm|org\\.tabby",
-    "com\\.google\\.chrome(\\.(beta|dev|canary|for\\.testing))?|org\\.chromium\\.chromium|com\\.microsoft\\.edgemac(\\..*)?|org\\.mozilla\\..*|com\\.brave\\.browser(\\.(beta|nightly))?|com\\.operasoftware\\..*|com\\.vivaldi\\.vivaldi|company\\.thebrowser\\..*|app\\.zen-browser\\.zen|org\\.torproject\\.torbrowser",
-    "com\\.microsoft\\.vscode(insiders)?|com\\.visualstudio\\.code\\.oss|com\\.exafunction\\.windsurf|dev\\.zed\\..*|com\\.jetbrains\\..*|com\\.sublimetext\\..*",
+    "app\\.rightthere\\..*|com\\.apple\\.(keychainaccess|passwords)",
     "com\\.1password\\..*|com\\.agilebits\\..*|com\\.bitwarden\\..*|org\\.keepassx.*|com\\.lastpass\\..*|com\\.dashlane\\..*|me\\.proton\\.pass\\..*|com\\.nordpass\\..*",
+  ].join("|")})$`,
+  "i",
+);
+const CAREFUL_BUNDLES = new RegExp(
+  `^(${[
+    "com\\.apple\\.(terminal|activitymonitor|scripteditor2|automator|shortcuts|installer|dt\\.xcode)",
+    "com\\.googlecode\\.iterm2|dev\\.warp\\..*|org\\.alacritty|io\\.alacritty|net\\.kovidgoyal\\.kitty|com\\.mitchellh\\.ghostty|co\\.zeit\\.hyper|com\\.github\\.wez\\.wezterm|org\\.tabby",
+    "com\\.microsoft\\.vscode(insiders)?|com\\.visualstudio\\.code\\.oss|com\\.exafunction\\.windsurf|dev\\.zed\\..*|com\\.jetbrains\\..*|com\\.sublimetext\\..*",
     "org\\.python\\..*|com\\.docker\\.docker|com\\.anthropic\\..*|com\\.openai\\.codex",
   ].join("|")})$`,
   "i",
@@ -64,13 +64,21 @@ const BLOCKED_BUNDLES = new RegExp(
 export const nameOf = (path: string) => bare(win32.basename(path));
 const bare = (name: string) => name.trim().replace(/(\.mui|\.exe|\.app)+$/i, "");
 
+const isOne = (one: Program, list: RegExp, bundles: RegExp) =>
+  list.test(nameOf(one.path)) ||
+  (one.names ?? []).some((name) => list.test(bare(name))) ||
+  (!!one.bundle && bundles.test(one.bundle.trim()));
+
 /** Whether no bot may touch this program, whatever it is called now. */
-export const isBlocked = ({ path, names = [], signer, bundle }: Program): boolean =>
-  BLOCKED.test(nameOf(path)) ||
-  path.toLowerCase() === process.execPath.toLowerCase() ||
-  names.some((name) => BLOCKED_INSIDE.test(bare(name))) ||
-  (!!signer && BLOCKED_SIGNERS.test(signer)) ||
-  (!!bundle && BLOCKED_BUNDLES.test(bundle.trim()));
+export const isBlocked = (one: Program): boolean =>
+  isOne(one, BLOCKED, BLOCKED_BUNDLES) ||
+  // RightThere while it is being developed. Inside a file this name says nothing: many apps carry it.
+  /^electron$/i.test(nameOf(one.path)) ||
+  one.path.toLowerCase() === process.execPath.toLowerCase() ||
+  (!!one.signer && BLOCKED_SIGNERS.test(one.signer));
+
+/** Whether the owner is asked about every change in this program. */
+export const runsCommands = (one: Program): boolean => isOne(one, CAREFUL, CAREFUL_BUNDLES);
 
 /** "CalculatorApp" and "Microsoft.WindowsCalculator" as separate words in small letters. */
 const words = (text: string) =>

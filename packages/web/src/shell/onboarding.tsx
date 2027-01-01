@@ -5,6 +5,7 @@ import { CreateBotDialog } from "../bots/create-bot-dialog.tsx";
 import { READY_BOTS } from "../bots/ready-bots.ts";
 import { useEngines } from "../lib/api.ts";
 import { EngineRows } from "../settings/engines.tsx";
+import { MacAccessGroup } from "../settings/mac-access.tsx";
 import { Button } from "../ui/button.tsx";
 import { openThread } from "./route.ts";
 import { Welcome } from "./welcome.tsx";
@@ -35,6 +36,9 @@ export function Onboarding() {
         </p>
         <div className="mt-6">
           <EngineRows short />
+        </div>
+        <div className="mt-6 empty:hidden">
+          <MacAccessGroup onlyMissing />
         </div>
         <div className="mt-6">
           <Button size="lg" className="w-full" disabled={!ready} onClick={() => setCreating(true)}>

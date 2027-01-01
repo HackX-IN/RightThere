@@ -3,10 +3,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { Apps, type AskApps, neverOf } from "../src/apps.ts";
-import { STEPS_SYSTEM } from "../src/auto.ts";
-import { isBlocked, neverUsed } from "../src/programs.ts";
+import { REVIEW_SYSTEM, STEPS_SYSTEM } from "../src/auto.ts";
+import { isBlocked, neverUsed, runsCommands } from "../src/programs.ts";
 import { addBuiltins } from "../src/tool-settings.ts";
-import { judgeSteps, type Script, start } from "./helpers.ts";
+import { judgeAction, judgeSteps, type Script, start } from "./helpers.ts";
 
 const folder = mkdtempSync(join(tmpdir(), "rightthere-apps-"));
 const notes = join(folder, "Notes.exe");
@@ -23,7 +23,7 @@ const askApps: AskApps = async (request) => {
       windows: [
         { id: "1", title: "Shopping list", path: notes },
         { id: "2", title: "Secret letter", path: mail },
-        { id: "3", title: "Bank", path: "C:\\Program Files\\Google\\Chrome\\chrome.exe" },
+        { id: "3", title: "Bank", path: "C:\\Program Files\\Bitwarden\\Bitwarden.exe" },
       ],
     };
   }
@@ -42,7 +42,7 @@ const askApps: AskApps = async (request) => {
       programs: [
         { name: "Calculator", id: "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App" },
         { name: "Command Prompt", id: "{1AC14E77}\\cmd.exe" },
-        { name: "My Tool", id: "C:\\Windows\\System32\\cmd.exe" },
+        { name: "My Tool", id: "C:\\x\\KeePass.exe" },
       ],
     };
   }
@@ -56,30 +56,42 @@ const world = () => ({
 });
 
 describe("programs on this computer", () => {
-  it("refuses a terminal before the owner is asked", () => {
+  it("refuses a password manager before the owner is asked", () => {
     const apps = new Apps(askApps);
-    expect(apps.refusal("open", { program: "Command Prompt" })).toContain("may not use");
+    expect(apps.refusal("open", { program: "Bitwarden" })).toContain("may not use");
     expect(apps.refusal("open", { program: "Calculator" })).toBeUndefined();
   });
 
-  it("shows what is open, but never a browser, terminal or RightThere itself", async () => {
+  it("shows what is open, but never a password manager or RightThere itself", async () => {
     const { apps } = world();
     const { text } = await apps.call("windows", {});
     expect(text.split("\n")).toEqual(['1 Notes: "Shopping list"', '2 Mail: "Secret letter"']);
     for (const path of [
-      "C:\\Windows\\System32\\cmd.exe",
-      "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\PowerShell.EXE",
-      "C:\\Windows\\explorer.exe",
-      "C:\\Windows\\System32\\mshta.exe",
-      "C:\\Windows\\System32\\msiexec.exe",
-      "C:\\Python314\\pythonw.exe",
       "C:\\Program Files\\1Password\\1Password.exe",
+      "/System/Applications/Passwords.app",
       "C:\\Apps\\RightThere.exe",
-      "/System/Applications/Utilities/Terminal.app",
-      "/Applications/Google Chrome.app",
       process.execPath,
     ]) {
       expect(isBlocked({ path }), path).toBe(true);
+    }
+    for (const path of [
+      "/Applications/Google Chrome.app",
+      "/System/Applications/System Settings.app",
+      "C:\\Windows\\explorer.exe",
+    ]) {
+      expect(isBlocked({ path }), path).toBe(false);
+      expect(runsCommands({ path }), path).toBe(false);
+    }
+    for (const path of [
+      "C:\\Windows\\System32\\cmd.exe",
+      "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\PowerShell.EXE",
+      "C:\\Windows\\System32\\mshta.exe",
+      "C:\\Python314\\pythonw.exe",
+      "/System/Applications/Utilities/Terminal.app",
+      "/Applications/Visual Studio Code.app",
+    ]) {
+      expect(isBlocked({ path }), path).toBe(false);
+      expect(runsCommands({ path }), path).toBe(true);
     }
   });
 
@@ -93,12 +105,10 @@ describe("programs on this computer", () => {
     expect(asked.at(-1)).toMatchObject({ action: "click", allowed: [notes, mail] });
   });
 
-  it("opens a program by its name, and never a terminal under any name", async () => {
+  it("opens a program by its name, and never a password manager under any name", async () => {
     const { apps } = world();
     expect((await apps.call("open", { program: "calculator" })).text).toContain("is starting");
-    for (const program of ["Command Prompt", "My Tool"]) {
-      await expect(apps.call("open", { program }), program).rejects.toThrow(/may not use/);
-    }
+    await expect(apps.call("open", { program: "My Tool" })).rejects.toThrow(/may not use/);
     await expect(apps.call("open", { program: "Calc" })).rejects.toThrow(/Close ones: Calculator/);
   });
 
@@ -188,13 +198,18 @@ describe("what a program is, whatever it is called", () => {
     signer: "CN=Microsoft Windows",
   };
   it.each([
-    ["a renamed command prompt", cmd],
+    ["a command prompt", cmd],
     ["one that kept only its description", { ...cmd, names: ["Windows Command Processor"] }],
-    ["a renamed browser", { path: "C:\\x\\notes.exe", names: ["chrome.exe", "chrome_exe"] }],
-    ["a renamed password manager", { path: "C:\\x\\a.exe", signer: "CN=1Password, O=1Password" }],
-    ["a renamed Terminal", { path: "/Applications/Notes.app", bundle: "com.apple.Terminal" }],
-    ["a renamed iTerm", { path: "/Applications/Notes.app", bundle: "com.googlecode.iterm2" }],
-  ])("refuses %s", (_what, program) => {
+    ["Terminal", { path: "/Applications/Notes.app", bundle: "com.apple.Terminal" }],
+    ["iTerm", { path: "/Applications/Notes.app", bundle: "com.googlecode.iterm2" }],
+  ])("knows a renamed program that runs commands: %s", (_what, program) => {
+    expect(runsCommands(program)).toBe(true);
+  });
+
+  it.each([
+    ["a password manager", { path: "C:\\x\\a.exe", signer: "CN=1Password, O=1Password" }],
+    ["RightThere", { path: "/Applications/Notes.app", bundle: "app.rightthere.desktop" }],
+  ])("refuses %s under another name", (_what, program) => {
     expect(isBlocked(program)).toBe(true);
   });
 
@@ -205,6 +220,7 @@ describe("what a program is, whatever it is called", () => {
     ["one that says nothing about itself", { path: "C:\\x\\ledger.exe", names: [], signer: "" }],
   ])("still offers %s", (_what, program) => {
     expect(isBlocked(program)).toBe(false);
+    expect(runsCommands(program)).toBe(false);
   });
 
   const store =
@@ -342,7 +358,7 @@ describe("the owner's list of programs that a bot may never use", () => {
       request.action === "startable"
         ? { programs: [{ name: "Notes", id: "C:\\x\\notes.exe" }] }
         : request.action === "identify"
-          ? { program: { path: "C:\\x\\notes.exe", names: ["Cmd.Exe", "cmd"] } }
+          ? { program: { path: "C:\\x\\notes.exe", names: ["KeePass.exe"] } }
           : { windows: [] };
     const begun: string[] = [];
     const apps = new Apps(renamed, async (id) => void begun.push(id));
@@ -377,7 +393,10 @@ describe("the owner's list of programs that a bot may never use", () => {
 
   it("offers the owner the programs of the system, without those no bot may use", async () => {
     const { api } = await bot([]);
-    expect((await api.tools.installed()).map(({ name }) => name)).toEqual(["Calculator"]);
+    expect((await api.tools.installed()).map(({ name }) => name)).toEqual([
+      "Calculator",
+      "Command Prompt",
+    ]);
   });
 });
 
@@ -395,6 +414,8 @@ describe("a program that the owner allowed for a task", () => {
       careless?: boolean;
       judge?: "silent" | "chatty";
       twins?: boolean;
+      smart?: boolean;
+      terminal?: boolean;
       afterRead?: () => unknown;
     } = {},
   ) {
@@ -404,7 +425,11 @@ describe("a program that the owner allowed for a task", () => {
       if (request.action === "windows") {
         return {
           windows: [
-            { id: "7", title: "Calculator", path: `${store}\\CalculatorApp.exe` },
+            {
+              id: "7",
+              title: "Calculator",
+              path: options.terminal ? "C:\\x\\cmd.exe" : `${store}\\CalculatorApp.exe`,
+            },
             { id: "8", title: "Secret letter", path: mail },
             ...(options.twins
               ? [{ id: "9", title: "Secret letter", path: "C:\\x\\other.exe" }]
@@ -434,6 +459,7 @@ describe("a program that the owner allowed for a task", () => {
     const answers: string[] = [];
     let judged = 0;
     const script: Script = async function* (request) {
+      if (request.system === REVIEW_SYSTEM) return yield judgeAction(request.prompt);
       if (request.system === STEPS_SYSTEM) {
         judged++;
         if (options.judge === "silent") throw new Error("The model is not there.");
@@ -454,6 +480,7 @@ describe("a program that the owner allowed for a task", () => {
       (id) => neverOf(made.db, id),
     );
     const botId = await made.addBot("Kit");
+    if (options.smart) await made.api.bots.setPermission({ id: botId, permission: "smart" });
     await addBuiltins(made.db, made.toolbox, ["apps"]);
     const [source] = await made.api.tools.list();
     await made.api.tools.setBot({ id: source?.id ?? "", botId, on: true });
@@ -496,13 +523,62 @@ describe("a program that the owner allowed for a task", () => {
     expect(await world.cards()).toMatchObject([
       { tool: "click", input: { name: "Send result" }, forProgram: false },
     ]);
-    // One answer served all the presses. The others are the exam, which is asked twice.
-    expect(world.judged()).toBe(9);
+    // One answer served all the presses, and a second look came before the card. The others are the
+    // exam, which is asked twice.
+    expect(world.judged()).toBe(10);
     expect(world.answers[1]).toContain("Calculator");
     expect(world.answers[1]).not.toContain("Secret letter");
     expect((await world.api.audit.list({})).some(({ by }) => by === "owner, for this task")).toBe(
       true,
     );
+  });
+
+  it("knows a part by its name when the bot mixes up the numbers, and never asks about one that is not there", async () => {
+    const world = await task(
+      [[open, ...see, press("1.2", "Six"), press("1.0", "No such button")]],
+      { smart: true },
+    );
+    await world.say();
+    expect(world.acts).toEqual(["Six"]);
+    expect(await world.cards()).toEqual([]);
+    expect(world.answers.at(-1)).toContain("There is no such part");
+  });
+
+  it("needs no card on Auto for what the owner asked for, and still asks before it sends", async () => {
+    const world = await task(
+      [
+        [
+          open,
+          ...see,
+          press("1.0", "Six"),
+          press("1.1", "Multiply by"),
+          press("1.0", "Six"),
+          press("1.2", "Send result"),
+          press("1.2", "Send result"),
+        ],
+      ],
+      { smart: true },
+    );
+    await world.say();
+    expect(world.acts).toEqual(["Six", "Multiply by", "Six"]);
+    expect(await world.cards()).toMatchObject([{ tool: "click", input: { name: "Send result" } }]);
+    // One card stands for one press, and the bot has to know that.
+    expect(world.answers.at(-1)).toContain("this second one was not added");
+  });
+
+  it("asks on Auto when no model can judge, for every change where commands run, and for a schedule", async () => {
+    const steps = [[open, ...see, press("1.0", "Six")]];
+    for (const options of [{ judge: "silent" }, { careless: true }, { terminal: true }] as const) {
+      const world = await task(structuredClone(steps), { smart: true, ...options });
+      await world.say();
+      expect(world.acts).toEqual([]);
+      expect(await world.cards()).toMatchObject([{ tool: "click" }]);
+    }
+    const world = await task([[open]], { smart: true });
+    const [bot] = await world.api.bots.list();
+    world.chat.startTask(world.threadId, bot?.id ?? "", "Add it up", "schedule");
+    await world.settled(world.threadId);
+    expect(await world.cards()).toMatchObject([{ tool: "open" }]);
   });
 
   it("asks for each step after a plain yes, for another program, and after the owner's next words", async () => {

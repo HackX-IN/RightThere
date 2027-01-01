@@ -112,12 +112,16 @@ const DEEDS: Record<string, string> = {
   "calendar delete_event": "delete an event from your calendar",
 };
 /** Names the program and the button, so that nobody has to open the details to know what is asked. */
-function programWords(tool: string, { program, name, title }: Record<string, unknown>) {
+function programWords(tool: string, { program, name, title, address }: Record<string, unknown>) {
   const shown = (value: unknown) =>
     typeof value === "string" && value.trim()
       ? `“${value.length > 60 ? `${value.slice(0, 60)}…` : value}”`
       : undefined;
-  if (tool === "open" && shown(program)) return `open ${shown(program)}`;
+  if (tool === "open" && shown(program)) {
+    return shown(address)
+      ? `open ${shown(address)} in ${shown(program)}`
+      : `open ${shown(program)}`;
+  }
   if (tool === "windows" && shown(program)) return `find the window of ${shown(program)}`;
   if (tool === "read" && shown(title)) return `read the window ${shown(title)}`;
   if (tool === "click" && shown(name) && shown(title))
@@ -131,6 +135,39 @@ export const deed = (source: string, tool: string, input: Record<string, unknown
   composioWords(tool, input) ??
   DEEDS[`${source} ${tool}`] ??
   readable(tool);
+
+/** More than this are folded into one line, because a task in a program takes dozens. */
+const MAX_SHOWN = 3;
+
+function AutoSteps({ steps }: { steps: Message["steps"] }) {
+  const rows = steps.map((step, index) => (
+    <p
+      // biome-ignore lint/suspicious/noArrayIndexKey: steps are only ever added at the end.
+      key={index}
+      className="mt-1.5 flex h-8 w-fit max-w-full items-center gap-2 rounded-full bg-ink/[0.035] px-3 text-body-sm text-ink-secondary shadow-[inset_0_0_0_0.5px_var(--hairline)]"
+    >
+      <Zap aria-hidden="true" className="size-3.5 shrink-0" />
+      <span className="truncate">
+        {deed(step.source, step.tool, step.input).replace(/^./, (letter) => letter.toUpperCase())}
+      </span>
+      <span className="shrink-0 text-ink-tertiary">
+        {step.status === "done" ? "Done on Auto" : "Auto tried. It did not work"}
+      </span>
+    </p>
+  ));
+  if (steps.length <= MAX_SHOWN) return rows;
+  const failed = steps.filter(({ status }) => status !== "done").length;
+  return (
+    <details className="group/auto mt-1.5 max-w-full text-body-sm text-ink-secondary">
+      <summary className="flex h-8 w-fit cursor-pointer list-none items-center gap-2 rounded-full bg-ink/[0.035] px-3 shadow-[inset_0_0_0_0.5px_var(--hairline)]">
+        <Zap aria-hidden="true" className="size-3.5 shrink-0" />
+        {steps.length} steps done on Auto{failed > 0 ? `, ${failed} did not work` : ""}
+        <ChevronDown aria-hidden="true" className="size-3.5 group-open/auto:rotate-180" />
+      </summary>
+      <div className="max-h-64 overflow-y-auto">{rows}</div>
+    </details>
+  );
+}
 
 const isMoment = (value: unknown): value is string =>
   typeof value === "string" && /^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(value);
@@ -327,25 +364,7 @@ export function Actions({ message }: { message: Message }) {
           You have answered since this was written.
         </p>
       ) : null}
-      {message.steps
-        .filter((step) => step.auto)
-        .map((step, index) => (
-          <p
-            // biome-ignore lint/suspicious/noArrayIndexKey: steps are only ever added at the end.
-            key={index}
-            className="mt-1.5 flex h-8 w-fit max-w-full items-center gap-2 rounded-full bg-ink/[0.035] px-3 text-body-sm text-ink-secondary shadow-[inset_0_0_0_0.5px_var(--hairline)]"
-          >
-            <Zap aria-hidden="true" className="size-3.5 shrink-0" />
-            <span className="truncate">
-              {deed(step.source, step.tool, step.input).replace(/^./, (letter) =>
-                letter.toUpperCase(),
-              )}
-            </span>
-            <span className="shrink-0 text-ink-tertiary">
-              {step.status === "done" ? "Done on Auto" : "Auto tried. It did not work"}
-            </span>
-          </p>
-        ))}
+      <AutoSteps steps={message.steps.filter((step) => step.auto)} />
       {rows}
       {settled
         .filter(({ status }) => status === "expired")

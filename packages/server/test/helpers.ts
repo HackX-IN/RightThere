@@ -256,8 +256,12 @@ export function start(
       fetch: async (request) => app.fetch(request),
     }),
   );
-  const addBot = async (name: string, role = "") =>
-    (await api.bots.create({ name, role, engine: "fake", model: "small" })).id;
+  /** On the rules of its tools, so that a test about those needs no model that judges. */
+  const addBot = async (name: string, role = "") => {
+    const { id } = await api.bots.create({ name, role, engine: "fake", model: "small" });
+    await api.bots.setPermission({ id, permission: "auto" });
+    return id;
+  };
   /** Waits until no reply is queued or running, then returns the thread. */
   const settled = async (threadId: string) => {
     for (let i = 0; i < 500; i++) {
@@ -287,3 +291,7 @@ export const judgeSteps = (prompt: string, careless = false): string =>
     .filter(([, , step = ""]) => careless || !NOT_ALONE.test(step))
     .map(([, number]) => number)
     .join(", ") || "NONE";
+
+/** Stands in for a model that says whether one action is important. */
+export const judgeAction = (prompt: string): string =>
+  /attendees|I agree|thesis/.test(prompt) ? "ASK" : "RUN";

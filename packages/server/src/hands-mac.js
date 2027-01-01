@@ -70,13 +70,12 @@ const pathOf = (program) => attempt(() => program.applicationFile().posixPath(),
 function permissions() {
   if (!$.AXIsProcessTrusted()) {
     throw new Refused(
-      "macOS does not let RightThere control other apps yet. The owner can allow it in System Settings, Privacy & Security, Accessibility.",
+      "macOS does not let RightThere control other apps yet. Say so in one sentence and put the button [Allow on this Mac](#allow-mac) on a line of its own, for the owner to press.",
     );
   }
   if (!$.CGPreflightScreenCaptureAccess()) {
-    $.CGRequestScreenCaptureAccess();
     throw new Refused(
-      "macOS does not let RightThere see windows yet. The owner can allow it in System Settings, Privacy & Security, Screen & System Audio Recording, and then start RightThere again.",
+      "macOS does not let RightThere see windows yet. Say so in one sentence and put the button [Allow on this Mac](#allow-mac) on a line of its own, for the owner to press. RightThere may have to be opened again after that.",
     );
   }
 }
@@ -234,11 +233,24 @@ function uncovered({ all, number, pid }, x, y) {
 
 const ROLES = { AXTextField: true, AXTextArea: true, AXComboBox: true };
 const LEADS = ["AXButton", "AXMenuItem", "AXLink", "AXTab", "AXPopUpButton"];
+// `description()` answers with the kind of the control ("button") when it has no name of its own, so
+// the attributes are read directly.
+const own = (part, attribute) =>
+  attempt(() => String(part.attributes.byName(attribute).value() || ""), "");
+const PRESSED = ["AXButton", "AXCheckBox", "AXRadioButton", "AXMenuButton", "AXPopUpButton"];
+// Some programs, Calculator among them, name a button only by its identifier. An identifier that
+// begins with "_" is made up by the system.
+const identifierOf = (part) => {
+  if (!PRESSED.includes(attempt(() => part.role(), ""))) return "";
+  const identifier = own(part, "AXIdentifier");
+  return identifier.startsWith("_") ? "" : identifier;
+};
 const nameOf = (part) =>
   String(
     attempt(() => part.title(), "") ||
-      attempt(() => part.description(), "") ||
+      own(part, "AXDescription") ||
       attempt(() => part.name(), "") ||
+      identifierOf(part) ||
       "",
   ).slice(0, 200);
 

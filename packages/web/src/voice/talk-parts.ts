@@ -60,6 +60,7 @@ export function talkParts(chat: () => string | undefined): TalkParts {
       api.voice.answer({ audio, token }, { signal }).catch(clear("Nothing was approved.")),
     carryOut: async (token) =>
       (await api.voice.carryOut({ token }).catch(clear("Look at the card in the chat."))).replies,
+    isHandsFree: () => preference("talk-hands-free") === "on",
     canInterrupt: () => preference("talk-over") === "on",
   };
 }

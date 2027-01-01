@@ -67,12 +67,12 @@ it("copies the data before a new version changes it, and only then", async () =>
   expect(listCopies(path)).toHaveLength(1);
 });
 
-it("gives older data a place for files, and leaves its bots as they were", async () => {
+it("gives older data a place for files, and puts its bots on Auto", async () => {
   older(`insert into threads (id, title, kind) values ('t', 'Old', 'direct');
     insert into messages (id, thread_id, author, author_name, text, status)
       values (1, 't', 'owner', 'Owner', 'Hi', 'done')`);
   const db = await openOwnData(path);
-  expect(db.select().from(bots).get()?.permission).toBe("auto");
+  expect(db.select().from(bots).get()?.permission).toBe("smart");
   const file = { messageId: 1, position: 0, name: "a.png", type: "image/png" as const, size: 2 };
   db.insert(messageFiles)
     .values({ ...file, data: Buffer.from([1, 2]) })

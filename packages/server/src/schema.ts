@@ -36,7 +36,10 @@ export const bots = sqliteTable("bots", {
   effort: text(),
   /** Another model of the same provider, for the steps in a window that the owner allowed. */
   screenModel: text(),
-  /** "ask": every tool call waits for the owner, whatever the rule of the tool says. */
+  /**
+   * "smart": only what is important waits for the owner (decision 94). "auto": the rules of the tools.
+   * "ask": every tool call waits. New bots get "smart" when they are made.
+   */
   permission: text({ enum: ["ask", "auto", "smart"] })
     .notNull()
     .default("auto"),

@@ -1,8 +1,8 @@
 import { expect, it } from "vitest";
 import { Apps, type AskApps } from "../../server/src/apps.ts";
-import { STEPS_SYSTEM } from "../../server/src/auto.ts";
+import { REVIEW_SYSTEM, STEPS_SYSTEM } from "../../server/src/auto.ts";
 import { fakeWindow } from "../../server/test/fake-window.ts";
-import { judgeSteps } from "../../server/test/helpers.ts";
+import { judgeAction, judgeSteps } from "../../server/test/helpers.ts";
 import { log, type Options, openApp, say } from "./world.ts";
 
 /** A bot that draws two lines, and whose owner can take the mouse in between. */
@@ -15,6 +15,7 @@ async function withPaint(size: Options = {}) {
   let turn = 0;
   const reply: Options["reply"] = async function* ({ tools, system, prompt }) {
     if (system === STEPS_SYSTEM) return yield judgeSteps(prompt);
+    if (system === REVIEW_SYSTEM) return yield judgeAction(prompt);
     if (++turn === 1) {
       await tools?.call("screen_use_window", { program: "Paint", reason: "Draw the box you want" });
       yield "May I?";
@@ -89,6 +90,7 @@ it("the owner allows a program once, and is asked again only before something is
   let turn = 0;
   const reply: Options["reply"] = async function* ({ tools, system, prompt }) {
     if (system === STEPS_SYSTEM) return yield judgeSteps(prompt);
+    if (system === REVIEW_SYSTEM) return yield judgeAction(prompt);
     if (++turn === 1) {
       await tools?.call("apps_windows", { program: "Counter" });
       return yield "May I?";

@@ -3,7 +3,7 @@ import type { Apps } from "./apps.ts";
 import type { Control } from "./control.ts";
 import { labelInput, POINT, POINTED, type Point } from "./guide.ts";
 import type { HandsAnswer, HandsLike, HandsRequest } from "./hands.ts";
-import type { Program } from "./programs.ts";
+import { type Program, runsCommands } from "./programs.ts";
 import {
   aboutStep,
   type Bounds,
@@ -184,7 +184,7 @@ export const BATCH = "batch";
 const TOOLS: ToolInfo[] = [
   {
     name: USE_WINDOW,
-    description: `Asks the owner to let you see and use one open window with the mouse and the keyboard, for this task. Everything else here works only after that, and only in this window, for ${MAX_SCREEN_STEPS} steps or ${SCREEN_MINUTES} minutes. Use it only when no connected app, not the browser and not the tools for programs can do the task. Web browsers, terminals, settings and password managers are never allowed.`,
+    description: `Lets you see and use one open window with the mouse and the keyboard, for this task. The owner may be asked first. Everything else here works only after that, and only in this window, for ${MAX_SCREEN_STEPS} steps or ${SCREEN_MINUTES} minutes. Use it only when no connected app, not the browser and not the tools for programs can do the task. Every program can be used, except password managers and RightThere itself.`,
     inputSchema: schema(
       {
         program: { type: "string", minLength: 1, maxLength: 200, description: "Such as Paint." },
@@ -358,10 +358,15 @@ export class Screen implements ToolSource {
       const task = { threadId, botId, bot: this.#nameOf(botId) };
       await this.#control.act(task, (now) => this.#ask(grant, { action: "front" }, now), signal);
     }
-    const { ask, target, about } = await this.#check(grant, tool, input, signal);
+    const { ask: matters, target, about } = await this.#check(grant, tool, input, signal);
     const around = grant.title;
+    // No name of a button says what a command does, so the owner sees each step.
+    const commands = runsCommands(grant.program);
+    const ask = matters || commands;
     return {
-      ...(ask && about && { steps: { key: `${around} ${about}`, around, all: [about], at: 0 } }),
+      ...(ask &&
+        about &&
+        !commands && { steps: { key: `${around} ${about}`, around, all: [about], at: 0 } }),
       input: { ...input, ...(target && { target }), window: grant.title },
       needs: ask ? "ask" : "act",
       grant: grant.window,

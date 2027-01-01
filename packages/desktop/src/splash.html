@@ -27,6 +27,9 @@
       p { margin: 0; }
       .name { margin-top: 20px; font-size: 22px; font-weight: 600; letter-spacing: -0.02em; }
       .line { margin-top: 4px; font-size: 14px; opacity: 0.6; }
+      /* Only on a Mac, and only when the start takes long: then the system's question is the likely reason. */
+      .wait { display: none; max-width: 380px; margin-top: 28px; text-align: center; font-size: 14px; line-height: 1.5; }
+      .wait:target { display: block; animation: splash-rise 420ms 5s both; }
       .dots { display: flex; gap: 6px; margin-top: 28px; }
       .dots i { width: 6px; height: 6px; border-radius: 50%; background: currentcolor; opacity: 0.25; animation: dot 1s ease-in-out infinite; }
       .dots i:nth-child(2) { animation-delay: 140ms; }
@@ -41,7 +44,7 @@
       @keyframes splash-blink { 0%, 92%, 100% { transform: scaleY(1); } 95% { transform: scaleY(0.1); } }
       @keyframes splash-rise { from { opacity: 0; transform: translateY(8px); } }
       @media (prefers-reduced-motion: reduce) {
-        body > *, .splash-bob, .splash-eyes, .splash-shadow, .dots i { animation: none; }
+        body > *:not(.wait), .splash-bob, .splash-eyes, .splash-shadow, .dots i { animation: none; }
       }
     </style>
   </head>
@@ -63,5 +66,6 @@
     <p class="name">RightThere</p>
     <p class="line">I'm there, for anything.</p>
     <div class="dots" role="status" aria-label="Starting"><i></i><i></i><i></i></div>
+    <p class="wait" id="mac">macOS may be asking whether RightThere may use its key in your keychain. Choose <b>Always Allow</b>, and it does not ask again.</p>
   </body>
 </html>

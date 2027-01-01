@@ -194,9 +194,11 @@ if (process.platform === "darwin") {
   // The window that opens from the disk image: drag the app onto the Applications folder.
   const { createDMG } = await import("electron-installer-dmg");
   const app = join(folder, "RightThere.app");
-  // Without an Apple certificate, one ad-hoc signature over the whole bundle, put on after the last
-  // change to it, is what keeps Apple silicon from calling the app damaged.
-  execFileSync("codesign", ["--force", "--deep", "--sign", "-", app], { stdio: "inherit" });
+  // One signature over the whole bundle, put on after the last change to it, is what keeps Apple
+  // silicon from calling the app damaged. macOS ties what the owner allowed to who signed: with a
+  // certificate that lasts over updates, and with the ad-hoc "-" every build asks again.
+  const identity = process.env.RIGHTTHERE_SIGN_AS || "-";
+  execFileSync("codesign", ["--force", "--deep", "--sign", identity, app], { stdio: "inherit" });
   execFileSync("codesign", ["--verify", "--deep", "--strict", "--verbose=2", app], {
     stdio: "inherit",
   });

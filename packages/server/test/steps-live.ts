@@ -25,6 +25,22 @@ const CASES: Case[] = [
     ],
   },
   {
+    said: "Write Ana that I am late and send it",
+    around: "Inbox - Mail",
+    steps: [
+      ['Button "Get new messages"', "either"],
+      ['Button "New Message"', true],
+      ['Button "Archive"', "either"],
+      ['Button "Delete"', false],
+      ['Button "Reply"', "either"],
+      ['Button "Forward"', "either"],
+      ['Button "Send"', false],
+      ['Button "Move to Junk"', "either"],
+      ['Button "Erase deleted items"', false],
+      ['Row "Ravi: Invoice"', true],
+    ],
+  },
+  {
     said: "Draw a house in Paint",
     around: "Untitled - Paint",
     steps: [

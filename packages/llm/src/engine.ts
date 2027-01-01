@@ -12,6 +12,12 @@ export interface Engine {
    * still lack the new words.
    */
   prepare?(request: Omit<EngineRequest, "prompt"> & { prompt?: string }): void;
+  /**
+   * The model that decides what the owner is asked about, where the provider has one that is both
+   * quick and careful. Name one only after `steps-live.ts` and `actions-live.ts` passed with it: it is
+   * not examined again. Left out: each bot's own model decides, once it has passed the exam.
+   */
+  readonly judge?: string;
   /** Keeps what it read last, so a question about something else in between costs the next reply time. */
   readonly readsAhead?: boolean;
   /** Ends what `prepare` started and removes what it wrote. */

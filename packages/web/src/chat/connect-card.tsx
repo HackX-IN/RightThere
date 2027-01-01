@@ -6,6 +6,7 @@ import { api, errorText, useBots, useSave, useThreads, useTools } from "../lib/a
 import { useBotAccount } from "../settings/bot-account.ts";
 import { useAccounts } from "../settings/composio.tsx";
 import { openLater, useConnect, WAITING_TEXT } from "../settings/connect.ts";
+import { useMacAccess } from "../settings/mac-access.tsx";
 import { useOpenThreadId } from "../shell/route.ts";
 import { AppLogo } from "../ui/app-logo.tsx";
 import { Button } from "../ui/button.tsx";
@@ -13,13 +14,15 @@ import { Button } from "../ui/button.tsx";
 type Offer =
   | { kind: "composio"; app?: (typeof COMPOSIO_APPS)[number] }
   | { kind: "account"; app: (typeof COMPOSIO_APPS)[number] }
-  | { kind: "meeting" };
+  | { kind: "meeting" }
+  | { kind: "mac" };
 
 /**
  * What a bot's link such as `#connect-gmail` or `#setup-meet` offers. Only these few exact links
  * make a card, and the card only ever shows our own words.
  */
 export function offerOf(href: string): Offer | undefined {
+  if (href === "#allow-mac") return { kind: "mac" };
   if (href === "#setup-meet") return { kind: "meeting" };
   if (href === `#connect-${COMPOSIO.id}`) return { kind: "composio" };
   const chosen = COMPOSIO_APPS.find(({ slug }) => href === `#account-${slug}`);
@@ -32,7 +35,45 @@ export function offerOf(href: string): Offer | undefined {
 
 export function OfferCard({ offer }: { offer: Offer }) {
   if (offer.kind === "account") return <AccountCard app={offer.app} />;
+  if (offer.kind === "mac") return <MacCard />;
   return offer.kind === "meeting" ? <MeetingSignInCard /> : <ConnectCard app={offer.app} />;
+}
+
+const MAC_NAMES = {
+  microphone: "the microphone",
+  accessibility: "using your programs",
+  screen: "seeing your screen",
+} as const;
+
+/** What macOS still has to allow, one after the other, without a visit to the settings. */
+function MacCard() {
+  const { access, ask } = useMacAccess();
+  const missing = access && (["accessibility", "screen"] as const).find((kind) => !access[kind]);
+  return (
+    <span className="connect-card">
+      <span className="flex items-center gap-3">
+        <span className="min-w-0 flex-1">
+          <span className="block text-body font-medium text-ink">
+            {missing ? `Allow ${MAC_NAMES[missing]}` : "Your Mac allows this"}
+          </span>
+          <span className="block text-body-sm text-ink-secondary">
+            {missing
+              ? "Switch RightThere on in the window that opens. You do this once."
+              : access
+                ? "Ready. Ask me again."
+                : "Open RightThere on the Mac itself to allow it."}
+          </span>
+        </span>
+        {missing ? (
+          <Button size="sm" disabled={ask.isPending} onClick={() => ask.mutate(missing)}>
+            Allow
+          </Button>
+        ) : access ? (
+          <Check aria-label="Allowed" className="size-4 shrink-0 text-success" />
+        ) : null}
+      </span>
+    </span>
+  );
 }
 
 /** Adds the Google account that the bots join meetings with, without a visit to the settings. */

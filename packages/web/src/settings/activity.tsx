@@ -12,7 +12,7 @@ import { SettingsCard, SettingsGroup, SettingsRow } from "./rows.tsx";
 type Entry = Awaited<ReturnType<typeof api.audit.list>>[number];
 
 const DECISIONS: Record<Entry["decision"], string> = {
-  allowed: "Allowed by your rule",
+  allowed: "Allowed",
   auto: "Auto allowed it",
   asked: "Asked you",
   approved: "You approved",
@@ -28,7 +28,10 @@ const RESULTS: Record<Entry["result"], { text: string; dot: string } | null> = {
 };
 
 const decided = ({ decision, by }: Entry) => {
-  if (decision === "allowed" && by.startsWith("owner, ")) return "You allowed it for this task";
+  if (decision === "allowed" && /^owner, .*(for this task|the window)$/.test(by)) {
+    return "You allowed it for this task";
+  }
+  if (by === "owner, who gave the link") return "You gave the link";
   return `${DECISIONS[decision]}${/^owner, (in|by) /.test(by) ? by.slice("owner,".length) : ""}`;
 };
 

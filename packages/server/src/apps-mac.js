@@ -1,7 +1,8 @@
 // Reads and uses the windows of other programs through the accessibility interface of macOS. Run by
 // `osascript -l JavaScript`. One request comes in as JSON on standard input, one answer goes out.
 // It never moves the mouse or types keys, so it cannot hit a window that the owner did not mean.
-ObjC.import("Foundation");
+ObjC.import("AppKit");
+ObjC.import("ApplicationServices");
 ObjC.import("CoreGraphics");
 
 const MAX_PARTS = 700;
@@ -21,34 +22,109 @@ const attempt = (read, otherwise) => {
 };
 class Refused extends Error {}
 
-const system = Application("System Events");
-const pathOf = (program) => attempt(() => program.applicationFile().posixPath(), "");
+// Asked directly and not through System Events, which answers every property of every part with a
+// message of its own: a window of 30 parts took 9 seconds that way, and takes a tenth of one this way.
+const MAX_MS = 8_000;
+const began = Date.now();
 
-function listWindows() {
+const plain = (value) =>
+  ["string", "number", "boolean"].includes(typeof value) ? value : undefined;
+function raw(element, attribute) {
+  const found = Ref();
+  const failed = $.AXUIElementCopyAttributeValue(element, $(attribute), found);
+  return failed === 0 ? ObjC.castRefToObject(found[0]) : undefined;
+}
+const get = (element, attribute) =>
+  attempt(() => plain(ObjC.deepUnwrap(raw(element, attribute))), undefined);
+const words = (element, attribute) => String(get(element, attribute) ?? "");
+function list(element, attribute) {
+  const found = raw(element, attribute);
+  return attempt(
+    () => Array.from({ length: Number(found.count) }, (_, at) => found.objectAtIndex(at)),
+    [],
+  );
+}
+function canSet(element, attribute) {
+  const can = Ref();
+  return $.AXUIElementIsAttributeSettable(element, $(attribute), can) === 0 && Boolean(can[0]);
+}
+
+const pathOf = (program) =>
+  attempt(() => ObjC.unwrap(program.bundleURL.path), "") ||
+  attempt(() => ObjC.unwrap(program.executableURL.path), "") ||
+  "";
+
+function windowsOf(pid) {
+  const program = $.AXUIElementCreateApplication(pid);
+  // A program that hangs must not hold up all the others.
+  $.AXUIElementSetMessagingTimeout(program, 2);
+  return list(program, "AXWindows");
+}
+
+/** A window without a title, as System Settings has for a moment, goes by the name of its program. */
+const titleOf = (window, path) =>
+  words(window, "AXTitle") ||
+  path
+    .split("/")
+    .pop()
+    .replace(/\.app$/, "");
+
+/** With `only`, the windows of that one program. */
+function listWindows(only) {
   const found = [];
-  for (const program of system.applicationProcesses.whose({ backgroundOnly: false })()) {
+  // Asking a program that has no window at all can take a second, and most have none. 0: also those
+  // that are hidden, minimized or on another desktop.
+  const all = ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo(0, 0))) || [];
+  const owners = new Set(all.map(({ kCGWindowOwnerPID }) => kCGWindowOwnerPID));
+  const running = $.NSWorkspace.sharedWorkspace.runningApplications;
+  for (let at = 0; at < Number(running.count); at++) {
+    const program = running.objectAtIndex(at);
+    const pid = Number(program.processIdentifier);
+    if (only ? pid !== Number(only) : !owners.has(pid)) continue;
     const path = pathOf(program);
-    if (!path) continue;
-    const id = program.unixId();
-    const bundle = attempt(() => program.bundleIdentifier(), "");
-    for (const window of attempt(() => program.windows(), [])) {
-      const title = attempt(() => window.name(), "");
-      if (title) found.push({ id: String(id), title, path, bundle });
+    // 2: it can never have a window.
+    if (!path || Number(program.activationPolicy) === 2) continue;
+    const bundle = attempt(() => ObjC.unwrap(program.bundleIdentifier), "") || "";
+    for (const window of windowsOf(pid)) {
+      // Tooltips and the like are windows too, and nothing in them can be used.
+      if (words(window, "AXRole") !== "AXWindow") continue;
+      found.push({ id: String(pid), title: titleOf(window, path), path, bundle });
     }
   }
   return found;
 }
 
-function findWindow({ window: id, title, allowed }) {
-  const program = attempt(
-    () => system.applicationProcesses.whose({ unixId: Number(id) })()[0],
-    undefined,
+const YES = $.NSNumber.numberWithBool(true);
+const isChrome = (program) =>
+  /^(com\.google\.Chrome|org\.chromium|com\.microsoft\.edgemac|com\.brave|com\.vivaldi|com\.operasoftware|company\.thebrowser)/.test(
+    attempt(() => ObjC.unwrap(program.bundleIdentifier), "") || "",
   );
-  if (!program) throw new Refused("This window is closed. List the windows again.");
-  if (!allowed.includes(pathOf(program))) {
+
+/** The page of a browser comes a moment after it was asked for the first time. */
+function readPage(window, id) {
+  const program = $.NSRunningApplication.runningApplicationWithProcessIdentifier(Number(id));
+  let found = read(window);
+  while (isChrome(program) && !hasPage(found) && Date.now() - began < 4_000) {
+    $.NSThread.sleepForTimeInterval(0.3);
+    found = read(window);
+  }
+  return found;
+}
+const hasPage = ({ parts }) =>
+  parts.some(({ kind }, at) => kind === "WebArea" && parts[at + 1]?.ref.startsWith(parts[at].ref));
+
+function findWindow({ window: id, title, allowed }) {
+  const program = $.NSRunningApplication.runningApplicationWithProcessIdentifier(Number(id));
+  const path = pathOf(program);
+  if (!path) throw new Refused("This window is closed. List the windows again.");
+  if (!allowed.includes(path)) {
     throw new Refused("The owner has not allowed the program of this window.");
   }
-  const same = program.windows().filter((window) => attempt(() => window.name(), "") === title);
+  // Programs made with Electron, and browsers made from Chrome, show their pages only after this.
+  const whole = $.AXUIElementCreateApplication(Number(id));
+  $.AXUIElementSetAttributeValue(whole, $("AXManualAccessibility"), YES);
+  if (isChrome(program)) $.AXUIElementSetAttributeValue(whole, $("AXEnhancedUserInterface"), YES);
+  const same = windowsOf(Number(id)).filter((window) => titleOf(window, path) === title);
   if (same.length === 0) {
     throw new Refused("The title of this window has changed. List the windows again.");
   }
@@ -56,69 +132,87 @@ function findWindow({ window: id, title, allowed }) {
   return same[0];
 }
 
-const isSecret = (part) => attempt(() => part.subrole(), "") === "AXSecureTextField";
+const isSecret = (part) => words(part, "AXSubrole") === "AXSecureTextField";
+const isOff = (part) => get(part, "AXEnabled") === false;
+const PRESSED = ["AXButton", "AXCheckBox", "AXRadioButton", "AXMenuButton", "AXPopUpButton"];
+// Some programs name a button only by its identifier. One that begins with "_" is made up by the system.
+const identifierOf = (part) => {
+  if (!PRESSED.includes(words(part, "AXRole"))) return "";
+  const identifier = words(part, "AXIdentifier");
+  return identifier.startsWith("_") ? "" : identifier;
+};
 const nameOf = (part) =>
   isSecret(part)
     ? "Password"
-    : String(
-        attempt(() => part.title(), "") ||
-          attempt(() => part.description(), "") ||
-          attempt(() => part.name(), "") ||
-          "",
-      );
+    : words(part, "AXTitle") || words(part, "AXDescription") || identifierOf(part);
 
 function read(window) {
   const parts = [];
   let more = false;
   const walk = (parent, place, depth) => {
-    attempt(() => parent.uiElements(), []).forEach((part, index) => {
-      if (parts.length >= MAX_PARTS) {
+    for (const [index, part] of list(parent, "AXChildren").entries()) {
+      if (parts.length >= MAX_PARTS || Date.now() - began > MAX_MS) {
         more = true;
         return;
       }
       const ref = [...place, index];
       const secret = isSecret(part);
-      const value = secret ? null : attempt(() => part.value(), null);
+      const value = secret ? undefined : get(part, "AXValue");
       const states = [];
       if (secret) states.push("password");
-      if (!attempt(() => part.enabled(), true)) states.push("disabled");
-      if (attempt(() => part.selected(), false)) states.push("selected");
+      if (isOff(part)) states.push("disabled");
+      if (get(part, "AXSelected") === true) states.push("selected");
       parts.push({
         ref: ref.join("."),
         depth,
-        kind: attempt(() => part.role(), "AXUnknown").replace(/^AX/, ""),
+        kind: (words(part, "AXRole") || "AXUnknown").replace(/^AX/, ""),
         name: cut(nameOf(part)),
-        value: value === null ? null : cut(String(value)),
+        value: value === undefined ? null : cut(String(value)),
         states,
       });
       if (!secret) walk(part, ref, depth + 1);
-    });
+    }
   };
   walk(window, [], 0);
   return { parts, more };
 }
 
 function findPart(window, ref, name, alsoDisabled) {
-  let part = window;
-  for (const index of ref.split(".")) {
-    part = attempt(() => part.uiElements()[Number(index)], undefined);
-    if (!part) throw new Refused("This part is gone. Read the window again.");
+  const isIt = (one) => one && nameOf(one).trim() === name.trim();
+  const places = ref.split(".").map(Number);
+  const last = places.pop();
+  let parent = window;
+  for (const index of places) {
+    parent = list(parent, "AXChildren")[index];
+    if (!parent) throw new Refused("This part is gone. Read the window again.");
   }
-  if (nameOf(part).trim() !== name.trim()) {
-    throw new Refused("This part has another name now. Read the window again.");
+  const beside = list(parent, "AXChildren");
+  let part = beside[last];
+  // A part that came or went before it moves it along. Its own name among its neighbours finds it.
+  if (!isIt(part)) {
+    const same = name.trim() ? beside.filter(isIt) : [];
+    if (same.length !== 1) {
+      throw new Refused("This part is gone or has another name now. Read the window again.");
+    }
+    part = same[0];
   }
-  if (!alsoDisabled && !attempt(() => part.enabled(), true)) {
-    throw new Refused("This part is disabled.");
-  }
+  if (!alsoDisabled && isOff(part)) throw new Refused("This part is disabled.");
   return part;
 }
 
+/** A point or a size, in points. The system hands them out only in a wrapper, which shows its numbers. */
+const pairOf = (part, attribute) => {
+  const shown = attempt(() => ObjC.unwrap(raw(part, attribute).description), "");
+  const [, first, second] = /(?:x|w):(-?[\d.]+) (?:y|h):(-?[\d.]+)/.exec(shown) ?? [];
+  return [Number(first ?? 0), Number(second ?? 0)];
+};
+
 /** Where a part is, in points from the top left of the main screen. */
 function placeOf(window, pid, part) {
-  const [x, y] = attempt(() => part.position(), [0, 0]);
-  const [width, height] = attempt(() => part.size(), [0, 0]);
-  const [left, top] = window.position();
-  const [wide, high] = window.size();
+  const [x, y] = pairOf(part, "AXPosition");
+  const [width, height] = pairOf(part, "AXSize");
+  const [left, top] = pairOf(window, "AXPosition");
+  const [wide, high] = pairOf(window, "AXSize");
   const from = [Math.max(x, left), Math.max(y, top)];
   const to = [Math.min(x + width, left + wide), Math.min(y + height, top + high)];
   const bounds = [...from, to[0] - from[0], to[1] - from[1]];
@@ -143,23 +237,39 @@ function placeOf(window, pid, part) {
   return bounds;
 }
 
+/** The row that a part stands in, for lists such as the one in System Settings. */
+function rowOf(part) {
+  let one = part;
+  for (let up = 0; one && up < 4; up++) {
+    if (words(one, "AXRole") === "AXRow") return canSet(one, "AXSelected") ? one : undefined;
+    one = raw(one, "AXParent");
+  }
+  return undefined;
+}
+
+function done(failed) {
+  if (failed !== 0) throw new Error(`The system answered ${failed}.`);
+}
+
 function click(part) {
-  const press = attempt(() => part.actions(), []).find(
-    (action) => attempt(() => action.name(), "") === "AXPress",
-  );
-  if (!press) throw new Refused("This part cannot be clicked.");
+  const names = Ref();
+  const failed = $.AXUIElementCopyActionNames(part, names);
+  const actions = failed ? [] : ObjC.deepUnwrap(ObjC.castRefToObject(names[0])) || [];
+  const row = actions.includes("AXPress") ? undefined : rowOf(part);
+  if (!row && !actions.includes("AXPress")) throw new Refused("This part cannot be clicked.");
   print({ started: true });
-  press.perform();
+  if (row) done($.AXUIElementSetAttributeValue(row, $("AXSelected"), YES));
+  else done($.AXUIElementPerformAction(part, $("AXPress")));
 }
 
 function fill(part, text) {
   if (isSecret(part)) throw new Refused("Only the owner types passwords.");
-  const role = attempt(() => part.role(), "");
-  if (!["AXTextField", "AXTextArea", "AXComboBox"].includes(role)) {
+  const role = words(part, "AXRole");
+  if (!["AXTextField", "AXTextArea", "AXComboBox"].includes(role) || !canSet(part, "AXValue")) {
     throw new Refused("This part does not take text.");
   }
   print({ started: true });
-  part.value = text;
+  done($.AXUIElementSetAttributeValue(part, $("AXValue"), $(text)));
 }
 
 // What is in the Applications folders, so that a program can be opened by its own name.
@@ -183,20 +293,18 @@ function run() {
   const input = $.NSFileHandle.fileHandleWithStandardInput.readDataToEndOfFile;
   const request = JSON.parse(ObjC.unwrap($.NSString.alloc.initWithDataEncoding(input, 4)));
   try {
-    if (!system.uiElementsEnabled()) {
+    if (!$.AXIsProcessTrusted()) {
       throw new Refused(
-        "macOS does not let RightThere see other apps yet. The owner can allow it in System Settings, Privacy & Security, Accessibility.",
+        "macOS does not let RightThere see other apps yet. Say so in one sentence and put the button [Allow on this Mac](#allow-mac) on a line of its own, for the owner to press.",
       );
     }
-    if (request.action === "windows") return print({ windows: listWindows() });
+    if (request.action === "windows") return print({ windows: listWindows(request.window) });
     if (request.action === "startable") return print({ programs: startable() });
     if (request.action === "identify") return print({ program: identify(request.id) });
     const window = findWindow(request);
-    if (request.action === "read") return print(read(window));
+    if (request.action === "read") return print(readPage(window, request.window));
     if (request.action === "close") {
-      const button = window.buttons
-        .whose({ subrole: "AXCloseButton" })()
-        .find((one) => attempt(() => one.enabled(), true));
+      const button = raw(window, "AXCloseButton");
       if (!button) throw new Refused("This window cannot be closed from here.");
       click(button);
       return print({ done: true });

@@ -150,6 +150,7 @@ export async function measure(
       model: "measured",
       ...(effort && { effort }),
     });
+    await api.bots.setPermission({ id: botId, permission: "auto" });
     const target = "https://conformance.example";
     const { id } = await api.tools.add({ name: "work", kind: "mcp", target });
     await api.tools.refresh({ id });

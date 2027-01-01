@@ -21,6 +21,13 @@ export interface Choices {
   store?: boolean;
 }
 
+/** What macOS lets the app do. */
+export interface MacAccess {
+  microphone: boolean;
+  accessibility: boolean;
+  screen: boolean;
+}
+
 /** The calls that the desktop app adds to the page. In a browser there are none. */
 export interface Desktop {
   platform: string;
@@ -41,6 +48,8 @@ export interface Desktop {
   onTalk?: (onPress: (keys: string) => void) => void;
   /** Its height, 0 to hide it, and "back" to give the keyboard back to the program before. */
   talkWindow?: (change: number | "back") => Promise<null>;
+  /** What macOS allows, after asking for one of them. Null on Windows, missing in an older app. */
+  macAccess?: (ask?: keyof MacAccess) => Promise<MacAccess | null>;
   window: (action: "close" | "minimize" | "maximize" | "show") => Promise<null>;
 }
 

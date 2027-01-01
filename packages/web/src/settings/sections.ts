@@ -76,7 +76,7 @@ export const SECTIONS: Record<
   tools: {
     label: "Connectors",
     icon: Blocks,
-    description: "What your bots can use. Anything that changes something asks you first.",
+    description: "What your bots can use. They ask you before they send, delete or pay.",
   },
   voice: {
     label: "Voice",

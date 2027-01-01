@@ -380,8 +380,7 @@ it("the owner's sentence becomes a rule only after they read it and save it", as
   await dialog.getByText("Never allow sending that mentions “rent@example.com”").waitFor();
   expect(await api.rules.list()).toEqual([]);
   // Other words are another rule, so the old answer goes.
-  await field.press("End");
-  await field.press("!");
+  await field.fill("Never email my landlord!");
   await expect.poll(() => dialog.getByRole("button", { name: "Save this rule" }).count()).toBe(0);
   await dialog.getByRole("button", { name: "Check" }).click();
   await dialog.getByRole("button", { name: "Save this rule" }).click();

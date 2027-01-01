@@ -163,8 +163,9 @@ export class Chat {
     this.#engines = engines;
     this.#events = events;
     this.#toolbox = toolbox;
-    toolbox.useReviewer((botId, system, prompt, signal) =>
-      this.quick(botId, system, prompt, signal),
+    toolbox.useReviewer(
+      (botId, system, prompt, signal) => this.#judge(botId, system, prompt, signal),
+      ({ engine }) => this.#engines[engine]?.judge !== undefined,
     );
   }
 
@@ -271,6 +272,15 @@ export class Chat {
     const bot = this.#db.select().from(bots).where(eq(bots.id, botId)).get();
     if (!bot || !this.#engines[bot.engine]) throw new ChatError("This bot cannot answer now.");
     return this.#think(bot, system, prompt, signal, spoken);
+  }
+
+  /** As `quick`, by the model that judges for this bot. */
+  async #judge(botId: string, system: string, prompt: string, signal: AbortSignal) {
+    const bot = this.#db.select().from(bots).where(eq(bots.id, botId)).get();
+    const engine = bot && this.#engines[bot.engine];
+    if (!engine) throw new ChatError("This bot cannot answer now.");
+    const model = engine.judge ?? bot.model;
+    return this.#think({ ...bot, model }, system, prompt, signal, undefined, true);
   }
 
   /** Whether a few words, in any language, only ask the bot that works here to stop. */
@@ -1079,13 +1089,17 @@ ${outside("reply", reply.slice(0, 2_000))}`;
       .from(messages)
       .where(eq(messages.id, id))
       .get();
+    // A small model takes honest words for a promise, and the bot then says everything twice.
+    const model = this.#engines[bot.engine]?.judge ?? bot.model;
     const answer = await this.#think(
-      bot,
+      { ...bot, model },
       UNDONE_SYSTEM,
       undonePrompt(
         asked ?? "",
         text,
-        (reply?.steps ?? []).map(({ tool }) => tool),
+        (reply?.steps ?? []).map(({ tool, status }) =>
+          status === "failed" ? `${tool} (did not work)` : tool,
+        ),
       ),
       signal,
       undefined,

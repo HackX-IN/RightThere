@@ -71,6 +71,7 @@ function setUp(options: {
         started({ pause: () => log.push("paused"), resume: () => log.push("resumed") } as Playing);
       }),
     canInterrupt: () => true,
+    isHandsFree: () => false,
     offer: async () => null,
     readBack: async ({ piece }) => ({ text: `piece ${piece}`, sound: new Blob() }),
     readToEnd: async () => log.push("read to the end"),
@@ -441,6 +442,114 @@ it("sends what was no answer as a message", async () => {
   await settle();
   expect(log).toContain("asked: Send it to Bob, no");
   expect(log).not.toContain("did one");
+});
+
+/** Two loud moments and a pause, as a microphone that nobody holds open hears them. */
+const said = [...Array<number>(8).fill(0.5), ...Array<number>(10).fill(0.02)];
+const quiet = (seconds: number) => Array<number>(seconds * 10).fill(0.02);
+
+it("goes on listening after each answer, until the keys are pressed again", async () => {
+  const { talk, log, microphones, sounds, settle, speak } = setUp({
+    heard: [question, { text: "And then?" }],
+    sentences: [{ text: "Lunch." }],
+    parts: { isHandsFree: () => true, canInterrupt: () => false },
+  });
+  talk.press();
+  await settle();
+  // Letting go of the keys does nothing here.
+  talk.release();
+  await settle();
+  // A silence and a short pause in the middle of a sentence end nothing.
+  await speak(quiet(3));
+  await speak([0.5, 0.5, 0.5, ...quiet(0.6)]);
+  expect(talk.state()).toMatchObject({ at: "listening", open: true });
+  await speak(said);
+  await settle(100);
+  expect(log).toContain("asked: What is next?");
+  // Nothing is heard while the bot speaks.
+  expect(microphones.every(({ open }) => !open)).toBe(true);
+  sounds[0]?.end();
+  await settle(500);
+  expect(talk.state()).toMatchObject({ at: "listening", open: true });
+  await speak(said);
+  await settle(100);
+  expect(log).toContain("asked: And then?");
+  sounds[1]?.end();
+  await settle(500);
+  talk.press();
+  await settle(10_000);
+  expect(talk.state()).toEqual({ at: "idle" });
+  expect(microphones.every(({ open }) => !open)).toBe(true);
+});
+
+it("ends a conversation that nobody goes on with, and is not fooled by a loud room", async () => {
+  const { talk, log, microphones, settle, speak } = setUp({
+    // Until the room is known, its noise counts as a voice once.
+    heard: [{ text: "" }, question],
+    parts: { ...writing, isHandsFree: () => true },
+  });
+  talk.press();
+  await settle();
+  await speak(quiet(61));
+  expect(talk.state()).toEqual({ at: "idle" });
+  expect(microphones[0]?.open).toBe(false);
+  const fan = (seconds: number) => Array<number>(seconds * 10).fill(0.25);
+  talk.press();
+  await settle();
+  await speak(fan(5));
+  await settle(500);
+  await speak([...fan(3), ...Array<number>(8).fill(0.8), ...fan(1)]);
+  await settle(100);
+  expect(log).toContain("asked: What is next?");
+});
+
+it("takes a cough for nothing and listens on, but not for ever", async () => {
+  const { talk, log, settle, speak } = setUp({ parts: { isHandsFree: () => true } });
+  talk.press();
+  await settle();
+  for (let noise = 0; noise < 5; noise++) {
+    await speak(said);
+    await settle(500);
+    expect(talk.state()).toMatchObject({ at: "listening" });
+  }
+  await speak(said);
+  await settle(100);
+  expect(talk.state()).toMatchObject({ at: "over" });
+  await settle(5_000);
+  expect(talk.state()).toEqual({ at: "idle" });
+  expect(log.some((line) => line.startsWith("asked"))).toBe(false);
+});
+
+it("hears a free answer to what can be undone, and wants the keys for the rest", async () => {
+  for (const [tier, isFree] of [
+    ["medium", true],
+    ["high", false],
+  ] as const) {
+    const offers = [
+      { click: false as const, token: "one", tier, say: ["Send it?"], answers: ["send it"] },
+    ];
+    const made = setUp({
+      heard: [question],
+      parts: {
+        isHandsFree: () => true,
+        offer: async () => offers.shift() ?? null,
+        answer: async () => ({ outcome: "yes", text: "Send it", replies: [] }),
+      },
+    });
+    made.talk.press();
+    await made.settle();
+    await made.speak(said);
+    await made.settle(100);
+    expect(made.microphones).toHaveLength(1);
+    made.sounds[0]?.end();
+    await made.settle(500);
+    expect(made.log, tier).toContain("read to the end");
+    expect(made.talk.state(), tier).toMatchObject({ at: "asking", isRead: true });
+    expect(made.microphones).toHaveLength(isFree ? 2 : 1);
+    await made.speak(said);
+    await made.settle(3_000);
+    expect(made.log.includes("did one")).toBe(isFree);
+  }
 });
 
 const press = (code: string, ...held: ("ctrlKey" | "altKey" | "shiftKey" | "metaKey")[]) =>

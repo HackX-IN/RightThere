@@ -4,8 +4,17 @@ The version is `X.Y.Z`. A new `X` may change how things work; `Y` adds, `Z` fixe
 
 ## Next
 
-- Fewer approvals: allow a program for a task, and the bot goes on in it until you write again. Its model judges
-  each step, and sending, deleting and buying still ask. A model that cannot judge well asks about every press.
+- Fewer approvals: a bot does what you ask, and asks you only before it sends, shares, deletes, pays, or changes
+  access and security. New bots start this way, and bots on "My rules" were moved to it. You can change it per bot.
+- Bots can use every program you name, Chrome and System Settings included. Only password managers and
+  RightThere itself stay closed. In terminals and editors each change still asks.
+- Talk hands-free: press your keys once, speak, and it goes on listening after each answer. An answer is no longer cut
+  short by a noise.
+- While a bot works you see what it is doing, for how long, and every step when you open it, in the chat and while talking.
+- On a Mac, the app asks for the permissions it needs, under General and right in the chat, and shows which are on.
+- Using programs on a Mac is much faster: reading a window takes a fifth of a second instead of nine.
+- In a group, "Mia, find it. Leo, write it up." reaches both.
+- On a Mac, a bot sees the names of buttons in programs such as Calculator, instead of "button" for each.
 - No approval for what cannot work: wrong field names for a connected app go back to the bot first. A reply that
   only claimed to have asked you is replaced by one that does.
 - Models on your own computer answer sooner: they read a chat when you open it and keep what they have read.
@@ -14,9 +23,8 @@ The version is `X.Y.Z`. A new `X` may change how things work; `Y` adds, `Z` fixe
   does nothing and tells the bot.
 - Bot pictures can be plain: the first letter of the name instead of a character, under General.
 - A new bot starts from one of six ready-made ones, or from your own idea.
-- Talk to your bots: choose keys under Voice, hold them in any program, speak, and let go. You see what was
-  heard before it is sent, and the bot answers aloud while it writes. Speak over it to silence it, or say
-  "stop" to end the task. Your voice stays on this computer and is not kept.
+- Talk to your bots: choose keys under Voice and press them in any program. You see what was heard before it is
+  sent, and the bot answers aloud while it writes. Say "stop" to end the task. Your voice stays on this computer and is not kept.
 - Approve by voice: a bot reads out exactly what it is about to do, you hold the keys and say "send it". You
   choose under Voice how far this goes. At first it is only for small things such as opening a program.
 - Ask "where is the Save button?" and a bot draws a box around it on your screen. It presses nothing, you can

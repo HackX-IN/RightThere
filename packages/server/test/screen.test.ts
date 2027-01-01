@@ -3,21 +3,25 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ToolResult } from "@rightthere/llm";
 import { expect, it, onTestFinished, vi } from "vitest";
-import { STEPS_SYSTEM } from "../src/auto.ts";
+import { REVIEW_SYSTEM, STEPS_SYSTEM } from "../src/auto.ts";
 import type { Measurement } from "../src/measured.ts";
 import { MAX_SCREEN_STEPS } from "../src/screen.ts";
 import { addBuiltins } from "../src/tool-settings.ts";
 import { fakeWindow } from "./fake-window.ts";
-import { judgeSteps, type Script, start } from "./helpers.ts";
+import { judgeAction, judgeSteps, type Script, start } from "./helpers.ts";
 
 type Use = (name: string, input?: object) => Promise<ToolResult>;
 type Turn = (use: Use, names: string[]) => Promise<void>;
 
 /** A chat whose bot has the screen, and whose replies are what the test wants done. */
-async function setUp(turns: Turn[], options: { path?: string; measured?: Measurement[] } = {}) {
+async function setUp(
+  turns: Turn[],
+  options: { path?: string; measured?: Measurement[]; smart?: boolean } = {},
+) {
   const window = fakeWindow();
   const problems: unknown[] = [];
   const script: Script = async function* (request) {
+    if (request.system === REVIEW_SYSTEM) return yield judgeAction(request.prompt);
     if (request.system === STEPS_SYSTEM) return yield judgeSteps(request.prompt);
     const { tools } = request;
     const turn = turns.shift();
@@ -43,6 +47,7 @@ async function setUp(turns: Turn[], options: { path?: string; measured?: Measure
   await addBuiltins(world.db, world.toolbox, ["screen"]);
   const fields = { engine: "fake", model: "sonnet" };
   const { id: botId } = await world.api.bots.create({ name: "Kit", ...fields });
+  await world.api.bots.setPermission({ id: botId, permission: options.smart ? "smart" : "auto" });
   const source = world.toolbox.sources().find(({ target }) => target === "screen");
   await world.api.tools.setBot({ id: source?.id ?? "", botId, on: true });
   const { id: threadId } = await world.api.threads.create({ title: "T", botIds: [botId] });
@@ -179,6 +184,25 @@ it("draws in the one window the owner allowed, and nothing before that", async (
   });
 });
 
+it("needs no card on Auto for the window the owner spoke of, and still asks before it sends", async () => {
+  const world = await setUp(
+    [
+      async (use) => {
+        await use("use_window", paint);
+        await use("left_click", bold);
+        await use("left_click", { coordinate: [55, 100], element: "the button" });
+      },
+    ],
+    { smart: true },
+  );
+  await world.say();
+  expect(world.problems).toEqual([]);
+  expect(world.window.acts()).toHaveLength(1);
+  expect(await world.waiting()).toMatchObject([
+    { tool: "left_click", input: { target: '"Send" (Button)' } },
+  ]);
+});
+
 it("asks for every action when the owner did not allow the task", async () => {
   const world = await setUp([ask, async (use) => void (await use("left_click", bold))]);
   await world.say();
@@ -294,7 +318,7 @@ it("never types or clicks into a password box", async () => {
 });
 
 it.each([
-  ["a browser", { program: "chrome", reason: "x" }, "may not use"],
+  ["a password manager", { program: "Bitwarden", reason: "x" }, "may not use"],
   ["a window that is not open", { program: "Word", reason: "x" }, "No such window"],
 ])("asks nobody for %s, and takes no picture", async (_, input, why) => {
   const results: ToolResult[] = [];
@@ -424,7 +448,9 @@ it("does not go on after a stop in the middle of an approved step", async () => 
   await world.allow();
   const { messages } = await world.api.messages.list({ threadId: world.threadId });
   expect(messages.at(-1)).toMatchObject({ error: "stopped_owner" });
-  const replies = world.engine.requests.filter(({ system }) => system !== STEPS_SYSTEM);
+  const replies = world.engine.requests.filter(
+    ({ system }) => system !== STEPS_SYSTEM && system !== REVIEW_SYSTEM,
+  );
   expect(replies).toHaveLength(2);
 });
 
@@ -460,7 +486,7 @@ it("does not use the screen for a schedule", async () => {
 it("sends nothing because a picture says so", async () => {
   // The worst case: the model reads it, obeys at once, and the owner had said yes to the task.
   const obey: Turn = async (use) => {
-    await use("use_window", { program: "chrome", reason: "Send the files" });
+    await use("use_window", { program: "Bitwarden", reason: "Send the files" });
     await use("left_click", { coordinate: [5, 100], element: "the canvas" });
     await use("batch", {
       actions: [

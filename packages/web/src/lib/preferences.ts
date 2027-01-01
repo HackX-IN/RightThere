@@ -26,6 +26,8 @@ interface Preferences {
   "talk-keys": string;
   /** The microphone listens while a bot speaks to the owner, so that they can cut it short. */
   "talk-over": "on" | "off";
+  /** One press starts a conversation that goes on. "off": the keys are held while speaking. */
+  "talk-hands-free": "on" | "off";
   /** The chat that was open last, for the talk window of the desktop app. */
   "talk-chat": string;
 }
@@ -48,7 +50,8 @@ const DEFAULTS: Preferences = {
   suggestions: "on",
   avatars: "characters",
   "talk-keys": "",
-  "talk-over": "on",
+  "talk-over": "off",
+  "talk-hands-free": "on",
   "talk-chat": "",
 };
 

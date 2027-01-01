@@ -2,14 +2,15 @@ import type { Recording } from "./recorder.ts";
 
 export type TalkState =
   | { at: "idle" }
-  | { at: "listening"; levels: number[] }
+  /** `open` when nobody holds the keys: it ends by itself when the owner stops speaking. */
+  | { at: "listening"; levels: number[]; open?: boolean }
   | { at: "writing" }
   /** What was heard, shortly before it is sent. */
   | { at: "ready"; text: string }
   | { at: "thinking"; asked: string }
   | { at: "speaking"; said: string; canInterrupt: boolean }
-  /** An action is read back. Once `isRead`, the owner may hold the keys and answer. */
-  | { at: "asking"; say: string; answers: string[]; isRead: boolean }
+  /** An action is read back. Once `isRead`, the owner may answer: with the keys held, unless `open`. */
+  | { at: "asking"; say: string; answers: string[]; isRead: boolean; open?: boolean }
   /** Approved, and about to be done unless the owner takes it back. */
   | { at: "approved"; say: string }
   | { at: "doing"; say: string }
@@ -66,7 +67,7 @@ export interface TalkParts {
     signal: AbortSignal,
   ) => Promise<{ text: string; sound?: Blob }>;
   readToEnd: (token: string) => Promise<unknown>;
-  /** Only for what was recorded while the keys were held for this offer. */
+  /** Only for what was recorded for this offer after it was read to its end. */
   answer: (
     audio: File,
     token: string,
@@ -79,6 +80,8 @@ export interface TalkParts {
   carryOut: (token: string) => Promise<number[]>;
   /** Whether the microphone listens while the bot speaks. */
   canInterrupt: () => boolean;
+  /** Whether one press starts a conversation that goes on until the owner ends it. */
+  isHandsFree: () => boolean;
 }
 
 const BARS = 32;
@@ -94,6 +97,20 @@ const MAX_REPLIES = 20;
 /** The microphone never stays open by accident, for example when the release of the key was missed. */
 const LONGEST = 90;
 const SILENT_SECONDS = 6;
+/** A conversation nobody goes on with ends by itself, and with it the open microphone. */
+const ALONE_SECONDS = 60;
+/** So long a pause ends what the owner says. Shorter ones are for breathing and thinking. */
+const PAUSE_SECONDS = 1;
+/** Kept from before the first loud moment, so that the first word is whole. */
+const LEAD_SECONDS = 0.5;
+/** A room this much quieter than a voice is only a room. */
+const ABOVE_ROOM = 2;
+const ROOM_FRAMES = 30;
+const KNOWN_FRAMES = 12;
+/** After this many things that were no words, the microphone is not the owner's. */
+const MAX_NOISES = 6;
+/** The loudspeaker may still be saying the last word. The server waits for the same. */
+const ECHO_MS = 450;
 /** Of the loudness that the recorder reports each tenth of a second. */
 const LOUD = 0.14;
 const VOICE_FRAMES = 2;
@@ -102,11 +119,15 @@ const INTERRUPTION_FRAMES = 60;
 
 const BY_CARD = "It waits for you in the chat.";
 const HOLD = "Hold the keys while you speak.";
+/** What cannot be undone, and paying: an open microphone also hears a television. */
+const NEEDS_KEYS = new Set(["high", "pay"]);
 
 /**
- * One owner talking with one chat: hold, speak, let go, see it, hear the answer. The microphone's sound
- * goes to our own server in memory and is never kept. Words approve something only when they were
- * recorded with the keys held, right after that one action was read aloud (decision 79).
+ * One owner talking with one chat. Hands-free, one press starts a conversation: speak, hear the answer,
+ * speak again, until the keys are pressed once more. Otherwise: hold, speak, let go, hear the answer.
+ * The microphone's sound goes to our own server in memory and is never kept. Words approve something
+ * only when they were said right after that one action was read aloud, and what cannot be undone only
+ * with the keys held (decisions 79 and 96).
  */
 export class Talk {
   readonly #parts: TalkParts;
@@ -122,6 +143,10 @@ export class Talk {
   #sent: Promise<unknown> | undefined;
   /** What was sent last is on its way or being stopped, and the next words wait for that. */
   #busy: Promise<unknown> = Promise.resolve();
+  /** A hands-free conversation goes on: after each answer it listens again. */
+  #isOpen = false;
+  #noises = 0;
+  readonly #room: number[] = [];
 
   constructor(parts: TalkParts) {
     this.#parts = parts;
@@ -133,21 +158,30 @@ export class Talk {
     return () => void this.#listeners.delete(listener);
   };
 
-  /** The keys went down. While it listens, a second press does what letting go does. */
+  /**
+   * The keys went down. While it listens, a second press does what letting go does, and in a
+   * hands-free conversation it ends that. While the bot works or speaks, the owner gets the word.
+   */
   press(): void {
     if (this.#state.at === "listening") {
-      this.#release?.(false);
+      if (this.#state.open) this.cancel();
+      else this.#release?.(false);
       return;
     }
     const asking = this.#asking;
+    this.#isOpen = this.#parts.isHandsFree();
+    this.#noises = 0;
     // Saying it again replaces what was only just sent. An answer to a read-back replaces nothing.
     if (asking) this.#sent = undefined;
     else this.#takeBack();
     this.#parts.prepare();
-    void this.#listen(this.#begin(), asking);
+    void this.#listen(this.#begin(), asking, this.#isOpen && !asking);
   }
 
   release(): void {
+    const now = this.#state;
+    // Nobody holds the keys of a conversation that listens by itself.
+    if ((now.at === "listening" || now.at === "asking") && now.open) return;
     this.#release?.(true);
   }
 
@@ -157,11 +191,13 @@ export class Talk {
 
   /** Says something instead of listening. */
   tell(text: string): void {
+    this.#isOpen = false;
     void this.#end(text, this.#begin(), true);
   }
 
   /** Nothing more is recorded, sent or spoken. A task goes on, unless it was sent only just now. */
   cancel(): void {
+    this.#isOpen = false;
     this.#takeBack();
     this.#begin();
     this.#set({ at: "idle" });
@@ -177,6 +213,7 @@ export class Talk {
 
   async stop(): Promise<void> {
     const signal = this.#begin();
+    this.#isOpen = false;
     this.#sent = undefined;
     try {
       await this.#busy;
@@ -204,11 +241,29 @@ export class Talk {
   async #end(text: string, signal: AbortSignal, problem = false): Promise<void> {
     this.#set({ at: "over", text, ...(problem && { problem }) });
     await passed(FAREWELL_MS, signal);
-    if (!signal.aborted) this.#set({ at: "idle" });
+    if (!signal.aborted) await this.#goOn(signal);
   }
 
-  async #listen(signal: AbortSignal, asking?: { offer: Offer; replies: number[] }): Promise<void> {
-    this.#set({ at: "listening", levels: [] });
+  /** The turn is over. A conversation listens for the next one. */
+  async #goOn(signal: AbortSignal): Promise<void> {
+    if (!this.#isOpen) return this.#set({ at: "idle" });
+    await passed(ECHO_MS, signal);
+    if (signal.aborted) return;
+    this.#parts.prepare();
+    await this.#listen(this.#begin(), undefined, true);
+  }
+
+  /** `open`: nobody holds the keys, so a pause ends what the owner says. */
+  async #listen(
+    signal: AbortSignal,
+    asking?: { offer: Offer; replies: number[] },
+    open = false,
+  ): Promise<void> {
+    const shown = this.#state;
+    // The action that is asked about stays on the screen while it is answered.
+    const isShown = open && asking && shown.at === "asking";
+    if (!isShown) this.#set({ at: "listening", levels: [], ...(open && { open }) });
+    const ear = new Ear(this.#room);
     const over = new Promise<boolean>((resolve) => {
       this.#release = resolve;
       signal.addEventListener("abort", () => resolve(false), { once: true });
@@ -217,16 +272,27 @@ export class Talk {
     let heardAt = 0;
     try {
       recording = await this.#parts.record((level) => {
-        if (signal.aborted || this.#state.at !== "listening") return;
-        this.#set({ at: "listening", levels: [...this.#state.levels.slice(1 - BARS), level] });
+        if (signal.aborted) return;
+        if (this.#state.at === "listening") {
+          const levels = [...this.#state.levels.slice(1 - BARS), level];
+          this.#set({ ...this.#state, levels });
+        } else if (!isShown) return;
         const seconds = recording?.seconds() ?? 0;
+        if (open) {
+          const heard = ear.hear(level);
+          if (heard === "nothing") recording?.keepLast(LEAD_SECONDS);
+          const isAlone = ear.waited >= (asking ? ANSWER_MS / 1_000 : ALONE_SECONDS);
+          if (heard === "over" || seconds >= LONGEST || isAlone) this.#release?.(false);
+          return;
+        }
         if (level > LOUD) heardAt = seconds;
         if (seconds >= LONGEST || seconds - heardAt >= SILENT_SECONDS) this.#release?.(false);
       });
     } catch {
       if (signal.aborted) return;
+      this.#isOpen = false;
       return this.#end(
-        "RightThere may not use the microphone. Allow it, then try again.",
+        "RightThere may not use the microphone. Allow it in Settings, General, then try again.",
         signal,
         true,
       );
@@ -235,15 +301,32 @@ export class Talk {
       const wasHeld = await over;
       if (signal.aborted) return;
       this.#release = undefined;
-      if (recording.seconds() < SHORTEST) return await this.#end(HOLD, signal);
-      if (asking && !wasHeld) return await this.#end(`Nothing was approved. ${HOLD}`, signal);
+      if (open && !ear.hasHeard) {
+        this.#asking = undefined;
+        if (asking) return await this.#end(`Nothing was approved. ${BY_CARD}`, signal);
+        return this.cancel();
+      }
+      if (!open && recording.seconds() < SHORTEST) return await this.#end(HOLD, signal);
+      if (asking && !wasHeld && !open) {
+        return await this.#end(`Nothing was approved. ${HOLD}`, signal);
+      }
       const audio = recording.finish();
       this.#set({ at: "writing" });
       const heard = asking
         ? await this.#answer(audio, asking, signal)
-        : await this.#parts.hear(audio, "", signal);
+        : await this.#parts.hear(audio, "", signal).catch((error: unknown) => {
+            if (!open) throw error;
+            return { text: "", stop: false };
+          });
       if (signal.aborted || !heard) return;
       const { text, stop } = heard;
+      if (open && !text && !stop) {
+        // A cough, or a door.
+        if (++this.#noises < MAX_NOISES) return await this.#goOn(signal);
+        this.#isOpen = false;
+        return await this.#end("I could not hear words. Press the keys to talk again.", signal);
+      }
+      this.#noises = 0;
       if (stop) return void this.stop();
       this.#set({ at: "ready", text });
       // Answers at once unless a bot is at work here, and then the words would wait for it anyway.
@@ -319,10 +402,11 @@ export class Talk {
   async #askNext(replies: number[], signal: AbortSignal, otherwise?: string): Promise<void> {
     const offer = await this.#parts.offer(replies);
     if (signal.aborted) return;
-    if (!offer) return otherwise ? this.#end(otherwise, signal) : this.#set({ at: "idle" });
+    if (!offer) return otherwise ? this.#end(otherwise, signal) : this.#goOn(signal);
     if (offer.click) return this.#end(BY_CARD, signal);
     const { say, answers, token } = offer;
-    const shown = { at: "asking" as const, say: say.join(" "), answers };
+    const open = this.#isOpen && !NEEDS_KEYS.has(offer.tier);
+    const shown = { at: "asking" as const, say: say.join(" "), answers, ...(open && { open }) };
     this.#set({ ...shown, isRead: false });
     this.#asking = { offer, replies };
     const [messageId = 0] = replies;
@@ -339,6 +423,11 @@ export class Talk {
     await this.#parts.readToEnd(token);
     if (signal.aborted) return;
     this.#set({ ...shown, isRead: true });
+    if (open) {
+      await passed(ECHO_MS, signal);
+      if (!signal.aborted) await this.#listen(signal, { offer, replies }, true);
+      return;
+    }
     await passed(ANSWER_MS, signal);
     if (signal.aborted) return;
     this.#asking = undefined;
@@ -397,6 +486,40 @@ export class Talk {
   async #interrupted(outcome: Outcome, signal: AbortSignal): Promise<void> {
     if (outcome === "stop") await this.stop();
     else await this.#end("The rest is in the chat.", signal);
+  }
+}
+
+/** Tells when somebody begins and ends to speak into an open microphone, in a loud room too. */
+class Ear {
+  /** The last seconds. Between words even a fast speaker is as quiet as the room. */
+  readonly #room: number[];
+  #loud = 0;
+  #quiet = 0;
+  #frames = 0;
+  hasHeard = false;
+
+  /** `room` is what the turn before learnt about it, and goes on learning. */
+  constructor(room: number[]) {
+    this.#room = room;
+  }
+
+  /** Seconds without a word. */
+  get waited(): number {
+    return this.hasHeard ? 0 : this.#frames / 10;
+  }
+
+  hear(level: number): "nothing" | "speech" | "over" {
+    this.#frames++;
+    this.#room.push(level);
+    if (this.#room.length > ROOM_FRAMES) this.#room.shift();
+    // Somebody may speak from the first moment, and then that is not the room.
+    const room = this.#room.length < KNOWN_FRAMES ? 0 : Math.min(...this.#room);
+    const isLoud = level > Math.max(LOUD, room * ABOVE_ROOM);
+    this.#loud = isLoud ? this.#loud + 1 : 0;
+    this.#quiet = isLoud ? 0 : this.#quiet + 1;
+    if (this.#loud >= VOICE_FRAMES) this.hasHeard = true;
+    if (!this.hasHeard) return this.#loud > 0 ? "speech" : "nothing";
+    return this.#quiet >= PAUSE_SECONDS * 10 ? "over" : "speech";
   }
 }
 

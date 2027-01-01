@@ -1,12 +1,20 @@
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
+import { setTimeout as passed } from "node:timers/promises";
 import { cliEnv } from "@rightthere/llm";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "./db.ts";
 import { labelInput, POINT, POINTED, type Point } from "./guide.ts";
-import { isBlocked, type NeverProgram, nameOf, neverUsed, type Program } from "./programs.ts";
+import {
+  isBlocked,
+  type NeverProgram,
+  nameOf,
+  neverUsed,
+  type Program,
+  runsCommands,
+} from "./programs.ts";
 import { bots } from "./schema.ts";
 import {
   type CallResult,
@@ -109,11 +117,11 @@ export const askApps: AskApps = (request, signal) =>
     child.stdin.end(JSON.stringify(request));
   });
 
-/** Starts what the list of the system named. No arguments of anyone's go along. */
-export function startProgram(id: string): Promise<void> {
+/** Starts what the list of the system named. Only a checked web address may go along, on a Mac. */
+export function startProgram(id: string, address?: string): Promise<void> {
   const [program, args] =
     process.platform === "darwin"
-      ? ["/usr/bin/open", ["-a", id]]
+      ? ["/usr/bin/open", ["-a", id, ...(address ? [address] : [])]]
       : [
           join(process.env.SystemRoot ?? "C:\\Windows", "explorer.exe"),
           [`shell:AppsFolder\\${id}`],
@@ -132,6 +140,12 @@ export function startProgram(id: string): Promise<void> {
       resolve();
     });
   });
+}
+
+function webAddress(given: unknown): string | undefined {
+  const url = URL.parse(String(given));
+  const isWeb = url && /^https?:$/.test(url.protocol) && !url.username && !url.password;
+  return isWeb ? url.href : undefined;
 }
 
 const inWindow = {
@@ -154,7 +168,7 @@ const TOOLS: ToolInfo[] = [
   {
     name: "windows",
     description:
-      "Lists the open windows of the programs on this computer. To open one that is not there, use open. Name the program when you know it: then you see only its windows, which the owner allows together with the program. Web browsers, terminals, settings, password managers and RightThere are never listed or opened: when asked for one, say that you may not use it, without calling a tool.",
+      "Lists the open windows of the programs on this computer. To open one that is not there, use open. Name the program when you know it: then you see only its windows, which the owner allows together with the program. Every program can be used, browsers and the system's settings included, except password managers and RightThere itself.",
     inputSchema: {
       ...schema({ program: { type: "string", description: "Its exact name, as open takes it." } }),
       required: [],
@@ -172,7 +186,21 @@ const TOOLS: ToolInfo[] = [
     name: "open",
     description:
       "Opens a program by its name, as the Start menu or the Applications folder shows it.",
-    inputSchema: schema({ program: { type: "string", description: "Its exact name." } }),
+    inputSchema: {
+      type: "object",
+      properties: {
+        program: { type: "string", description: "Its exact name." },
+        // On Windows the list of the system starts programs without anything else.
+        ...(process.platform === "darwin" && {
+          address: {
+            type: "string",
+            description: "For a browser: the web address to open in it, beginning with https://.",
+          },
+        }),
+      },
+      required: ["program"],
+      additionalProperties: false,
+    },
     changes: true,
   },
   {
@@ -202,6 +230,8 @@ const POINT_TOOL: ToolInfo = {
 /** So long after reading a window a bot may point at its parts. */
 const FOUND_MS = 15 * 60_000;
 const MAX_FOUND = 50;
+const OPEN_LOOK_MS = 250;
+const PAGE_MS = 1_500;
 /** What the system says a program is, so that another one of the same name does not pass for it. */
 interface Opened {
   path: string;
@@ -231,13 +261,13 @@ export function neverOf(db: Db, botId: string): NeverProgram[] {
 }
 
 /**
- * Lets bots use the programs that are open on this computer. There is no list of allowed ones: the
- * owner is asked every single time (see `toolbox.ts`). What `programs.ts` blocks is never offered, and
+ * Lets bots use the programs that are open on this computer. There is no list of allowed ones: each
+ * step passes the gate (see `toolbox.ts`). What `programs.ts` blocks is never offered, and
  * neither is what the owner put on the list of the bot.
  */
 export class Apps implements ToolSource {
   #ask: AskApps;
-  #start: (id: string) => Promise<void>;
+  #start: (id: string, address?: string) => Promise<void>;
   readonly #never: (botId: string) => NeverProgram[];
   /** Programs of the windows seen last, so that nobody is asked about one that is not allowed. */
   #seen = new Map<string, Program>();
@@ -248,21 +278,24 @@ export class Apps implements ToolSource {
   /** What a bot wrote into a box, by chat and box: it may write over its own words. */
   readonly #wrote = new Map<string, string>();
   /** The list that `inTask` has just read, for the call that follows at once. */
-  #fresh: { windows: z.infer<typeof windowFields>[]; at: number } | undefined;
+  #fresh: { of: string; windows: z.infer<typeof windowFields>[]; at: number } | undefined;
   readonly #point: Point | undefined;
+  readonly #openMs: number;
   /** What each bot read last in each chat, because it may point at nothing else. */
   readonly #found = new Map<string, Found>();
 
   /**
    * `never` reads the owner's list for a bot. When it fails, nothing is looked at or used. Without
-   * `point` there is no screen to point at.
+   * `point` there is no screen to point at. For `openMs` a program that was opened is waited for.
    */
   constructor(
     ask: AskApps = askApps,
     start = startProgram,
     never: (botId: string) => NeverProgram[] = () => [],
     point?: Point,
+    openMs = 0,
   ) {
+    this.#openMs = openMs;
     this.#ask = ask;
     this.#start = start;
     this.#never = never;
@@ -276,11 +309,22 @@ export class Apps implements ToolSource {
   async close(): Promise<void> {}
 
   /** Nobody is asked to allow a program that the bot may not touch. */
-  refusal(tool: string, input: Record<string, unknown>, botId = ""): string | undefined {
+  refusal(
+    tool: string,
+    input: Record<string, unknown>,
+    botId = "",
+    threadId = "",
+  ): string | undefined {
     const never = this.#never(botId);
     if (tool === "open") return this.#whyNot({ path: String(input.program ?? "").trim() }, never);
     const seen = typeof input.window === "string" ? this.#seen.get(input.window) : undefined;
-    return seen && this.#whyNot(seen, never);
+    const why = seen && this.#whyNot(seen, never);
+    if (why || (tool !== "click" && tool !== "fill")) return why;
+    const found = this.#found.get(`${threadId} ${botId}`);
+    const isSame = found?.window === input.window && found?.title === input.title;
+    if (!found || !isSame || found.until < Date.now()) return undefined;
+    if (partOf(found.parts, input.ref, input.name)) return undefined;
+    return "There is no such part in this window as you last read it. Read it again, and take the ref and the name from the same line.";
   }
 
   /** An allowance is for one program. A press, and writing over what is there, are judged first. */
@@ -291,11 +335,18 @@ export class Apps implements ToolSource {
     signal?: AbortSignal,
   ): Promise<{ names: string[]; free: boolean; steps?: Steps }> {
     const named = typeof input.program === "string" && input.program.trim().toLowerCase();
+    if (tool === "open" && input.address !== undefined) {
+      // The owner is signed in there, and an address can carry words away or do something by itself.
+      const all = [`Open the address ${short(String(input.address))}`];
+      const steps = { key: JSON.stringify(input), around: String(input.program), all, at: 0 };
+      return { names: named ? [`name:${named}`] : [], free: false, steps };
+    }
     if (tool === "open" || tool === "windows") {
       return { names: named ? [`name:${named}`] : [], free: true };
     }
-    const windows = await this.#windows(signal);
-    this.#fresh = { windows, at: Date.now() };
+    const of = String(input.window);
+    const windows = await this.#windows(signal, of);
+    this.#fresh = { of, windows, at: Date.now() };
     const one = windows.find(({ id }) => id === input.window);
     if (!one) return { names: [], free: false };
     const names = [
@@ -303,6 +354,8 @@ export class Apps implements ToolSource {
       ...[one.path, ...(one.names ?? [])].map((name) => `name:${nameOf(name).toLowerCase()}`),
       ...[...this.#opened].filter(([, was]) => isSame(one, was)).map(([name]) => `name:${name}`),
     ];
+    // No name of a button says what a command does, so the owner sees each change.
+    if (runsCommands(one) && (tool === "click" || tool === "fill")) return { names, free: false };
     if (tool === "click") {
       const steps = this.#presses(`${threadId} ${botId}`, input);
       return { names, free: false, ...(steps && { steps }) };
@@ -332,9 +385,8 @@ export class Apps implements ToolSource {
     if (!found || found.window !== window || found.title !== title) return;
     if (found.until < Date.now()) return;
     const named = found.parts.filter((part) => part.name?.trim());
-    const at = named.findIndex(
-      (part) => part.ref === ref && part.name?.trim() === String(name).trim(),
-    );
+    const meant = partOf(found.parts, ref, name);
+    const at = meant ? named.indexOf(meant) : -1;
     if (at < 0) return;
     const from = at - (at % MAX_STEPS);
     return {
@@ -347,16 +399,29 @@ export class Apps implements ToolSource {
     };
   }
 
+  ahead({ threadId, botId }: { threadId: string; botId: string }): Steps | undefined {
+    const chat = `${threadId} ${botId}`;
+    const found = this.#found.get(chat);
+    const seen = found && this.#seen.get(found.window);
+    const first = found?.parts.find((part) => part.name?.trim());
+    if (!found || !seen || !first || runsCommands(seen)) return undefined;
+    const { window, title } = found;
+    return this.#presses(chat, { window, title, ref: first.ref, name: first.name });
+  }
+
   #whyNot(one: Program, never: NeverProgram[]): string | undefined {
     if (isBlocked(one)) return BLOCKED;
     const found = neverUsed(one, never);
     return found && isNever(found);
   }
 
-  async #windows(signal?: AbortSignal) {
-    const { windows = [], refused } = await this.#ask({ action: "windows" }, signal);
+  /** With `only`, just those of the program of that window, where the system can do that quicker. */
+  async #windows(signal?: AbortSignal, only?: string) {
+    const asked = { action: "windows" as const, ...(only && { window: only }) };
+    const { windows = [], refused } = await this.#ask(asked, signal);
     if (refused) throw new NotStartedError(refused);
-    this.#seen = new Map(windows.map((window) => [window.id, window]));
+    const before = only ? this.#seen : [];
+    this.#seen = new Map([...before, ...windows.map((window) => [window.id, window] as const)]);
     return windows;
   }
 
@@ -417,12 +482,21 @@ export class Apps implements ToolSource {
   /** By its name in the system's own list, and only if exactly one program has that name. */
   async #openProgram(
     wanted: string,
+    given: unknown,
     never: NeverProgram[],
     signal?: AbortSignal,
+    /** The chat to read its window for, when the bot may go on without another word of the owner. */
+    chat?: string,
   ): Promise<CallResult> {
+    const address = given === undefined ? undefined : webAddress(given);
+    if (given !== undefined && !address) throw new NotStartedError("This is no web address.");
     const { programs = [], refused } = await this.#ask({ action: "startable" }, signal);
     if (refused) throw new NotStartedError(refused);
-    const found = programs.filter(({ name }) => name.toLowerCase() === wanted.toLowerCase());
+    const asked = wanted.toLowerCase();
+    const exact = programs.filter(({ name }) => name.toLowerCase() === asked);
+    // "Chrome" is what people call Google Chrome.
+    const ending = programs.filter(({ name }) => name.toLowerCase().endsWith(` ${asked}`));
+    const found = exact.length > 0 ? exact : ending;
     const [program] = found;
     if (!program || found.length > 1) {
       const near = programs
@@ -447,14 +521,55 @@ export class Apps implements ToolSource {
     const byFile = file && this.#whyNot(file, never);
     if (byFile) throw new RefusedError(byFile);
     const before = await this.#windows(signal).catch(() => undefined);
-    await this.#start(program.id);
+    await this.#start(program.id, address);
+    // What was open before is still shown until the page comes.
+    if (address && this.#openMs) await passed(PAGE_MS, undefined, { signal });
     this.#opened.set(program.name.toLowerCase(), { path: file?.path ?? "", id: program.id });
     const key = program.name.toLowerCase();
     if (before && !this.#before.has(key))
       this.#before.set(key, new Set(before.map(({ id }) => id)));
+    const isPage = address !== undefined;
+    const shown = chat && (await this.#whenOpen(program.name, isPage, never, chat, signal));
+    if (shown) return shown;
     return text(
       `${program.name} is starting. Call windows with program ${quote(program.name)} to see it. It stays open afterwards, so tell the owner that when you finish.`,
     );
+  }
+
+  /** Its window as text, as soon as it is there. Saves the bot two questions and the owner the wait. */
+  async #whenOpen(
+    name: string,
+    /** A page opens in the window in front, which comes first. */
+    isPage: boolean,
+    never: NeverProgram[],
+    chat: string,
+    signal?: AbortSignal,
+  ): Promise<CallResult | undefined> {
+    const was = this.#opened.get(name.toLowerCase());
+    const until = Date.now() + this.#openMs;
+    while (was && Date.now() < until) {
+      const windows = await this.#windows(signal).catch(() => []);
+      const mine = windows.filter(
+        (one) => isSame(one, was) || nameOf(one.path).toLowerCase() === name.toLowerCase(),
+      );
+      const [only, another] = mine;
+      if (another && !isPage) return undefined;
+      if (only && !this.#whyNot(only, never)) {
+        const input = { window: only.id, title: only.title };
+        const allowed = [only.path];
+        const result = await this.#ask({ ...input, action: "read", allowed }, signal).catch(
+          () => undefined,
+        );
+        if (result?.parts?.length) {
+          this.#remember(chat, input, result);
+          return text(
+            `${name} is open. It stays open afterwards, so tell the owner that when you finish. Its window is ${only.id}, title ${quote(only.title)}:\n${describe(result)}`,
+          );
+        }
+      }
+      await passed(OPEN_LOOK_MS, undefined, { signal });
+    }
+    return undefined;
   }
 
   /**
@@ -483,18 +598,25 @@ export class Apps implements ToolSource {
     input: Record<string, unknown>,
     signal?: AbortSignal,
     botId = "",
-    _long?: boolean,
+    long?: boolean,
     threadId = "",
   ): Promise<CallResult> {
     const never = this.#never(botId);
-    if (tool === "open") return this.#openProgram(String(input.program ?? ""), never, signal);
     const chat = `${threadId} ${botId}`;
+    if (tool === "open") {
+      // The owner who pressed Allow on this card let it be opened, not read.
+      const program = String(input.program ?? "");
+      return this.#openProgram(program, input.address, never, signal, long ? undefined : chat);
+    }
     const point = tool === POINT ? this.#point : undefined;
     const known = tool === "windows" || tool === "read" || tool === "click" || tool === "fill";
     if (point) this.#mustHaveFound(chat, input);
-    const fresh = this.#fresh && Date.now() - this.#fresh.at < 1_000 ? this.#fresh : undefined;
-    this.#fresh = undefined;
-    const all = fresh?.windows ?? (await this.#windows(signal));
+    const last = this.#fresh;
+    const isFresh = last?.of === String(input.window) && Date.now() - last.at < 1_000;
+    const fresh = isFresh ? last : undefined;
+    if (fresh) this.#fresh = undefined;
+    const only = tool === "windows" ? undefined : String(input.window);
+    const all = fresh?.windows ?? (await this.#windows(signal, only));
     const open = all.filter((one) => !this.#whyNot(one, never));
     if (tool === "windows") {
       const wanted = String(input.program ?? "").trim();
@@ -545,7 +667,11 @@ export class Apps implements ToolSource {
       await point({ botId, box: bounds, label: String(input.label) }, signal);
       return text(POINTED);
     }
-    const result = await this.#ask({ ...input, action: tool, allowed }, signal);
+    const found = this.#found.get(chat);
+    const sameWindow = found?.window === input.window && found?.title === input.title;
+    const meant = sameWindow ? partOf(found?.parts ?? [], input.ref, input.name) : undefined;
+    const exact = tool === "click" && meant ? { ref: meant.ref } : {};
+    const result = await this.#ask({ ...input, ...exact, action: tool, allowed }, signal);
     if (result.refused) throw new NotStartedError(result.refused);
     if (tool === "read") {
       this.#remember(chat, input, result);
@@ -580,6 +706,17 @@ export class Apps implements ToolSource {
   }
 }
 
+/**
+ * The part that a bot means. Small models mix up the numbers of parts but not their names, so a name
+ * that only one part has is enough.
+ */
+function partOf(parts: NonNullable<AppAnswer["parts"]>, ref: unknown, name: unknown) {
+  const wanted = String(name ?? "").trim();
+  const called = parts.filter((part) => (part.name ?? "").trim() === wanted);
+  const exact = called.find((part) => part.ref === ref);
+  return exact ?? (wanted && called.length === 1 ? called[0] : undefined);
+}
+
 /** So many parts of a window are judged at once. */
 const MAX_STEPS = 80;
 const short = (value: string) => quote(value.length > 120 ? `${value.slice(0, 120)}…` : value);
@@ -599,7 +736,12 @@ function isSame({ path }: Program, { path: file, id }: Opened): boolean {
 function describe({ parts = [], more = false }: AppAnswer): string {
   let shown = "";
   for (const { ref, depth, kind, name, value, states } of parts) {
-    if (!name && !value && states.length === 0 && /^(Pane|Group|Custom|Unknown)$/.test(kind)) {
+    if (
+      !name &&
+      !value &&
+      states.length === 0 &&
+      /^(Pane|Group|Custom|Unknown|Row|Cell|Column|ScrollArea|SplitGroup|Toolbar)$/.test(kind)
+    ) {
       continue;
     }
     const line = [

@@ -1,4 +1,4 @@
-import { Mic, ShieldCheck, Speech } from "lucide-react";
+import { AudioLines, Mic, ShieldCheck, Speech } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { api, errorText, useSave, useVoice } from "../lib/api.ts";
 import { desktop } from "../lib/desktop.ts";
@@ -31,6 +31,7 @@ export function TalkSettings() {
   const { own, choose } = useChoices();
   const inPage = usePreference("talk-keys");
   const over = usePreference("talk-over");
+  const handsFree = usePreference("talk-hands-free");
   const [asking, setAsking] = useState(false);
   // An app from before this feature has no such window.
   const canEverywhere = desktop?.talkWindow !== undefined;
@@ -45,11 +46,11 @@ export function TalkSettings() {
     <SettingsGroup title="Talk to your bots">
       <SettingsRow
         icon={<Mic />}
-        label="Hold to talk"
+        label={handsFree === "on" ? "Keys to talk" : "Hold to talk"}
         description={
           isTaken
             ? "Another program uses these keys. Choose others."
-            : `What you said goes to the open chat at once. Press Esc to take it back. ${canEverywhere ? "Works in every program." : "Works while this page is in front."}`
+            : `${handsFree === "on" ? "Press once to start, and once more to end." : "What you said goes to the open chat at once. Press Esc to take it back."} ${canEverywhere ? "Works in every program." : "Works while this page is in front."}`
         }
         control={
           asking ? (
@@ -69,9 +70,16 @@ export function TalkSettings() {
         }
       />
       <SettingsSwitchRow
+        icon={<AudioLines />}
+        label="Keep listening"
+        description="A conversation goes on: pause and your bot answers, then it listens again. It ends by itself after a minute of silence. Off, you hold the keys while you speak."
+        checked={handsFree === "on"}
+        onCheckedChange={(on) => setPreference("talk-hands-free", on ? "on" : "off")}
+      />
+      <SettingsSwitchRow
         icon={<Speech />}
         label="Speak over an answer"
-        description="The microphone also listens while a bot answers you aloud, so that you can cut it short or say stop. Nothing said then is sent or approved."
+        description="The microphone also listens while a bot answers you aloud, so that you can cut it short or say stop. Noise can interrupt the answer. Nothing said then is sent or approved."
         checked={over === "on"}
         onCheckedChange={(on) => setPreference("talk-over", on ? "on" : "off")}
       />
@@ -95,7 +103,7 @@ function ApprovalsRow() {
       description={
         save.error
           ? errorText(save.error, "This was not saved.")
-          : `${MEANS[upTo]} Only while you hold the keys, and only for what you asked aloud.`
+          : `${MEANS[upTo]} Only for what you asked aloud, and for more than small things only while you hold the keys.`
       }
       control={
         <OptionSelect

@@ -30,6 +30,7 @@ import { Form, FormField, FormPart } from "../ui/form.tsx";
 import { Input } from "../ui/input.tsx";
 import { OptionSelect } from "../ui/option-select.tsx";
 import { Textarea } from "../ui/textarea.tsx";
+import { MacAccessGroup } from "./mac-access.tsx";
 import { SettingsGroup, SettingsRow, SettingsSwitchRow } from "./rows.tsx";
 import { ServerRow } from "./server-row.tsx";
 import { useChoices } from "./use-choices.ts";
@@ -68,6 +69,7 @@ export function General() {
   return (
     <>
       <Profile />
+      <MacAccessGroup />
       <SettingsGroup title="Look">
         <SettingsRow
           icon={<SunMoon />}

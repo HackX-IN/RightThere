@@ -13,6 +13,7 @@ async function setUp(script: Script) {
     engine: "fake",
     model: "sonnet",
   });
+  await world.api.bots.setPermission({ id: botId, permission: "auto" });
   const { id: threadId } = await world.api.threads.create({ title: "New chat", botIds: [botId] });
   const title = async () =>
     (await world.api.threads.list()).find(({ id }) => id === threadId)?.title;
