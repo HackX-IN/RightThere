@@ -396,6 +396,39 @@ test("lets only the owner's own server read the prompt ahead, one at a time", as
   expect(real).toEqual(ahead);
 });
 
+test("keeps what a local model has read as messages that never change", async () => {
+  const bodies: Record<string, unknown>[] = [];
+  const handler =
+    (ollama: boolean): Handler =>
+    async (url, init) => {
+      if (String(url).endsWith("/api/tags")) {
+        return ollama ? Response.json({ models: [] }) : new Response("", { status: 404 });
+      }
+      bodies.push(JSON.parse(String(init.body)));
+      return stream({ choices: [{ delta: { content: "Hi" }, finish_reason: "stop" }] });
+    };
+  const chat = { ...request, settled: ["one", "two"], prompt: "one\ntwo\n\nNow: 10:01." };
+  const own = openAi(handler(true), { readsAhead: true, mayBeOllama: true });
+  own.prepare(chat);
+  await expect.poll(() => bodies.length).toBe(1);
+  await all(
+    own.run({
+      ...chat,
+      settled: ["one", "two", "three"],
+      prompt: "one\ntwo\nthree\n\nNow: 10:02.",
+    }),
+  );
+  const said = (at: number) =>
+    ((bodies[at]?.messages ?? []) as { role: string; content: string }[])
+      .slice(1)
+      .map(({ content }) => content);
+  // The last one only ends the reading at the end of "two".
+  expect(said(0)).toEqual(["one", "two", "."]);
+  expect(said(1)).toEqual(["one", "two", "three", "Now: 10:02."]);
+  await all(openAi(handler(false), { readsAhead: true, mayBeOllama: true }).run(chat));
+  expect(said(2)).toEqual([chat.prompt]);
+});
+
 test("says that a local model has too little room", async () => {
   const refuse: Handler = () =>
     Response.json({ error: { message: "exceeds the available context size" } }, { status: 400 });

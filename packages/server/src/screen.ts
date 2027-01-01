@@ -5,13 +5,12 @@ import { labelInput, POINT, POINTED, type Point } from "./guide.ts";
 import type { HandsAnswer, HandsLike, HandsRequest } from "./hands.ts";
 import type { Program } from "./programs.ts";
 import {
+  aboutStep,
   type Bounds,
   changedAt,
   changedMuch,
   keysNeedCard,
   labelOf,
-  namesNeedCard,
-  pressNeedsCard,
   readHeld,
   readKeys,
   refuseSecret,
@@ -359,8 +358,10 @@ export class Screen implements ToolSource {
       const task = { threadId, botId, bot: this.#nameOf(botId) };
       await this.#control.act(task, (now) => this.#ask(grant, { action: "front" }, now), signal);
     }
-    const { ask, target } = await this.#check(grant, tool, input, signal);
+    const { ask, target, about } = await this.#check(grant, tool, input, signal);
+    const around = grant.title;
     return {
+      ...(ask && about && { steps: { key: `${around} ${about}`, around, all: [about], at: 0 } }),
       input: { ...input, ...(target && { target }), window: grant.title },
       needs: ask ? "ask" : "act",
       grant: grant.window,
@@ -404,12 +405,13 @@ export class Screen implements ToolSource {
     tool: string,
     input: Call,
     signal?: AbortSignal,
-  ): Promise<{ ask: boolean; target?: string }> {
+  ): Promise<{ ask: boolean; target?: string; about?: string | undefined }> {
     if (tool in PRESSES) {
       readHeld(input.text as string | undefined, this.#platform);
       const part = await this.#at(grant, input.coordinate as Size, signal);
       refuseSecret(part);
-      return { ask: pressNeedsCard(part, String(input.element)), target: labelOf(part) };
+      const about = aboutStep("Press", [part], String(input.element));
+      return { ask: !part.edits, target: labelOf(part), about };
     }
     if (tool === "left_click_drag") {
       // Dropping a thing on another can send or delete it. A drawing has no names, and is no button.
@@ -417,8 +419,8 @@ export class Screen implements ToolSource {
       const to = await this.#at(grant, input.coordinate as Size, signal);
       refuseSecret(from);
       refuseSecret(to);
-      const ask = namesNeedCard([...from.names, ...to.names, String(input.element)]);
-      return { ask, target: `from ${labelOf(from)} to ${labelOf(to)}` };
+      const about = aboutStep("Drag", [from, to], String(input.element));
+      return { ask: !!about, target: `from ${labelOf(from)} to ${labelOf(to)}`, about };
     }
     if (UNNAMED.has(tool)) {
       this.#place(grant, input.coordinate as Size);
@@ -430,7 +432,10 @@ export class Screen implements ToolSource {
     const ask = combination
       ? keysNeedCard(combination, part)
       : !part.edits || /[\r\n\t]/.test(String(input.text));
-    return { ask, target: labelOf(part) };
+    const does = combination
+      ? `Press the keys ${input.text} in`
+      : `Type ${JSON.stringify(input.text)} into`;
+    return { ask, target: labelOf(part), about: aboutStep(does, [part]) };
   }
 
   #place(grant: Grant, at: Size): Size {

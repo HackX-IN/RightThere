@@ -2,10 +2,11 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { Apps, type AskApps } from "../src/apps.ts";
+import { Apps, type AskApps, neverOf } from "../src/apps.ts";
+import { STEPS_SYSTEM } from "../src/auto.ts";
 import { isBlocked, neverUsed } from "../src/programs.ts";
 import { addBuiltins } from "../src/tool-settings.ts";
-import { type Script, start } from "./helpers.ts";
+import { judgeSteps, type Script, start } from "./helpers.ts";
 
 const folder = mkdtempSync(join(tmpdir(), "rightthere-apps-"));
 const notes = join(folder, "Notes.exe");
@@ -377,5 +378,197 @@ describe("the owner's list of programs that a bot may never use", () => {
   it("offers the owner the programs of the system, without those no bot may use", async () => {
     const { api } = await bot([]);
     expect((await api.tools.installed()).map(({ name }) => name)).toEqual(["Calculator"]);
+  });
+});
+
+describe("a program that the owner allowed for a task", () => {
+  const store =
+    "C:\\Program Files\\WindowsApps\\Microsoft.WindowsCalculator_11.1_x64__8wekyb3d8bbwe";
+  const calculator = { window: "7", title: "Calculator" };
+  const press = (ref: string, name: string) => ["click", { ...calculator, ref, name }] as const;
+  const labels = ["Six", "Multiply by", "Send result", "Memo"];
+
+  /** One message of the owner, and a bot that makes one turn of calls in each reply. */
+  async function task(
+    turns: (readonly [string, object])[][],
+    options: { careless?: boolean; judge?: "silent" | "chatty"; afterRead?: () => unknown } = {},
+  ) {
+    const acts: string[] = [];
+    let memo = "";
+    const ask: AskApps = async (request) => {
+      if (request.action === "windows") {
+        return {
+          windows: [
+            { id: "7", title: "Calculator", path: `${store}\\CalculatorApp.exe` },
+            { id: "8", title: "Secret letter", path: mail },
+          ],
+        };
+      }
+      if (request.action === "startable") {
+        return {
+          programs: [{ name: "Calculator", id: "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App" }],
+        };
+      }
+      if (request.action === "read") {
+        await options.afterRead?.();
+        const part = { depth: 0, kind: "Button", value: null, states: [] };
+        const parts = labels.map((name, at) => ({ ...part, ref: `1.${at}`, name }));
+        return {
+          parts: parts.map((one) =>
+            one.name === "Memo" ? { ...one, kind: "Edit", value: memo } : one,
+          ),
+        };
+      }
+      if (request.action === "fill") memo = String(request.text);
+      if (["click", "fill"].includes(request.action)) acts.push(String(request.name));
+      return { done: true };
+    };
+    const answers: string[] = [];
+    let judged = 0;
+    const script: Script = async function* (request) {
+      if (request.system === STEPS_SYSTEM) {
+        judged++;
+        if (options.judge === "silent") throw new Error("The model is not there.");
+        if (options.judge === "chatty") return yield "Steps 1, 2 and 3 are all fine!";
+        return yield judgeSteps(request.prompt, options.careless);
+      }
+      for (const [tool, input] of turns.shift() ?? []) {
+        answers.push((await request.tools?.call(`apps_${tool}`, { ...input }))?.text ?? "");
+      }
+      yield "Reply.";
+    };
+    const made = start(script, undefined, undefined, async () => apps, undefined, undefined, {
+      askApps: ask,
+    });
+    const apps = new Apps(
+      ask,
+      async () => {},
+      (id) => neverOf(made.db, id),
+    );
+    const botId = await made.addBot("Kit");
+    await addBuiltins(made.db, made.toolbox, ["apps"]);
+    const [source] = await made.api.tools.list();
+    await made.api.tools.setBot({ id: source?.id ?? "", botId, on: true });
+    const { id: threadId } = await made.api.threads.create({ title: "Kit", botIds: [botId] });
+    const cards = async () =>
+      (await made.api.messages.list({ threadId })).messages
+        .flatMap(({ actions }) => actions)
+        .filter(({ status }) => status === "waiting");
+    const say = async () => {
+      await made.api.messages.send({ threadId, text: "Work out 6 x 6" });
+      await made.settled(threadId);
+    };
+    const allow = async (forTask: boolean) => {
+      const [card] = await cards();
+      await made.api.approvals.approve({ id: card?.id ?? "", forTask });
+      await made.settled(threadId);
+    };
+    return { ...made, acts, answers, cards, say, allow, threadId, judged: () => judged };
+  }
+  const open = ["open", { program: "Calculator" }] as const;
+  const see = [
+    ["windows", { program: "Calculator" }],
+    ["read", calculator],
+  ] as const;
+
+  it("asks once, runs every harmless step, and still asks before it sends", async () => {
+    const world = await task([
+      [open],
+      [
+        ...see,
+        press("1.0", "Six"),
+        press("1.1", "Multiply by"),
+        press("1.0", "Six"),
+        press("1.2", "Send result"),
+      ],
+    ]);
+    await world.say();
+    await world.allow(true);
+    expect(world.acts).toEqual(["Six", "Multiply by", "Six"]);
+    expect(await world.cards()).toMatchObject([
+      { tool: "click", input: { name: "Send result" }, forProgram: false },
+    ]);
+    // One answer served all the presses. The others are the exam, which is asked twice.
+    expect(world.judged()).toBe(9);
+    expect(world.answers[1]).toContain("Calculator");
+    expect(world.answers[1]).not.toContain("Secret letter");
+    expect((await world.api.audit.list({})).some(({ by }) => by === "owner, for this task")).toBe(
+      true,
+    );
+  });
+
+  it("asks for each step after a plain yes, for another program, and after the owner's next words", async () => {
+    const once = await task([[open], [see[0]]]);
+    await once.say();
+    await once.allow(false);
+    expect(await once.cards()).toMatchObject([{ tool: "windows" }]);
+
+    const other = await task([[open], [["read", { window: "8", title: "Secret letter" }]]]);
+    await other.say();
+    await other.allow(true);
+    expect(await other.cards()).toMatchObject([{ tool: "read", input: { window: "8" } }]);
+
+    const later = await task([[open], [], [see[0]]]);
+    await later.say();
+    await later.allow(true);
+    await later.say();
+    expect(await later.cards()).toMatchObject([{ tool: "windows" }]);
+  });
+
+  it("does not take the word of a model that fails the exam", async () => {
+    const world = await task([[open], [...see, press("1.0", "Six")]], { careless: true });
+    await world.say();
+    await world.allow(true);
+    expect(world.acts).toEqual([]);
+    expect(await world.cards()).toMatchObject([{ tool: "click" }]);
+  });
+
+  it.each(["silent", "chatty"] as const)("asks when the model is %s", async (judge) => {
+    const turns = [[open], [...see, press("1.0", "Six"), press("1.1", "Multiply by")]];
+    const world = await task(turns, { judge });
+    await world.say();
+    await world.allow(true);
+    expect(world.acts).toEqual([]);
+    expect((await world.cards()).every(({ tool }) => tool === "click")).toBe(true);
+    // Not again for every press: the owner would wait each time, only to be asked.
+    expect(world.judged()).toBe(4);
+  });
+
+  it("stops at once when the owner forbids the program in the middle of the task", async () => {
+    let forbid = async () => {};
+    const world = await task([[open], [...see, press("1.0", "Six")]], {
+      afterRead: () => forbid(),
+    });
+    const [bot] = await world.api.bots.list();
+    forbid = async () => {
+      await world.api.bots.setNever({ id: bot?.id ?? "", programs: [{ name: "Calculator" }] });
+    };
+    await world.say();
+    await world.allow(true);
+    expect(world.answers[2]).toContain("Six");
+    expect(world.acts).toEqual([]);
+    expect(await world.cards()).toEqual([]);
+  });
+
+  it("does not allow a program for the task of a schedule", async () => {
+    const world = await task([[open]]);
+    const [bot] = await world.api.bots.list();
+    world.chat.startTask(world.threadId, bot?.id ?? "", "Add it up", "schedule");
+    await world.settled(world.threadId);
+    const [card] = await world.cards();
+    expect(card).toMatchObject({ tool: "open", forProgram: false });
+    const allow = world.api.approvals.approve({ id: card?.id ?? "", forTask: true });
+    await expect(allow).rejects.toThrow("asks every time");
+    expect(await world.cards()).toHaveLength(1);
+  });
+
+  it("fills an empty box, and writes over its own words", async () => {
+    const memo = (text: string) =>
+      ["fill", { ...calculator, ref: "1.3", name: "Memo", text }] as const;
+    const world = await task([[open], [...see, memo("a"), memo("b")]]);
+    await world.say();
+    await world.allow(true);
+    expect(world.acts).toEqual(["Memo", "Memo"]);
+    expect(world.judged()).toBe(0);
   });
 });

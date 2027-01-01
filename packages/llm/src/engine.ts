@@ -93,6 +93,8 @@ export interface EngineRequest {
   model: string;
   system: string;
   prompt: string;
+  /** How `prompt` begins: the parts, on lines of their own, that the next request will repeat. */
+  settled?: string[];
   /** In the order in which the prompt speaks of them. Only what the model `accepts`. */
   files?: Attachment[];
   /** One of the model's `efforts`. Left out, the provider decides. */

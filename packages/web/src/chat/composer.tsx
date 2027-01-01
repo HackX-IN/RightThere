@@ -37,6 +37,8 @@ import { VoiceBar } from "./voice-bar.tsx";
 
 const TEXT = "whitespace-pre-wrap break-words px-0.5 py-0.5 text-body-lg";
 const MAX_CHARS = 32_000;
+/** Long enough that looking through chats sets off nothing. */
+const READ_AFTER_MS = 1_500;
 const draftKey = (threadId: string) => `draft:${threadId}`;
 
 export function Composer({
@@ -67,6 +69,15 @@ export function Composer({
   useEffect(() => {
     if (matchMedia("(pointer: fine)").matches) input.current?.focus({ preventScroll: true });
   }, []);
+
+  // A model on the owner's own computer reads slowly, so it starts when they stay in a chat.
+  useEffect(() => {
+    const timer = setTimeout(
+      () => void api.messages.prepare({ threadId: thread.id }).catch(() => {}),
+      READ_AFTER_MS,
+    );
+    return () => clearTimeout(timer);
+  }, [thread.id]);
 
   const update = (text: string) => {
     if (draft === "" && text !== "") api.messages.prepare({ threadId: thread.id }).catch(() => {});

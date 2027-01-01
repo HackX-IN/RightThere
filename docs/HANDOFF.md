@@ -8,6 +8,11 @@ Snapshot of the work. Rewrite it with the `handoff` skill; do not append. Old di
 - Branch `feature/agent-capabilities`, not merged: the owner's brief of 30 December (decisions 69 to 91). Every
   feature is built. All of it is pushed. The owner's PC runs a build of `99bd939` that also calls
   itself 1.0.2. A copy of the data from before it is in `~/.rightthere-before-update-55`.
+- Newest, pushed: decision 92 (`toolbox.ts`, `apps.ts`, `auto.ts`, `openai-api.ts`). One card for a program per task, a
+  model judges the steps, no word list; local models keep what they read. On 1 January, with the code started on
+  test data: 77 x 6 in the real Calculator with real Sonnet took 1 card and 28 s; 7 x 7
+  took 1 card and 50 s, with the one-time exam of the model. `pnpm check` 1078 of 1078, journeys 64 of 64. qwen3.5:4b first answer 15 s after
+  reading ahead for 100 s, the next 22 s, a reminder 76 s. Pressing a real Send button was only tried with a stand-in.
 - After `99bd939`: the notice counts right after one of several answers, local models read ahead while the owner
   types, and tool calls that a small model writes as text work (91).
 - In `99bd939`: approvals look again before they run (89, `targets.ts`, migration 0023), plain bot pictures (90),
@@ -43,10 +48,8 @@ Gemini replies, backup and restore. Mac, 26 December: chat, files, approvals, sc
 
 ## Next
 
-1. The owner decides: every step in a program asks (decision 20), so 6 x 7 in Calculator took 8 cards; and Composio's
-   "manage connections" asks even when it only lists.
-2. The owner decides: a press on a picture inside a named button, such as the shapes in Paint, asks again although the
-   task is allowed, because the picture itself has no name (`pressNeedsCard` in `screen-rules.ts`). Then try 125 %.
+1. A new build with decision 92 for the owner's PC, when they say so.
+2. Composio's "manage connections" asks even when it only lists. Try Windows at 125 % scaling.
 3. In the installed app, the owner sets the keys in Settings, Voice, and talks with their own voice from another program, in English and Hindi. If the bot cuts itself short, raise
    `LOUD` in `packages/web/src/voice/talk.ts`.
 4. The same on the Mac: talk, mouse, take over. `front` in `hands-mac.js` has never run.

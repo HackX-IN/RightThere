@@ -370,7 +370,7 @@ export class Telegram {
         try {
           if (action === "d") this.#chat.decline(target, OWNER);
           else {
-            if (action === "t") this.#toolbox.allowForTask(target);
+            if (action === "t") await this.#toolbox.allowForTask(target);
             await closeClick("Working on it");
             await this.#chat.approve(target, OWNER);
           }
@@ -645,15 +645,21 @@ export class Telegram {
       const buttons = [deny, allow];
       // Code can do anything, so the card says what a yes for the whole task means.
       const code = action.source === COMPOSIO.id && COMPOSIO.code.test(action.tool);
+      const program = this.#toolbox.offersProgram(action);
       const note = code
         ? "\n\n“Code for this task” runs more code without asking until you write again. Code can also send or delete."
         : action.source === "screen" && action.tool === USE_WINDOW
           ? "\n\nThe bot sees this window and uses your mouse and keyboard in it, for up to 60 steps or 15 minutes. Sending, deleting and buying still ask you."
-          : "";
+          : program
+            ? "\n\n“Allow for this task” lets the bot go on in this program until you write again. Sending, deleting and buying still ask you."
+            : "";
       if (code) buttons.push({ text: "Code for this task", callback_data: `t:${action.id}` });
       const window = action.source === "screen" && action.tool === USE_WINDOW;
       if (window) {
         allow.text = "Ask for every action";
+        buttons.push({ text: "Allow for this task", callback_data: `t:${action.id}` });
+      }
+      if (program) {
         buttons.push({ text: "Allow for this task", callback_data: `t:${action.id}` });
       }
       const text = `${shown.text}${note}\n\nPlease answer before ${until}.`;

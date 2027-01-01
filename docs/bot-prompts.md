@@ -103,6 +103,11 @@ Asked with no tools and low effort, with the words as outside data. When one fai
 - When a bot with tools finishes a reply and nothing waits for the owner, its model is asked once, with no
   tools and low effort, whether the reply only said it was doing or had asked for something. On yes the bot
   gets one more turn, once. No word lists decide this. The check costs one small call per such reply.
+- Steps in a program or window that the owner allowed for a task are judged by the bot's own model
+  (`STEPS_SYSTEM` in `auto.ts`): it gets the owner's words and the numbered names of all parts, and answers
+  with the numbers that need no card. One answer serves every press until the window is read again. A model
+  counts only after it passed the exam there, twice. Compare models by hand with
+  `node packages/server/test/steps-live.ts haiku` after changing the wording.
 - The tool instructions also say that only a call does anything. The approval gate stays in code.
 
 ## Rules the words must keep

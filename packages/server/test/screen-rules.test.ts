@@ -1,9 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  aboutStep,
   keysNeedCard,
-  pressNeedsCard,
   readKeys,
-  soundsRisky,
   toHelper,
   toRegion,
   toScreen,
@@ -49,31 +48,11 @@ describe("places", () => {
 });
 
 describe("what needs its own card", () => {
-  it.each([
-    "Send",
-    "Reply all",
-    "Delete file",
-    "Buy now",
-    "Pay $5",
-    "Löschen",
-    "Envoyer",
-    "Eliminar",
-    "Posts",
-    "OK",
-    "Yes",
-  ])("%s", (name) => expect(soundsRisky(name)).toBe(true));
-  it.each(["Bold", "Position", "Logo", "Italic", "Rectangle", "Next page", "Save", "Submenu"])(
-    "not %s",
-    (name) => expect(soundsRisky(name)).toBe(false),
-  );
-
-  it("asks for what has no name, for an unknown script, and when the bot itself says send", () => {
-    expect(pressNeedsCard(part(["Bold"]), "the bold button")).toBe(false);
-    expect(pressNeedsCard(part(["Bold"]), "the Send button")).toBe(true);
-    expect(pressNeedsCard(part([""]), "the bold button")).toBe(true);
-    expect(pressNeedsCard(part(["\ue724"]), "the pen")).toBe(true);
-    expect(pressNeedsCard(part(["Отправить"]), "the bold button")).toBe(true);
-    expect(pressNeedsCard(part(["Icon", "Send"]), "the icon")).toBe(true);
+  it("tells a model what the system calls the part, and nothing when it has no name", () => {
+    expect(aboutStep("Press", [part(["", "Rectangle"])], "the shape")).toBe(
+      'Press Button ["Rectangle"], which the assistant calls "the shape"',
+    );
+    expect(aboutStep("Press", [part(["\ue724"])], "the harmless pen")).toBeUndefined();
   });
 
   const box = part(["Text"], true);

@@ -69,48 +69,6 @@ export function changedMuch(before: string, now: string): boolean {
   return count > (WIDE * HIGH) / 8;
 }
 
-/**
- * Words after which something is sent, deleted, bought, published or installed, in the languages that
- * most systems speak. Beginnings of words, because languages bend the ends. A word that is missing
- * here is why the names of an unknown script always ask, and why the owner sees every step.
- */
-const RISKY = new RegExp(
-  `^(${[
-    "send|sent|reply|forward|delet|remov|eras|trash|recycle|discard|purge|wipe|clear|destroy|buy|purchas|pay|order|checkout|subscri|publish|post|share|upload|submit|confirm|approv|accept|agree|install|uninstall|transfer|donat|invit|call|dial|join|book|reserv|sign|log|authori|allow|grant|empty|reset|format|restore|replace|overwrite|merge|deploy|run|execute|unsubscri|block|report|don|ok|yes|continue|proceed|finish|apply|connect",
-    "senden|sende|antwort|weiterleit|lösch|entfern|papierkorb|verwerf|kauf|bezahl|zahl|bestell|abonn|veröffentlich|teilen|hochlad|absend|abschick|bestätig|akzept|annehm|zustimm|installier|deinstallier|überweis|einlad|anruf|beitret|buch|reservier|anmeld|erlaub|zulass|leeren|zurücksetz|ersetz|überschreib|ausführ|ja|weiter|fortfahr|fertig|nicht",
-    "envoy|répond|transf|supprim|effac|corbeille|abandon|achet|pay|command|abonn|publi|partag|télévers|soumet|confirm|accept|installer|désinstall|virement|invit|appel|rejoin|réserv|connex|autoris|vider|réinitial|remplac|écras|exécut|oui|continu|termin|ne",
-    "envi|respond|reenvi|elimin|borr|quitar|papelera|descart|compr|pag|pedi|suscri|public|compart|sub|confirm|acept|instal|desinstal|transfer|invit|llam|unir|reserv|inici|permit|vaci|restablec|reemplaz|sobrescrib|ejecut|sí|si|continu|finaliz",
-    "respost|encaminh|exclu|apag|remov|lixeira|descart|assin|partilh|carreg|aceit|convid|lig|entrar|esvazi|substitu|sim|não|conclu",
-    "invia|rispond|inoltr|elimin|cancell|rimuov|cestin|scart|acquist|paga|ordin|abbon|pubblic|condivid|carica|conferm|accett|bonific|chiama|partecip|prenot|acced|consent|svuot|ripristin|sostitu|sovrascriv|esegui|sì|non",
-    "verzend|verstuur|stuur|beantwoord|doorstur|verwijder|wis|prullenbak|kop|koop|betaal|bestel|plaats|deel|bevestig|accepteer|installeer|overmak|uitnodig|bel|deelnem|boek|toestaan|leeg|vervang|uitvoer|doorgaan|voltooi|niet",
-    "wyślij|odpowiedz|przekaż|usuń|skasuj|kosz|odrzuć|kup|zapłać|zamów|subskrybuj|opublikuj|udostępnij|prześlij|potwierdź|zaakceptuj|zainstaluj|odinstaluj|przelej|zaproś|zadzwoń|dołącz|zezwól|opróżnij|zastąp|uruchom|tak|dalej|zakończ",
-    "gönder|yanıtla|ilet|sil|kaldır|satın|öde|sipariş|yayınla|paylaş|yükle|onayla|kabul|kur|aktar|davet|ara|katıl|evet|devam|bitir",
-  ].join("|")})`,
-  "u",
-);
-/** Short beginnings that would also catch ordinary words. These have to be the whole word. */
-const WHOLE = new Set(
-  "log don ok yes ja ne si sí sim non sì tak ara sub pag bel kop wis run call sign kur sil lig book post pay ordin".split(
-    " ",
-  ),
-);
-
-/** Whether words name something that cannot simply be taken back. */
-export function soundsRisky(text: string): boolean {
-  return (
-    text
-      .normalize("NFC")
-      .toLowerCase()
-      .match(/[\p{L}\p{M}]+/gu) ?? []
-  ).some((word) => {
-    const [start] = RISKY.exec(word) ?? [];
-    if (start === undefined) return false;
-    // "posts" and "logs" still count, "position" and "logo" do not.
-    return !WHOLE.has(start) || word.length <= start.length + (word.endsWith("s") ? 1 : 0);
-  });
-}
-
-const OTHER_SCRIPT = /(?!\p{Script=Latin})\p{L}/u;
 /** Icons have names in a private range of letters, which say nothing to anyone. */
 const isNamed = (name: string) => /[\p{L}\p{N}]/u.test(name);
 
@@ -122,19 +80,13 @@ export function labelOf({ kind, names, secret }: Part): string {
 }
 
 /**
- * Whether a press on this part needs its own card. Only what the system itself names counts as safe:
- * what the bot says about it can make things stricter and never looser.
+ * What a model is asked about a step, in the words of the system and of the bot. Nothing when the
+ * system has no name for any of it: the bot's own words alone prove nothing.
  */
-export function pressNeedsCard(part: Part, said = ""): boolean {
-  if (part.edits) return false;
-  const [own = ""] = part.names;
-  if (!isNamed(own)) return true;
-  return namesNeedCard([...part.names, said]);
-}
-
-/** Also true for a script that no list here knows. */
-export const namesNeedCard = (names: string[]): boolean =>
-  names.some((name) => soundsRisky(name) || OTHER_SCRIPT.test(name));
+export const aboutStep = (does: string, parts: Part[], said = ""): string | undefined =>
+  parts.some(({ names }) => names.some(isNamed))
+    ? `${does} ${parts.map(({ kind, names }) => `${kind || "part"} ${JSON.stringify(names.filter(isNamed))}`).join(" to ")}${said && `, which the assistant calls ${JSON.stringify(said)}`}`
+    : undefined;
 
 export function refuseSecret(part: Part): void {
   if (part.secret) {
@@ -233,7 +185,7 @@ const MOVES = new Set("tab escape up down left right home end pageup pagedown".s
 export function keysNeedCard({ held, key }: Combination, focused: Part): boolean {
   const others = held.filter((one) => one !== "shift");
   if (MOVES.has(key) && others.every((one) => one === "ctrl")) return false;
-  if (key === "space" && held.length === 0) return pressNeedsCard(focused);
+  if (key === "space" && held.length === 0) return !focused.edits;
   if (!focused.edits) return true;
   if (others.length === 0) return !(/^[a-z0-9]$/.test(key) || /^(backspace|delete)$/.test(key));
   const [main] = others;

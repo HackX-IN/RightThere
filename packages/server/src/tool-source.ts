@@ -30,6 +30,19 @@ export interface Judged {
   needs: "look" | "act" | "ask";
   /** Names what was granted, so that a grant for one thing never counts for another. */
   grant: string;
+  /** With "ask": what a model may judge instead, when the owner allowed the whole task. */
+  steps?: Steps;
+}
+
+/** Steps in a program, for a model that says which of them may run in an allowed task. */
+export interface Steps {
+  /** The same as long as an answer about these steps still holds. */
+  key: string;
+  /** What is around them, as the program shows it. */
+  around: string;
+  all: string[];
+  /** Which of them the bot wants to do now. */
+  at: number;
 }
 
 /** Shows the owner what a running action wants to know. Stops waiting when the action does. */
@@ -66,6 +79,17 @@ export interface ToolSource {
     caller: { threadId: string; botId: string },
     signal?: AbortSignal,
   ): Promise<Judged>;
+  /**
+   * For a source whose actions the owner can allow for a whole task: what this one works in, by every
+   * name that an allowance may have been given under. The first is the one to remember. Without
+   * `free`, a model judges `steps`, and without those the owner is asked.
+   */
+  inTask?(
+    tool: string,
+    input: Record<string, unknown>,
+    caller: { threadId: string; botId: string },
+    signal?: AbortSignal,
+  ): Promise<{ names: string[]; free: boolean; steps?: Steps }>;
   /**
    * Says why an action cannot work, before the owner is asked to allow it. Only what is certain now:
    * it runs again when the action runs.

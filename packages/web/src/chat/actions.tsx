@@ -111,8 +111,26 @@ const DEEDS: Record<string, string> = {
   "calendar update_event": "change an event in your calendar",
   "calendar delete_event": "delete an event from your calendar",
 };
+/** Names the program and the button, so that nobody has to open the details to know what is asked. */
+function programWords(tool: string, { program, name, title }: Record<string, unknown>) {
+  const shown = (value: unknown) =>
+    typeof value === "string" && value.trim()
+      ? `“${value.length > 60 ? `${value.slice(0, 60)}…` : value}”`
+      : undefined;
+  if (tool === "open" && shown(program)) return `open ${shown(program)}`;
+  if (tool === "windows" && shown(program)) return `find the window of ${shown(program)}`;
+  if (tool === "read" && shown(title)) return `read the window ${shown(title)}`;
+  if (tool === "click" && shown(name) && shown(title))
+    return `press ${shown(name)} in ${shown(title)}`;
+  if (tool === "fill" && shown(title)) return `type into ${shown(title)}`;
+  return undefined;
+}
+
 export const deed = (source: string, tool: string, input: Record<string, unknown> = {}) =>
-  composioWords(tool, input) ?? DEEDS[`${source} ${tool}`] ?? readable(tool);
+  (source === "apps" ? programWords(tool, input) : undefined) ??
+  composioWords(tool, input) ??
+  DEEDS[`${source} ${tool}`] ??
+  readable(tool);
 
 const isMoment = (value: unknown): value is string =>
   typeof value === "string" && /^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(value);
@@ -387,7 +405,9 @@ const RISKS = {
   lasting: "This may not be something you can take back.",
 };
 /** Said instead of the line above: these reach further than one app's own tool does. */
-const PROGRAM = "Works in a program on your computer, as you. Check which one first.";
+const PROGRAM =
+  "“Allow for this task” lets it go on in this program until you write again. Sending, deleting and buying still ask you.";
+const STEP = "Works in a program on your computer, as you. This step asks on its own.";
 const WINDOW =
   "It uses your mouse and keyboard in this window only, for up to 60 steps or 15 minutes. Touch either to pause it.";
 const SCHEDULE = "Schedules run only while RightThere is open.";
@@ -486,6 +506,7 @@ export function ApprovalBar({ waiting }: { waiting: ReturnType<typeof useWaiting
       : riskOf(action.source, inside.map(({ name }) => name).join(" "), false)
     : riskOf(action.source, `${action.tool} ${action.input.target ?? ""}`, harmless);
   const program = action.source === "apps" || action.source === "screen";
+  const apps = action.forProgram;
   const window = action.source === "screen" && action.tool === "use_window";
   const engine = bots.data?.find(({ id }) => id === action.botId)?.engine;
   const code = !!source && isComposio(source) && COMPOSIO.code.test(action.tool);
@@ -588,7 +609,7 @@ export function ApprovalBar({ waiting }: { waiting: ReturnType<typeof useWaiting
       >
         <RiskIcon aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
         <div>
-          <p>{window ? WINDOW : program ? PROGRAM : RISKS[risk]}</p>
+          <p>{window ? WINDOW : apps ? PROGRAM : program ? STEP : RISKS[risk]}</p>
           {isOld && risk !== "look" ? (
             <p>
               {action.checked
@@ -678,7 +699,7 @@ export function ApprovalBar({ waiting }: { waiting: ReturnType<typeof useWaiting
               Allow code for this task
             </Button>
           ) : null}
-          {risk === "look" && !inside && !window ? (
+          {risk === "look" && !inside && !program ? (
             <Button
               data-answer
               variant="outline"
@@ -690,14 +711,14 @@ export function ApprovalBar({ waiting }: { waiting: ReturnType<typeof useWaiting
           ) : null}
           <Button
             data-answer
-            variant={window ? "outline" : "default"}
+            variant={window || apps ? "outline" : "default"}
             disabled={busy || !settled}
             onClick={() => approve.mutate(action.id)}
           >
             <Check aria-hidden="true" />
             {window ? "Ask for every action" : "Allow once"}
           </Button>
-          {window ? (
+          {window || apps ? (
             <Button
               data-answer
               disabled={busy || !settled}

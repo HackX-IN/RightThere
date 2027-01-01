@@ -4,6 +4,9 @@ The version is `X.Y.Z`. A new `X` may change how things work; `Y` adds, `Z` fixe
 
 ## Next
 
+- Fewer approvals: allow a program for a task, and the bot goes on in it until you write again. Its model judges
+  each step, and sending, deleting and buying still ask. A model that cannot judge well asks about every press.
+- Models on your own computer answer sooner: they read a chat when you open it and keep what they have read.
 - An approval says how long ago the bot asked. For mail threads, calendar events, Drive files, Notion pages and
   files on your computer, RightThere looks again when you allow it. If something changed, or it cannot look, it
   does nothing and tells the bot.

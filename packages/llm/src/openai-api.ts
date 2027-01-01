@@ -62,7 +62,10 @@ export class OpenAiApiEngine implements Engine {
   readonly id: string;
   readonly readsAhead: boolean;
   readonly #options: OpenAiApiOptions;
-  #reading = false;
+  /** What is being read ahead now. */
+  #reading: { about: string; system: string; stop: AbortController } | undefined;
+  /** Undefined until the server has said. */
+  #ollama: boolean | undefined;
   /** The levels of each model. Loaded once, because a server may refuse one that it does not know. */
   #levels: Map<string, string[]> | undefined;
 
@@ -126,14 +129,27 @@ export class OpenAiApiEngine implements Engine {
    * words while the owner still speaks. Only for the owner's own server, where this costs nothing.
    */
   prepare(request: Omit<EngineRequest, "prompt"> & { prompt?: string }): void {
-    if (!this.readsAhead || this.#reading || request.files?.length) return;
-    const messages = firstMessages({ ...request, prompt: request.prompt ?? "" });
-    const late = AbortSignal.timeout(this.#options.idleTimeoutMs ?? DEFAULT_IDLE_TIMEOUT_MS);
-    this.#reading = true;
-    void this.#level(request, late)
-      .then((level) =>
+    if (!this.readsAhead || request.files?.length) return;
+    const about = JSON.stringify([request.model, request.system, request.prompt]);
+    if (this.#reading?.about === about) return;
+    // It reads one thing at a time, and the newest is the one that the owner looks at.
+    this.#reading?.stop.abort();
+    const reading = { about, system: request.system, stop: new AbortController() };
+    const late = AbortSignal.any([
+      reading.stop.signal,
+      AbortSignal.timeout(this.#options.idleTimeoutMs ?? DEFAULT_IDLE_TIMEOUT_MS),
+    ]);
+    this.#reading = reading;
+    void Promise.all([this.#level(request, late), this.#isOllama(late)])
+      .then(([level, inPieces]) =>
         this.#request("/chat/completions", late, {
-          ...asked(request, messages, level),
+          ...asked(
+            request,
+            inPieces && request.settled
+              ? [...settledMessages(request), { role: "assistant", content: "." }]
+              : firstMessages({ ...request, prompt: request.prompt ?? "" }, false),
+            level,
+          ),
           max_tokens: 1,
         }),
       )
@@ -141,8 +157,15 @@ export class OpenAiApiEngine implements Engine {
       // The reply itself will say what is wrong.
       .catch(() => {})
       .finally(() => {
-        this.#reading = false;
+        if (this.#reading === reading) this.#reading = undefined;
       });
+  }
+
+  /** Asked once, and again only when the server did not answer. */
+  async #isOllama(signal?: AbortSignal): Promise<boolean> {
+    if (!this.#options.mayBeOllama || !this.readsAhead) return false;
+    if (this.#ollama === undefined) await this.#abilities(checkSignal(signal));
+    return this.#ollama ?? false;
   }
 
   async #level(
@@ -167,7 +190,8 @@ export class OpenAiApiEngine implements Engine {
         redirect: "error",
         signal,
       });
-      const { models } = asObject(await response.json()) ?? {};
+      const { models } = (response.ok && asObject(await response.json())) || {};
+      this.#ollama = Array.isArray(models);
       for (const item of Array.isArray(models) ? models : []) {
         const entry = asObject(item);
         if (typeof entry?.name !== "string") continue;
@@ -191,7 +215,8 @@ export class OpenAiApiEngine implements Engine {
     const tools = request.tools?.specs.length ? request.tools : undefined;
     const withFiles = Boolean(request.files?.length);
     const withPdf = request.files?.some(({ type }) => type === PDF_TYPE);
-    const messages = firstMessages(request);
+    if (this.#reading && this.#reading.system !== request.system) this.#reading.stop.abort();
+    const messages = firstMessages(request, await this.#isOllama(signal));
     const pictures: { content: object[] }[] = [];
     const total = { inputTokens: 0, outputTokens: 0 };
     let wrote = false;
@@ -389,10 +414,30 @@ function collectCalls(calls: Map<number, ToolCall>, pieces: unknown[]): void {
   }
 }
 
-const firstMessages = (request: EngineRequest): object[] => [
-  { role: "system", content: request.system },
-  { role: "user", content: openAiContent(request) },
+/**
+ * What stays the same in the next request, each part as a message of its own. Some models cannot go
+ * back to any word that they have read, only to where a message ended. In one long message every new
+ * question costs about a thousand words again: measured with qwen3.5, 10.8 seconds instead of 0.5.
+ */
+const settledMessages = ({ system, settled = [] }: Omit<EngineRequest, "prompt">): object[] => [
+  { role: "system", content: system },
+  ...settled.map((content) => ({ role: "user", content })),
 ];
+
+const firstMessages = (request: EngineRequest, inPieces: boolean): object[] => {
+  const before = `${request.settled?.join("\n")}\n`;
+  if (!inPieces || !request.settled?.length || !request.prompt.startsWith(before)) {
+    return [
+      { role: "system", content: request.system },
+      { role: "user", content: openAiContent(request) },
+    ];
+  }
+  const prompt = request.prompt.slice(before.length).trimStart();
+  return [
+    ...settledMessages(request),
+    { role: "user", content: openAiContent({ ...request, prompt }) },
+  ];
+};
 
 /** The same in both calls, or the server could not use what it has read. */
 const asked = (

@@ -3,11 +3,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ToolResult } from "@rightthere/llm";
 import { expect, it, onTestFinished, vi } from "vitest";
+import { STEPS_SYSTEM } from "../src/auto.ts";
 import type { Measurement } from "../src/measured.ts";
 import { MAX_SCREEN_STEPS } from "../src/screen.ts";
 import { addBuiltins } from "../src/tool-settings.ts";
 import { fakeWindow } from "./fake-window.ts";
-import { type Script, start } from "./helpers.ts";
+import { judgeSteps, type Script, start } from "./helpers.ts";
 
 type Use = (name: string, input?: object) => Promise<ToolResult>;
 type Turn = (use: Use, names: string[]) => Promise<void>;
@@ -17,6 +18,7 @@ async function setUp(turns: Turn[], options: { path?: string; measured?: Measure
   const window = fakeWindow();
   const problems: unknown[] = [];
   const script: Script = async function* (request) {
+    if (request.system === STEPS_SYSTEM) return yield judgeSteps(request.prompt);
     const { tools } = request;
     const turn = turns.shift();
     try {
@@ -422,7 +424,8 @@ it("does not go on after a stop in the middle of an approved step", async () => 
   await world.allow();
   const { messages } = await world.api.messages.list({ threadId: world.threadId });
   expect(messages.at(-1)).toMatchObject({ error: "stopped_owner" });
-  expect(world.engine.requests).toHaveLength(2);
+  const replies = world.engine.requests.filter(({ system }) => system !== STEPS_SYSTEM);
+  expect(replies).toHaveLength(2);
 });
 
 it("keeps no picture in the data folder", async () => {

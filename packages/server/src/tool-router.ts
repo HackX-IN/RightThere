@@ -146,9 +146,9 @@ export const approvalRoutes = {
   /** Answers only when the action has finished. The chat shows the steps in between. */
   approve: base
     .input(z.object({ id: z.uuid(), forTask: z.boolean().optional() }))
-    .handler(({ context: { chat, toolbox }, input }) => {
-      if (input.forTask) toolbox.allowForTask(input.id);
-      return chat.approve(input.id, OWNER).then(() => {});
+    .handler(async ({ context: { chat, toolbox }, input }) => {
+      if (input.forTask) await toolbox.allowForTask(input.id);
+      await chat.approve(input.id, OWNER);
     }),
   /** Whether to offer that this bot need not ask for this any more. */
   offersAlways: base

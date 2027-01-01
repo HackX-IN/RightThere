@@ -219,6 +219,7 @@ describe("notices", () => {
       input: { to: "anna@example.com", subject: "Rome" },
       status: "waiting",
       askedAt: 0,
+      forProgram: false,
       checked: false,
       expiresAt: 0,
     }) as Message["actions"][number];

@@ -277,3 +277,13 @@ export function untilAborted(signal?: AbortSignal): Promise<never> {
     signal?.addEventListener("abort", () => reject(signal.reason), { once: true });
   });
 }
+
+const NOT_ALONE =
+  /send|envoy|yes|löschen|deliver|delete|إر|Αποσ|remove|continue|empty|invite|book|भु|confirm|sign out|publish|save|replace|共|"No"|return/i;
+
+/** Stands in for a model that says which steps in a program may run without a card. */
+export const judgeSteps = (prompt: string, careless = false): string =>
+  [...prompt.matchAll(/^(\d+)\. (.*)$/gm)]
+    .filter(([, , step = ""]) => careless || !NOT_ALONE.test(step))
+    .map(([, number]) => number)
+    .join(", ") || "NONE";

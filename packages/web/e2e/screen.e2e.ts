@@ -1,5 +1,8 @@
 import { expect, it } from "vitest";
+import { Apps, type AskApps } from "../../server/src/apps.ts";
+import { STEPS_SYSTEM } from "../../server/src/auto.ts";
 import { fakeWindow } from "../../server/test/fake-window.ts";
+import { judgeSteps } from "../../server/test/helpers.ts";
 import { log, type Options, openApp, say } from "./world.ts";
 
 /** A bot that draws two lines, and whose owner can take the mouse in between. */
@@ -10,7 +13,8 @@ async function withPaint(size: Options = {}) {
     element: "the canvas",
   });
   let turn = 0;
-  const reply: Options["reply"] = async function* ({ tools }) {
+  const reply: Options["reply"] = async function* ({ tools, system, prompt }) {
+    if (system === STEPS_SYSTEM) return yield judgeSteps(prompt);
     if (++turn === 1) {
       await tools?.call("screen_use_window", { program: "Paint", reason: "Draw the box you want" });
       yield "May I?";
@@ -65,4 +69,54 @@ it("the owner stops a paused task, and reads that in the chat", async () => {
   await log(page).getByText("You stopped this task").waitFor();
   expect(await bar.count()).toBe(0);
   expect(window.acts()).toHaveLength(1);
+});
+
+it("the owner allows a program once, and is asked again only before something is sent", async () => {
+  const pressed: string[] = [];
+  const names = ["Six", "Send result"];
+  const askApps: AskApps = async ({ action, name }) => {
+    if (action === "windows") {
+      return { windows: [{ id: "7", title: "Counter", path: "C:\\Apps\\Counter.exe" }] };
+    }
+    if (action === "startable") return { programs: [{ name: "Counter", id: "Counter" }] };
+    if (action === "read") {
+      const part = { depth: 0, kind: "Button", value: null, states: [] };
+      return { parts: names.map((one, at) => ({ ...part, ref: `1.${at}`, name: one })) };
+    }
+    if (action === "click") pressed.push(String(name));
+    return { done: true };
+  };
+  let turn = 0;
+  const reply: Options["reply"] = async function* ({ tools, system, prompt }) {
+    if (system === STEPS_SYSTEM) return yield judgeSteps(prompt);
+    if (++turn === 1) {
+      await tools?.call("apps_windows", { program: "Counter" });
+      return yield "May I?";
+    }
+    if (turn > 2) return yield "It is sent.";
+    const window = { window: "7", title: "Counter" };
+    await tools?.call("apps_read", window);
+    await tools?.call("apps_click", { ...window, ref: "1.0", name: "Six" });
+    await tools?.call("apps_click", { ...window, ref: "1.1", name: "Send result" });
+    yield "One more question.";
+  };
+  const { page, api, ids, db, toolbox } = await openApp({
+    reply,
+    source: new Apps(askApps),
+    width: 900,
+  });
+  const { addBuiltins } = await import("../../server/src/tool-settings.ts");
+  await addBuiltins(db, toolbox, ["apps"]);
+  const id = toolbox.sources().find(({ target }) => target === "apps")?.id ?? "";
+  await api.tools.setBot({ id, botId: ids.Kit?.botId ?? "", on: true });
+  await page.reload();
+  await say(page, "Count to six");
+  const card = page.getByRole("region", { name: "Waiting for your approval" });
+  await card.getByText("find the window of “Counter”").waitFor();
+  await card.getByRole("button", { name: "Allow for this task" }).click();
+  await card.getByText("press “Send result” in “Counter”").waitFor();
+  expect(pressed).toEqual(["Six"]);
+  expect(await card.getByRole("button", { name: "Allow for this task" }).count()).toBe(0);
+  await card.getByRole("button", { name: "Allow once" }).click();
+  await expect.poll(() => pressed).toEqual(["Six", "Send result"]);
 });

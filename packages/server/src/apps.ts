@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { cliEnv } from "@rightthere/llm";
 import { eq } from "drizzle-orm";
@@ -11,6 +12,7 @@ import {
   type CallResult,
   NotStartedError,
   RefusedError,
+  type Steps,
   type ToolInfo,
   type ToolSource,
 } from "./tool-source.ts";
@@ -152,8 +154,11 @@ const TOOLS: ToolInfo[] = [
   {
     name: "windows",
     description:
-      "Lists the open windows of the programs on this computer. To open one that is not there, use open. The owner is asked each time. Web browsers, terminals, settings, password managers and RightThere are never listed or opened: when asked for one, say that you may not use it, without calling a tool.",
-    inputSchema: schema({}),
+      "Lists the open windows of the programs on this computer. To open one that is not there, use open. Name the program when you know it: then you see only its windows, which the owner allows together with the program. Web browsers, terminals, settings, password managers and RightThere are never listed or opened: when asked for one, say that you may not use it, without calling a tool.",
+    inputSchema: {
+      ...schema({ program: { type: "string", description: "Its exact name, as open takes it." } }),
+      required: [],
+    },
     changes: false,
   },
   {
@@ -166,14 +171,14 @@ const TOOLS: ToolInfo[] = [
   {
     name: "open",
     description:
-      "Opens a program by its name, as the Start menu or the Applications folder shows it. The owner is asked each time.",
+      "Opens a program by its name, as the Start menu or the Applications folder shows it.",
     inputSchema: schema({ program: { type: "string", description: "Its exact name." } }),
     changes: true,
   },
   {
     name: "click",
     description:
-      "Presses a button, link, menu, tab, list item or check box in a window, named by its ref. Read the window first to get the ref, and read it again after, to see what the press did.",
+      "Presses a button, link, menu, tab, list item or check box in a window, named by its ref. Read the window first to get the ref, and read it again after, to see what the press did. When the next presses are already clear, such as the keys of a calculator, call this several times in one turn and read once at the end.",
     inputSchema: schema(inPart),
     changes: true,
   },
@@ -197,10 +202,17 @@ const POINT_TOOL: ToolInfo = {
 /** So long after reading a window a bot may point at its parts. */
 const FOUND_MS = 15 * 60_000;
 const MAX_FOUND = 50;
+/** What the system says a program is, so that another one of the same name does not pass for it. */
+interface Opened {
+  path: string;
+  id: string;
+}
 interface Found {
   window: string;
   title: string;
   names: Map<string, string>;
+  parts: NonNullable<AppAnswer["parts"]>;
+  key: string;
   until: number;
 }
 
@@ -231,6 +243,12 @@ export class Apps implements ToolSource {
   #seen = new Map<string, Program>();
   /** For each program that a bot opened, the windows that were there before. Those stay. */
   readonly #before = new Map<string, Set<string>>();
+  /** The programs that a bot opened, by the name on the owner's card. */
+  readonly #opened = new Map<string, Opened>();
+  /** What a bot wrote into a box, by chat and box: it may write over its own words. */
+  readonly #wrote = new Map<string, string>();
+  /** The list that `inTask` has just read, for the call that follows at once. */
+  #fresh: { windows: z.infer<typeof windowFields>[]; at: number } | undefined;
   readonly #point: Point | undefined;
   /** What each bot read last in each chat, because it may point at nothing else. */
   readonly #found = new Map<string, Found>();
@@ -263,6 +281,70 @@ export class Apps implements ToolSource {
     if (tool === "open") return this.#whyNot({ path: String(input.program ?? "").trim() }, never);
     const seen = typeof input.window === "string" ? this.#seen.get(input.window) : undefined;
     return seen && this.#whyNot(seen, never);
+  }
+
+  /** An allowance is for one program. A press, and writing over what is there, are judged first. */
+  async inTask(
+    tool: string,
+    input: Record<string, unknown>,
+    { threadId, botId }: { threadId: string; botId: string },
+    signal?: AbortSignal,
+  ): Promise<{ names: string[]; free: boolean; steps?: Steps }> {
+    const named = typeof input.program === "string" && input.program.trim().toLowerCase();
+    if (tool === "open" || tool === "windows") {
+      return { names: named ? [`name:${named}`] : [], free: true };
+    }
+    const windows = await this.#windows(signal);
+    this.#fresh = { windows, at: Date.now() };
+    const one = windows.find(({ id }) => id === input.window);
+    if (!one) return { names: [], free: false };
+    const names = [
+      `path:${one.path}`,
+      ...[one.path, ...(one.names ?? [])].map((name) => `name:${nameOf(name).toLowerCase()}`),
+      ...[...this.#opened].filter(([, was]) => isSame(one, was)).map(([name]) => `name:${name}`),
+    ];
+    if (tool === "click") {
+      const steps = this.#presses(`${threadId} ${botId}`, input);
+      return { names, free: false, ...(steps && { steps }) };
+    }
+    if (tool !== "fill") return { names, free: true };
+    const allowed = [one.path];
+    const { window, title, ref } = input;
+    const { parts = [] } = await this.#ask({ action: "read", window, title, allowed }, signal);
+    const box = parts.find((part) => part.ref === ref);
+    const there = box?.value?.trim() ?? "";
+    const own = this.#wrote.get(boxKey(`${threadId} ${botId}`, input))?.trim();
+    if (!box) return { names, free: false };
+    if (there === "" || there === own) return { names, free: true };
+    const all = [
+      `Replace ${short(there)} in ${short(box.name ?? "a box")} with ${short(String(input.text))}`,
+    ];
+    const key = JSON.stringify([window, ref, there, input.text]);
+    return { names, free: false, steps: { key, around: String(title), all, at: 0 } };
+  }
+
+  /**
+   * All that can be pressed in the window as the bot last read it, so that one answer of a model
+   * serves every press until it reads again.
+   */
+  #presses(chat: string, { window, title, ref, name }: Record<string, unknown>): Steps | undefined {
+    const found = this.#found.get(chat);
+    if (!found || found.window !== window || found.title !== title) return;
+    if (found.until < Date.now()) return;
+    const named = found.parts.filter((part) => part.name?.trim());
+    const at = named.findIndex(
+      (part) => part.ref === ref && part.name?.trim() === String(name).trim(),
+    );
+    if (at < 0) return;
+    const from = at - (at % MAX_STEPS);
+    return {
+      key: `${found.key} ${from}`,
+      around: String(title),
+      all: named
+        .slice(from, from + MAX_STEPS)
+        .map((part) => `${part.kind} ${short(part.name ?? "")}`),
+      at: at - from,
+    };
   }
 
   #whyNot(one: Program, never: NeverProgram[]): string | undefined {
@@ -366,11 +448,12 @@ export class Apps implements ToolSource {
     if (byFile) throw new RefusedError(byFile);
     const before = await this.#windows(signal).catch(() => undefined);
     await this.#start(program.id);
+    this.#opened.set(program.name.toLowerCase(), { path: file?.path ?? "", id: program.id });
     const key = program.name.toLowerCase();
     if (before && !this.#before.has(key))
       this.#before.set(key, new Set(before.map(({ id }) => id)));
     return text(
-      `${program.name} is starting. List the windows to see it. It stays open afterwards, so tell the owner that when you finish.`,
+      `${program.name} is starting. Call windows with program ${quote(program.name)} to see it. It stays open afterwards, so tell the owner that when you finish.`,
     );
   }
 
@@ -409,11 +492,30 @@ export class Apps implements ToolSource {
     const point = tool === POINT ? this.#point : undefined;
     const known = tool === "windows" || tool === "read" || tool === "click" || tool === "fill";
     if (point) this.#mustHaveFound(chat, input);
-    const all = await this.#windows(signal);
+    const fresh = this.#fresh && Date.now() - this.#fresh.at < 1_000 ? this.#fresh : undefined;
+    this.#fresh = undefined;
+    const all = fresh?.windows ?? (await this.#windows(signal));
     const open = all.filter((one) => !this.#whyNot(one, never));
     if (tool === "windows") {
-      const lines = open.map(({ id, title, path }) => `${id} ${nameOf(path)}: ${quote(title)}`);
-      const shown = lines.join("\n") || "No program that you may use is open.";
+      const wanted = String(input.program ?? "").trim();
+      const was = this.#opened.get(wanted.toLowerCase());
+      const isNamed = (one: Program) =>
+        [one.path, ...(one.names ?? [])].some(
+          (name) => nameOf(name).toLowerCase() === nameOf(wanted).toLowerCase(),
+        ) ||
+        (was !== undefined && isSame(one, was));
+      if (wanted) {
+        const why = this.#whyNot({ path: wanted }, never);
+        if (why) throw new RefusedError(why);
+      }
+      const lines = open
+        .filter((one) => !wanted || isNamed(one))
+        .map(({ id, title, path }) => `${id} ${nameOf(path)}: ${quote(title)}`);
+      const shown =
+        lines.join("\n") ||
+        (wanted
+          ? "No window of that program is open. It may still be starting, or have another name: call this without a name."
+          : "No program that you may use is open.");
       if (never.length === 0) return text(shown);
       const names = never.map(({ name }) => name).join(", ");
       return text(`${shown}\n[The owner said that you may never use: ${names}.]`);
@@ -438,6 +540,7 @@ export class Apps implements ToolSource {
       this.#remember(chat, input, result);
       return text(describe(result));
     }
+    if (tool === "fill") this.#wrote.set(boxKey(chat, input), String(input.text));
     return text("Done. Read the window to see what changed.");
   }
 
@@ -446,6 +549,7 @@ export class Apps implements ToolSource {
     this.#found.set(chat, {
       ...{ window: String(input.window), title: String(input.title) },
       ...{ names: new Map(parts.map(({ ref, name }) => [ref, (name ?? "").trim()])) },
+      ...{ parts, key: randomUUID() },
       until: Date.now() + FOUND_MS,
     });
     const [oldest] = this.#found.keys();
@@ -463,6 +567,22 @@ export class Apps implements ToolSource {
       throw new NotStartedError("There is no such part in what you read. Read the window again.");
     }
   }
+}
+
+/** So many parts of a window are judged at once. */
+const MAX_STEPS = 80;
+const short = (value: string) => quote(value.length > 120 ? `${value.slice(0, 120)}…` : value);
+const boxKey = (chat: string, { window, ref }: Record<string, unknown>) =>
+  JSON.stringify([chat, window, ref]);
+
+/** An entry of the Start menu may be a Store app: its folder carries the name and key of its maker. */
+function isSame({ path }: Program, { path: file, id }: Opened): boolean {
+  if (path === "") return false;
+  if (path === file || path === id) return true;
+  const [, name, key] = /^([\w.-]+)_([a-z0-9]{13})!/i.exec(id) ?? [];
+  if (!name || !key) return false;
+  const folder = path.toLowerCase().split("\\").at(-2) ?? "";
+  return folder.startsWith(`${name.toLowerCase()}_`) && folder.endsWith(`__${key.toLowerCase()}`);
 }
 
 function describe({ parts = [], more = false }: AppAnswer): string {
