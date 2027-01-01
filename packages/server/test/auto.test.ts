@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { COMPOSIO, withAccounts } from "../src/app-catalog.ts";
-import { actionExam, autoKind, REVIEW_SYSTEM, STEPS_SYSTEM, saysRun } from "../src/auto.ts";
+import { actionExam, autoKind, mayRun, REVIEW_SYSTEM, STEPS_SYSTEM, saysRun } from "../src/auto.ts";
 import type { ToolInfo, ToolSource } from "../src/tool-source.ts";
 import { judgeAction, judgeSteps, type Script, start } from "./helpers.ts";
 
@@ -176,4 +176,12 @@ describe("a bot on Auto", () => {
     expect(reviews).toEqual([]);
     expect(messages.flatMap(({ actions }) => actions)).toHaveLength(1);
   });
+});
+
+it("reads the steps that may run from numbers and ranges, and nothing from any other answer", () => {
+  expect([...mayRun("1, 4-6,9.")]).toEqual([0, 3, 4, 5, 8]);
+  expect([...mayRun("Thinking aloud: 1-9\n\n2-3")]).toEqual([1, 2]);
+  for (const unclear of ["NONE", "", "1-", "-3", "6-4", "1-3-5", "all but 4", "1-9 except 4"]) {
+    expect([...mayRun(unclear)]).toEqual([]);
+  }
 });

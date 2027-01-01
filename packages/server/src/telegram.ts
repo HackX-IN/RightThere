@@ -51,6 +51,12 @@ const MAX_WAIT_MS = 60_000;
 /** Older replies are left out, so that a long break does not end in a flood. */
 const DELIVER_MS = 2 * 86_400_000;
 const MAX_STRANGERS = 5;
+/** Telegram takes about one message a second for a chat. The final ones need room too. */
+const SHOW_MS = 1_500;
+/** A preview goes away by itself after 30 seconds, and the typing mark after 5. */
+const SHOWN_AGAIN_MS = 20_000;
+const TYPING_MS = 4_000;
+const SHOW_CALL_MS = 5_000;
 /** After a quiet week Telegram counts on from a random number, which can be far lower. */
 const RECOUNT = 1000;
 const MAX_NOTE_SECONDS = 5 * 60;
@@ -90,6 +96,9 @@ export class Telegram {
   readonly #retries = new Map<string, NodeJS.Timeout>();
   /** Until when Telegram asked us to send nothing, on a clock that nobody can change. */
   readonly #quiet = new Map<string, number>();
+  readonly #showing = new Set<string>();
+  /** The preview that is on its way to a chat. It must not arrive after the finished message. */
+  readonly #previews = new Map<string, Promise<unknown>>();
   readonly #closing = new AbortController();
 
   constructor(
@@ -225,7 +234,10 @@ export class Telegram {
         // The database could not be read or written now. The next change tries again.
         continue;
       }
-      for (const id of this.#running.keys()) void this.#deliver(id);
+      for (const id of this.#running.keys()) {
+        void this.#deliver(id);
+        void this.#show(id).catch(() => {});
+      }
     }
   }
 
@@ -424,7 +436,7 @@ export class Telegram {
       if (!(error instanceof ChatError)) throw error;
       return say(error.message);
     }
-    return () => this.#call(token, "sendChatAction", { chat_id: chat.id, action: "typing" });
+    return () => this.#show(connection.id);
   }
 
   #chatRow(telegramBotId: string, chatId: number) {
@@ -500,6 +512,95 @@ export class Telegram {
     }
   }
 
+  /**
+   * While a bot works, its chat shows that it types, and the reply as it is written. Telegram calls a
+   * preview without text "Thinking…". Nothing depends on it, so what fails here is left out.
+   */
+  async #show(id: string): Promise<void> {
+    if (this.#showing.has(id)) return;
+    this.#showing.add(id);
+    const shown = new Map<number, { text: string; at: number; typingAt: number }>();
+    let previews = true;
+    try {
+      while (!this.#closing.signal.aborted && this.#running.has(id)) {
+        const open = this.#db
+          .select({ id: messages.id, threadId: messages.threadId })
+          .from(messages)
+          .where(
+            and(
+              eq(messages.author, "bot"),
+              eq(messages.via, "telegram"),
+              inArray(messages.status, ["queued", "running"]),
+            ),
+          )
+          .all();
+        const chats = this.#db
+          .select()
+          .from(telegramChats)
+          .where(eq(telegramChats.telegramBotId, id))
+          .all()
+          .filter(({ chatId }) => this.isAllowed(chatId));
+        const work = open.flatMap((reply) =>
+          chats.flatMap(({ chatId, threadId }) =>
+            threadId === reply.threadId ? [{ ...reply, chatId }] : [],
+          ),
+        );
+        if (work.length === 0) return;
+        if ((this.#quiet.get(id) ?? 0) <= performance.now()) {
+          const token = this.#token(id);
+          for (const reply of work) {
+            const now = Date.now();
+            const last = shown.get(reply.id) ?? { text: "", at: 0, typingAt: 0 };
+            shown.set(reply.id, last);
+            const { text } = this.#chat.written(reply.id);
+            try {
+              if (now - last.typingAt >= TYPING_MS) {
+                last.typingAt = now;
+                await this.#preview(id, token, reply.chatId, "sendChatAction", {
+                  action: "typing",
+                });
+              }
+              if (!previews || (text === last.text && now - last.at < SHOWN_AGAIN_MS)) continue;
+              // Asked again, because it can have finished while the typing mark was on its way.
+              if (this.#chat.written(reply.id).over) continue;
+              Object.assign(last, { text, at: now });
+              const [first] = splitFormatted(formatReply(plainText(text)), split).slice(-1);
+              await this.#preview(id, token, reply.chatId, "sendMessageDraft", {
+                draft_id: reply.id,
+                text: first?.text ?? "",
+                ...(first?.entities.length && { entities: first.entities }),
+              });
+            } catch (error) {
+              const asked = error instanceof TelegramError ? error.retryAfterMs : 0;
+              if (asked > 0) await pause(asked, this.#closing.signal);
+              // Half-written marks can be refused, and the next words mend them. A Telegram that does
+              // not know previews never shows one.
+              else if (isRefused(error) && !text) previews = false;
+            }
+          }
+        }
+        await pause(SHOW_MS, this.#closing.signal);
+      }
+    } finally {
+      this.#showing.delete(id);
+    }
+  }
+
+  async #preview(id: string, token: string, chatId: number, method: string, body: object) {
+    const late = AbortSignal.any([this.#closing.signal, AbortSignal.timeout(SHOW_CALL_MS)]);
+    const sending = this.#call(token, method, { chat_id: chatId, ...body }, late);
+    const key = `${id}:${chatId}`;
+    this.#previews.set(
+      key,
+      sending.catch(() => {}),
+    );
+    try {
+      await sending;
+    } finally {
+      this.#previews.delete(key);
+    }
+  }
+
   async #deliverTo(connection: Connection, token: string, chatId: number): Promise<void> {
     const since = Math.max(connection.createdAt, Date.now() - DELIVER_MS);
     const known = this.#db
@@ -535,6 +636,7 @@ export class Telegram {
           )
           .all()
       : [];
+    if (replies.length > 0) await this.#previews.get(`${connection.id}:${chatId}`);
     for (const reply of replies) {
       const item = `message:${reply.id}`;
       // A call is heard, not read. Only what needs an OK comes here too.
@@ -603,6 +705,8 @@ export class Telegram {
     if (!words || words.length > MAX_SPOKEN) return;
     if (!this.#voices.canSpeak(voice)) return;
     let note: Buffer;
+    const recording = { chat_id: chatId, action: "record_voice" };
+    void this.#call(token, "sendChatAction", recording).catch(() => {});
     try {
       const sounds = [];
       for (const piece of pieces(words)) {

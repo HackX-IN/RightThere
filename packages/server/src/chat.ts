@@ -283,8 +283,35 @@ export class Chat {
   ): Promise<string> {
     const bot = this.#db.select().from(bots).where(eq(bots.id, botId)).get();
     if (!bot || !this.#engines[bot.engine]) throw new ChatError("This bot cannot answer now.");
-    return this.#think(bot, system, prompt, signal, spoken);
+    return this.#think(spoken ? await this.#inMeeting(bot) : bot, system, prompt, signal, spoken);
   }
+
+  /** Words in a call are misheard and cut off, and small models then note wrong dates. */
+  async #inMeeting(bot: Bot): Promise<Bot> {
+    const engine = this.#engines[bot.engine];
+    if (!engine?.forMeetings) return bot;
+    let known = this.#forMeetings.get(bot.engine);
+    if (!known || known.until < Date.now()) {
+      const model = engine
+        .models(AbortSignal.timeout(MODELS_MS))
+        .then((models) => engine.forMeetings?.(models))
+        .catch(() => undefined);
+      const before = known;
+      known = { model, until: Date.now() + MODELS_FOR_MS };
+      // Nobody in a meeting waits for the list to be read again.
+      if (before) {
+        before.until = known.until;
+        void model.then(
+          (found) => found && this.#forMeetings.set(bot.engine, { ...before, model }),
+        );
+        known = before;
+      } else this.#forMeetings.set(bot.engine, known);
+    }
+    const model = await known.model;
+    // The effort was chosen for the other model.
+    return model && model !== bot.model ? { ...bot, model, effort: null } : bot;
+  }
+  readonly #forMeetings = new Map<string, { model: Promise<string | undefined>; until: number }>();
 
   /** As `quick`, by the model that judges for this bot. */
   async #judge(botId: string, system: string, prompt: string, signal: AbortSignal) {
@@ -371,10 +398,14 @@ ${outside("reply", reply.slice(0, 2_000))}`;
   }
 
   /** A spoken question with these instructions is likely soon, so the model is readied. */
-  prepare(botId: string, system: string): void {
+  async prepare(botId: string, system: string, whileBusy = false): Promise<void> {
     const bot = this.#db.select().from(bots).where(eq(bots.id, botId)).get();
     const quick = { effort: "low", hurry: true };
-    if (bot) this.#engines[bot.engine]?.prepare?.({ model: bot.model, system, ...quick });
+    if (!bot) return;
+    // A server at home reads one thing at a time, and the answer comes first.
+    if (whileBusy && this.#engines[bot.engine]?.readsAhead) return;
+    const { model } = await this.#inMeeting(bot);
+    this.#engines[bot.engine]?.prepare?.({ model, system, ...quick });
   }
 
   /** The owner speaks or types now: what their next message in this chat needs is readied. */
@@ -820,7 +851,11 @@ ${outside("reply", reply.slice(0, 2_000))}`;
     const chosen = usesScreen ? await this.#forScreen(bot, threadId, signal) : bot;
     const handier = inPrograms && chosen === bot && this.#engines[bot.engine]?.handier?.(bot.model);
     // The effort was chosen for the other model. Many small steps need no long thoughts.
-    const worker = handier ? { ...bot, model: handier, effort: null } : chosen;
+    const worker = handier
+      ? { ...bot, model: handier, effort: null }
+      : message.via === "meeting"
+        ? await this.#inMeeting(bot)
+        : chosen;
     times?.uses(worker.model);
     const reachable = this.#toolbox.forReply(caller, signal, usesScreen ? [] : ["screen"]);
     // The notes of a meeting are written from what other people said, so nothing can be acted on.
@@ -1317,11 +1352,12 @@ ${outside("reply", reply.slice(0, 2_000))}`;
       skills: { name: string; description: string; body?: string }[];
     },
   ) {
-    // A meeting's notes come from its transcript. What the chat said before would leak into them.
+    const past = this.#history(message.threadId, message.id, bot.id, given.hasTools);
+    // A meeting's notes come from its transcript, which is in the request for them. What the chat said
+    // before would leak into them.
+    const request = past.history.findLast(({ from }) => from === "Owner");
     const { summary, history } =
-      message.via === "meeting"
-        ? { summary: "", history: [] }
-        : this.#history(message.threadId, message.id, bot.id, given.hasTools);
+      message.via === "meeting" ? { summary: "", history: request ? [request] : [] } : past;
     const shown = newest(history);
     const hasFiles = shown.some(({ files }) => files.length > 0);
     const accepts = hasFiles ? await this.#acceptedBy(bot, signal) : undefined;

@@ -14,6 +14,7 @@ export {
   type FoundOnWeb,
   IMAGE_TYPES,
   type ModelInfo,
+  newest,
   PDF_TYPE,
   type ToolImage,
   type ToolResult,

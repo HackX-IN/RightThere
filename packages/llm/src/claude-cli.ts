@@ -112,6 +112,10 @@ export class ClaudeCliEngine implements Engine {
     return /haiku/i.test(model) ? "sonnet" : undefined;
   }
 
+  forMeetings(): string {
+    return "sonnet";
+  }
+
   /** Asks Claude Code what the owner's plan offers. No message is sent and nothing is used up. */
   async models(signal?: AbortSignal): Promise<ModelInfo[]> {
     const cli = this.#findCli();

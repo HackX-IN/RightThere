@@ -41,6 +41,8 @@ export interface OpenAiApiOptions {
   checkPath?: string;
   /** More of this provider's models that cannot hold a chat, on top of those every one has. */
   notChat?: RegExp;
+  /** See `Engine`. */
+  forMeetings?: Engine["forMeetings"];
   /** What a model takes besides text, from its entry in `/models`. Undefined when nobody knows. */
   accepts?: (id: string, entry: Record<string, unknown>) => Accepts[] | undefined;
   /** How long a model can be told to think, from the same entry. Undefined when nobody knows. */
@@ -62,6 +64,7 @@ export class OpenAiApiEngine implements Engine {
   readonly id: string;
   readonly readsAhead: boolean;
   readonly #options: OpenAiApiOptions;
+  readonly forMeetings: Engine["forMeetings"];
   /** What is being read ahead now. */
   #reading: { about: string; system: string; stop: AbortController } | undefined;
   /** Undefined until the server has said. */
@@ -73,6 +76,7 @@ export class OpenAiApiEngine implements Engine {
     this.id = options.id;
     this.readsAhead = options.readsAhead ?? false;
     this.#options = options;
+    this.forMeetings = options.forMeetings;
   }
 
   async status(signal?: AbortSignal): Promise<EngineStatus> {

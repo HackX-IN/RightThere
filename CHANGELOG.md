@@ -4,6 +4,16 @@ The version is `X.Y.Z`. A new `X` may change how things work; `Y` adds, `Z` fixe
 
 ## Next
 
+- Fixed: a bot with a project could take half a minute to answer when macOS did not let the app read the folder. It now
+  answers with what it knows, and Settings says what to allow.
+- In meetings, bots talk like a relaxed colleague: everyday words, a reaction first, an opinion when asked, a calmer
+  voice and a pause between sentences.
+- In a meeting, a bot starts on its answer while it makes sure that you have finished, makes a short sound of its own
+  when it has to think, and holds back while you go on talking.
+- Telegram shows that a bot is thinking, and its reply while it is written.
+- Fixed: the notes after a meeting were not written. The bot did not get to see what was said.
+- A bot leaves a meeting when somebody there asks it to. In meetings, bots use
+  Sonnet on a Claude login, Luna on Codex and Flash on Gemini, which are quick and careful. Other models stay as you chose.
 - The app opens at once, also while your Mac asks for your password to read the saved keys. The app says why it
   asks, and after you answered, it does not ask again at the next start.
 - Tasks in programs are faster: a bot works out the way, does many presses at once, and says within seconds what it starts with.

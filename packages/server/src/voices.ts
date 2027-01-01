@@ -115,7 +115,7 @@ export class Voices {
   #own(voice: Voice, text: string, signal: AbortSignal, hurry: boolean): Promise<Sound> {
     if (voice.kind !== "system") return this.speak(voice, text, signal);
     if (!this.#mouth) return Promise.reject(new NotStartedError("There is no voice here."));
-    return this.#mouth.speak(voice.name, text, signal, hurry);
+    return this.#mouth.speak(voice.name, text, signal, hurry ? "hurry" : undefined);
   }
 
   /** With `key`, tries that one, which is not saved yet. */
@@ -137,7 +137,7 @@ export class Voices {
     return first && { kind: "elevenlabs", name: first.id };
   }
 
-  async speak(voice: Voice, text: string, signal?: AbortSignal): Promise<Sound> {
+  async speak(voice: Voice, text: string, signal?: AbortSignal, pace?: Pace): Promise<Sound> {
     const words = text.slice(0, MAX_TEXT);
     if (voice.kind === "system") {
       // The voice here has no Tamil, so a paid voice says it when the owner has set one up.
@@ -146,7 +146,7 @@ export class Voices {
         if (paid) return this.speak(paid, words, signal);
       }
       if (!this.#mouth) throw new NotStartedError("There is no voice on this computer.");
-      return this.#mouth.speak(voice.name, words, signal);
+      return this.#mouth.speak(voice.name, words, signal, pace);
     }
     if (voice.kind === "elevenlabs") {
       const pcm = await this.#ask(
@@ -288,6 +288,9 @@ export function speakable(text: string): string {
       .trim()
   );
 }
+
+/** "hurry" is for the first words of an answer, "relaxed" for a talk among people. */
+export type Pace = "hurry" | "relaxed";
 
 /** About this much is spoken at a time, so that the first words come soon. */
 const PIECE = 220;

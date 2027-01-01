@@ -5,6 +5,7 @@ import {
   ClaudeCliEngine,
   CodexCliEngine,
   type Engine,
+  newest,
   OpenAiApiEngine,
   type OpenAiApiOptions,
 } from "@rightthere/llm";
@@ -42,6 +43,8 @@ export function createEngines(vault: Vault): Record<string, Engine> {
     gemini: openAiLike("gemini", "https://generativelanguage.googleapis.com/v1beta/openai", {
       // Its list also holds voice, research and computer-driving models, which cannot chat here.
       notChat: GEMINI_NOT_CHAT,
+      // Neither the previews nor Flash-Lite, which is as small as the models that got dates wrong.
+      forMeetings: (models) => newest(models, /^gemini-(\d+(?:\.\d+)?)-flash$/),
       // Google documents photos for this address, and nothing about PDFs.
       accepts: (model) => (model.startsWith("gemini-") ? ["image"] : undefined),
     }),

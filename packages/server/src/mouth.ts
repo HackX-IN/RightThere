@@ -2,13 +2,16 @@ import { join } from "node:path";
 import { type ModelFile, ModelFiles } from "./model-files.ts";
 import { pronounce } from "./pronounce.ts";
 import { NotStartedError } from "./tool-source.ts";
-import type { Sound } from "./voices.ts";
+import type { Pace, Sound } from "./voices.ts";
 
 const IDLE_MS = 10 * 60_000;
 /** More steps sound clearer and take longer to make, and somebody is waiting to hear it. */
 const STEPS = 10;
 /** On a slow computer. It sounds a little rougher and takes half the time. */
 const FEWER_STEPS = 5;
+/** 1 is the pace of the recordings. People who talk with each other take more time. */
+const SPEED = 1.04;
+const RELAXED_SPEED = 0.94;
 /** Making a sentence may take this share of the time it lasts, so that no gap is heard. */
 const IN_TIME = 0.8;
 const SOURCE =
@@ -143,9 +146,9 @@ export class Mouth {
 
   /**
    * A name that is not one of ours, such as a system voice chosen long ago, means the default. In a
-   * `hurry` it takes the fewer steps, for the first words of an answer.
+   * "hurry" it takes the fewer steps, for the first words of an answer.
    */
-  speak(name: string, text: string, signal?: AbortSignal, hurry = false): Promise<Sound> {
+  speak(name: string, text: string, signal?: AbortSignal, pace?: Pace): Promise<Sound> {
     if (!this.ready()) {
       return Promise.reject(
         new NotStartedError("The voice on this computer is not installed yet."),
@@ -158,7 +161,7 @@ export class Mouth {
     const run = this.#queue.then(async () => {
       signal?.throwIfAborted();
       try {
-        return await this.#say(speaker, text, hurry);
+        return await this.#say(speaker, text, pace);
       } catch (error) {
         // The message can hold a path with the owner's name, so only the code is written down.
         const code = (error as NodeJS.ErrnoException)?.code ?? "unknown";
@@ -183,17 +186,22 @@ export class Mouth {
     this.#idle.unref();
   }
 
-  async #say(speaker: number, text: string, hurry: boolean): Promise<Sound> {
+  async #say(speaker: number, text: string, pace?: Pace): Promise<Sound> {
     this.#engine ??= this.#load(this.#files.dir);
     const engine = await this.#engine;
     const lang = /\p{Script=Devanagari}/u.test(text) ? "hi" : "en";
-    const numSteps = hurry ? FEWER_STEPS : this.#steps;
+    const numSteps = pace === "hurry" ? FEWER_STEPS : this.#steps;
     const began = performance.now();
     const { samples, sampleRate } = await engine.generateAsync({
       text: lang === "en" ? pronounce(text) : text,
       // Electron refuses memory that the engine owns.
       enableExternalBuffer: false,
-      generationConfig: { sid: speaker, speed: 1.04, numSteps, extra: { lang } },
+      generationConfig: {
+        sid: speaker,
+        speed: pace === "relaxed" ? RELAXED_SPEED : SPEED,
+        numSteps,
+        extra: { lang },
+      },
     });
     if (numSteps === this.#steps) {
       this.#pace =

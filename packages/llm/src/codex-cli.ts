@@ -12,6 +12,7 @@ import {
   type EngineStatus,
   isEffort,
   type ModelInfo,
+  newest,
   PDF_TYPE,
   type ToolResult,
   type Tools,
@@ -98,6 +99,11 @@ export class CodexCliEngine implements Engine {
       if (isMissingFile(error)) return { state: "not_installed" };
       return { state: "error", message: toEngineError(error).message };
     }
+  }
+
+  /** OpenAI's quick and cheap family. */
+  forMeetings(models: ModelInfo[]): string | undefined {
+    return newest(models, /^gpt-(\d+(?:\.\d+)?)-luna$/);
   }
 
   async models(signal?: AbortSignal): Promise<ModelInfo[]> {

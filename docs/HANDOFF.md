@@ -70,7 +70,21 @@ Decisions 98 to 100. Times with real Claude on the owner's Mac. Checks: 1113 uni
 | Web question with one search        | About 12 s                 | 7 s; the search itself takes 4 to 5 | Real server and web                                              |
 | End of the pause to the first sound | 2.0 s                      | 1.5 s; the pause is 0.9 s, was 1 s  | Hands-free in Chrome, recorded question, real speech models      |
 
-- The Mac was locked, so the new `steps` never ran in a real program. Do that first: Calculator, Mail (a draft), System Settings.
+- On 2 January with the owner, real programs through the test server: Calculator (`steps`), a Mail draft and System Settings, 14 to 16 s each.
+  The judge wrote "1-43" for a big window, which counted as nothing; ranges are read now (`mayRun`).
+- Telegram with the owner's phone: a web question, a voice note and a reminder after 3 minutes, all right.
+- Google Meet with the owner: answers start after about 3 s (an estimate: a bot's line is stamped when it stops speaking). Found and fixed:
+  the notes never got the transcript (`#buildPrompt`, since `8b60592`, **also in 1.0.2**), "please leave" did nothing, and Haiku mixed up a date.
+- After that call: the model starts when a caption settles and only the voice waits for the person (`speakAt`, `gap` in `meetings.ts`),
+  captions count as settled sooner, thinking sounds come from the model (`#learnThinking`), and each provider has a meeting model (`forMeetings`).
+- Second Google Meet call with that build: all answers right, a corrected date kept, left when asked, notes right. The wait before an
+  answer, estimated from the transcript, fell from about 3.6 s to 1.8 s (median). Telegram answered; its live preview was not seen by us.
+  Codex and Gemini meeting models were only tested with made-up model lists.
+- Then the way of talking changed (decision 104, `MANNER`), checked with real Sonnet on 12 moments and two recordings, then in a third Google Meet call as the owner's stand-in.
+- That call stalled for 30 s at a time: the installed app may not read the Desktop, and every answer waited for the project map.
+  `Projects.notes` now waits 400 ms at most and leaves a failed folder alone for 10 minutes. `test/meeting-speed-live.ts` times the whole
+  path with the real model and voice: first sound after 1.2 to 2.2 s. The owner still has to allow the folder in macOS.
+- The installed app has no Accessibility permission on that Mac yet, so programs were not tried in it.
 - Claude Code ends after three seconds without plain text on its input. Started ahead, it now waits for a JSON message, which works for at least 40 s.
 - Bots with the tools for programs but not for the screen never got the instructions for programs. Now they do.
 - After the owner answers the keychain question once, the next start must ask nothing. Only tests show that part so far.

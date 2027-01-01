@@ -139,7 +139,9 @@ export function start(
     vaultLock?: Pick<VaultLock, "state" | "open">;
     quietMs?: number;
     onlyBotsMs?: number;
-    settleMs?: number;
+    /** Null for the waits of the real app. */
+    settleMs?: number | null;
+    thinks?: boolean;
     telegramFile?: TelegramFile;
     tell?: MeetingParts["tell"];
     skippedMs?: number;
@@ -234,7 +236,8 @@ export function start(
       ...(parts.account && { account: parts.account as BotAccount }),
       ...(parts.quietMs === undefined ? {} : { quietMs: parts.quietMs }),
       ...(parts.onlyBotsMs !== undefined && { onlyBotsMs: parts.onlyBotsMs }),
-      settleMs: parts.settleMs ?? 0,
+      ...(parts.settleMs !== null && { settleMs: parts.settleMs ?? 0 }),
+      ...(parts.thinks && { thinks: true }),
       ...(parts.tell && { tell: parts.tell }),
       ...(parts.skippedMs !== undefined && { skippedMs: parts.skippedMs }),
     }),

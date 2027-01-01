@@ -23,6 +23,11 @@ export interface Engine {
    * and buttons apart. Nothing when it can do that itself. See `programs-live.ts`.
    */
   handier?(model: string): string | undefined;
+  /**
+   * The model for meetings, whatever the bot uses elsewhere: quick, careful with misheard words, and
+   * cheap enough to answer for an hour. Out of the models the owner has. Nothing keeps the bot's own.
+   */
+  readonly forMeetings?: ((models: ModelInfo[]) => string | undefined) | undefined;
   /** Keeps what it read last, so a question about something else in between costs the next reply time. */
   readonly readsAhead?: boolean;
   /** Ends what `prepare` started and removes what it wrote. */
@@ -42,6 +47,16 @@ export interface ModelInfo {
   older?: boolean;
   /** What it can look at besides text. Left out: the provider does not say. */
   accepts?: Accepts[];
+}
+
+/** The model with the highest version whose whole name fits. `named` holds the version as its first group. */
+export function newest(models: ModelInfo[], named: RegExp): string | undefined {
+  const versions = models.flatMap(({ id }) => {
+    const version = named.exec(id)?.[1];
+    return version ? [{ id, version }] : [];
+  });
+  versions.sort((a, b) => b.version.localeCompare(a.version, "en", { numeric: true }));
+  return versions[0]?.id;
 }
 
 export type Accepts = "image" | "pdf";
