@@ -435,10 +435,12 @@ export const router = {
   },
 
   messages: {
-    /** The owner began to type, so their own model server may read the chat meanwhile. */
+    /** The owner opened a chat or began to type in it, so the next reply is readied. */
     prepare: base
-      .input(z.object({ threadId: z.uuid() }))
-      .handler(({ context: { chat }, input }) => chat.prepareReply(input.threadId, "app")),
+      .input(z.object({ threadId: z.uuid(), typing: z.boolean().optional() }))
+      .handler(({ context: { chat }, input }) =>
+        chat.prepareReply(input.threadId, "app", input.typing),
+      ),
     /** The newest messages with these words, each with the text around them. */
     search: base
       .input(z.object({ query: z.string().trim().min(2).max(200) }))
@@ -710,6 +712,11 @@ export const router = {
 
   /** There is no way to read a value back, on purpose. */
   secrets: {
+    lock: base.handler(({ context: { vaultLock } }) => vaultLock?.state ?? "open"),
+    /** Asks the system again, which may ask the owner. Not waited for. */
+    unlock: base.handler(({ context: { vaultLock } }) => {
+      void vaultLock?.open();
+    }),
     names: base.handler(({ context: { vault } }) => vault.names()),
     set: base
       .input(

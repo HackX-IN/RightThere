@@ -89,7 +89,7 @@ export interface ToolSource {
     input: Record<string, unknown>,
     caller: { threadId: string; botId: string },
     signal?: AbortSignal,
-  ): Promise<{ names: string[]; free: boolean; steps?: Steps }>;
+  ): Promise<{ names: string[]; free: boolean; steps?: Steps[] }>;
   /** What can be pressed in the window that was just read, to be judged before a press is asked for. */
   ahead?(caller: { threadId: string; botId: string }): Steps | undefined;
   /**

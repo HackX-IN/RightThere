@@ -5,7 +5,7 @@ Snapshot of the work. Rewrite it with the `handoff` skill; do not append. Old di
 ## Now
 
 - **1.0.2** is released (tag `v1.0.2`, Store, website) and tried by the owner.
-- Branch `feature/agent-capabilities`, not merged: the owner's brief of 30 December and that of 1 January (decisions 69 to 97). Every
+- Branch `feature/agent-capabilities`, not merged: the owner's brief of 30 December and that of 1 January (decisions 69 to 100). Every
   feature is built. All of it is pushed. The owner's PC runs a build of `d39554b` (1 January) that also
   calls itself 1.0.2. A copy of the data from before it is in `~/.rightthere-before-update-57`.
 - Pushed and installed: decision 92 (`toolbox.ts`, `apps.ts`, `auto.ts`, `openai-api.ts`). One card for a program per task, a
@@ -56,6 +56,24 @@ Decisions 94 to 97: approvals only for what matters, every program, hands-free t
 - macOS ties its permissions and the keychain entry to who signed. The owner's build is signed with their free personal
   certificate (`RIGHTTHERE_SIGN_AS`), so "Always Allow" holds over updates. "Allow" holds once only. Never publish that
   build. Public builds stay ad-hoc and ask again after each update until the project has an Apple Developer membership.
+
+## Speed and first start, 1 January, late
+
+Decisions 98 to 100. Times with real Claude on the owner's Mac. Checks: 1113 unit tests, all journeys.
+
+| What                                | Before                     | Now                                 | How it was tried                                                 |
+| ----------------------------------- | -------------------------- | ----------------------------------- | ---------------------------------------------------------------- |
+| Start while macOS asks for the key  | Waited, then an error page | Chats after 3 s, a bar says why     | The owner's installed app, with the question open                |
+| Update signed by the same team      |                            | No question, serves in 0.7 s        | Two different signed builds on a fresh keychain entry            |
+| Task in a program                   | 16 to 25 s                 | 7 to 15 s                           | Before: real programs. Now: `programs-live.ts`, made-up programs |
+| First words of such a task          | 14 to 23 s                 | 2 to 4 s                            | The same                                                         |
+| Web question with one search        | About 12 s                 | 7 s; the search itself takes 4 to 5 | Real server and web                                              |
+| End of the pause to the first sound | 2.0 s                      | 1.5 s; the pause is 0.9 s, was 1 s  | Hands-free in Chrome, recorded question, real speech models      |
+
+- The Mac was locked, so the new `steps` never ran in a real program. Do that first: Calculator, Mail (a draft), System Settings.
+- Claude Code ends after three seconds without plain text on its input. Started ahead, it now waits for a JSON message, which works for at least 40 s.
+- Bots with the tools for programs but not for the screen never got the instructions for programs. Now they do.
+- After the owner answers the keychain question once, the next start must ask nothing. Only tests show that part so far.
 
 ## Not tried for real
 

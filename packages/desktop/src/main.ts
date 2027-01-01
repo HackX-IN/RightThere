@@ -358,8 +358,7 @@ function handle(
 async function showSplash(): Promise<void> {
   if (current || startedHidden) return;
   window ??= createWindow();
-  const hash = process.platform === "darwin" ? "mac" : "";
-  await window.loadFile(join(import.meta.dirname, "splash.html"), { hash }).catch(() => {});
+  await window.loadFile(join(import.meta.dirname, "splash.html")).catch(() => {});
 }
 
 async function openLocal(): Promise<void> {

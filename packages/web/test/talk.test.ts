@@ -39,7 +39,13 @@ function setUp(options: {
         cancel();
         return new File([], "x.wav");
       };
-      return { seconds: () => seconds, keepLast: () => {}, finish, cancel } satisfies Recording;
+      return {
+        seconds: () => seconds,
+        keepLast: () => {},
+        soFar: () => new File([], "x"),
+        finish,
+        cancel,
+      } satisfies Recording;
     },
     hear: async (_audio, over) => {
       const next = heard.shift() ?? { text: "" };
@@ -203,7 +209,13 @@ it("lets go of a microphone that came after the owner cancelled", async () => {
   });
   talk.press();
   talk.cancel();
-  give({ seconds: () => 0, keepLast: () => {}, finish: () => new File([], "x"), cancel });
+  give({
+    seconds: () => 0,
+    keepLast: () => {},
+    soFar: () => new File([], "x"),
+    finish: () => new File([], "x"),
+    cancel,
+  });
   await settle();
   expect(cancel).toHaveBeenCalled();
 });
@@ -450,7 +462,8 @@ const quiet = (seconds: number) => Array<number>(seconds * 10).fill(0.02);
 
 it("goes on listening after each answer, until the keys are pressed again", async () => {
   const { talk, log, microphones, sounds, settle, speak } = setUp({
-    heard: [question, { text: "And then?" }],
+    // What was written down in the short pause is not used, because the owner went on.
+    heard: [{ text: "What" }, question, { text: "And then?" }],
     sentences: [{ text: "Lunch." }],
     parts: { isHandsFree: () => true, canInterrupt: () => false },
   });
@@ -466,6 +479,7 @@ it("goes on listening after each answer, until the keys are pressed again", asyn
   await speak(said);
   await settle(100);
   expect(log).toContain("asked: What is next?");
+  expect(log).not.toContain("asked: What");
   // Nothing is heard while the bot speaks.
   expect(microphones.every(({ open }) => !open)).toBe(true);
   sounds[0]?.end();

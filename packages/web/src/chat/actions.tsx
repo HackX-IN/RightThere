@@ -111,8 +111,13 @@ const DEEDS: Record<string, string> = {
   "calendar update_event": "change an event in your calendar",
   "calendar delete_event": "delete an event from your calendar",
 };
+/** So many steps are named in one line. The details have them all. */
+const MAX_STEPS_SHOWN = 4;
 /** Names the program and the button, so that nobody has to open the details to know what is asked. */
-function programWords(tool: string, { program, name, title, address }: Record<string, unknown>) {
+function programWords(
+  tool: string,
+  { program, name, title, address, steps }: Record<string, unknown>,
+): string | undefined {
   const shown = (value: unknown) =>
     typeof value === "string" && value.trim()
       ? `“${value.length > 60 ? `${value.slice(0, 60)}…` : value}”`
@@ -126,6 +131,16 @@ function programWords(tool: string, { program, name, title, address }: Record<st
   if (tool === "read" && shown(title)) return `read the window ${shown(title)}`;
   if (tool === "click" && shown(name) && shown(title))
     return `press ${shown(name)} in ${shown(title)}`;
+  if (tool === "steps" && Array.isArray(steps) && shown(title)) {
+    const all = steps.flatMap(({ name: part, text }) =>
+      text === undefined
+        ? [shown(part) ? `press ${shown(part)}` : "press a button"]
+        : [`type into ${shown(part) ?? "a box"}`],
+    );
+    const rest = all.length - MAX_STEPS_SHOWN;
+    const most = all.slice(0, MAX_STEPS_SHOWN).join(", ");
+    return `${most}${rest > 0 ? ` and ${rest} more` : ""} in ${shown(title)}`;
+  }
   if (tool === "fill" && shown(title)) return `type into ${shown(title)}`;
   return undefined;
 }

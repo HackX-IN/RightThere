@@ -100,7 +100,9 @@ const SILENT_SECONDS = 6;
 /** A conversation nobody goes on with ends by itself, and with it the open microphone. */
 const ALONE_SECONDS = 60;
 /** So long a pause ends what the owner says. Shorter ones are for breathing and thinking. */
-const PAUSE_SECONDS = 1;
+const PAUSE_SECONDS = 0.9;
+/** After this much quiet the words are written down already, in case the owner is done. */
+const EARLY_FRAMES = 4;
 /** Kept from before the first loud moment, so that the first word is whole. */
 const LEAD_SECONDS = 0.5;
 /** A room this much quieter than a voice is only a room. */
@@ -270,6 +272,7 @@ export class Talk {
     });
     let recording: Recording | undefined;
     let heardAt = 0;
+    let early: { words: ReturnType<TalkParts["hear"]>; drop: () => void } | undefined;
     try {
       recording = await this.#parts.record((level) => {
         if (signal.aborted) return;
@@ -281,6 +284,20 @@ export class Talk {
         if (open) {
           const heard = ear.hear(level);
           if (heard === "nothing") recording?.keepLast(LEAD_SECONDS);
+          // An answer to a read-back is judged from its whole recording.
+          if (ear.quiet === 0) {
+            early?.drop();
+            early = undefined;
+          } else if (ear.quiet === EARLY_FRAMES && ear.hasHeard && recording && !asking) {
+            const going = new AbortController();
+            const words = this.#parts.hear(
+              recording.soFar(),
+              "",
+              AbortSignal.any([signal, going.signal]),
+            );
+            words.catch(() => {});
+            early = { words, drop: () => going.abort() };
+          }
           const isAlone = ear.waited >= (asking ? ANSWER_MS / 1_000 : ALONE_SECONDS);
           if (heard === "over" || seconds >= LONGEST || isAlone) this.#release?.(false);
           return;
@@ -314,7 +331,7 @@ export class Talk {
       this.#set({ at: "writing" });
       const heard = asking
         ? await this.#answer(audio, asking, signal)
-        : await this.#parts.hear(audio, "", signal).catch((error: unknown) => {
+        : await (early?.words ?? this.#parts.hear(audio, "", signal)).catch((error: unknown) => {
             if (!open) throw error;
             return { text: "", stop: false };
           });
@@ -506,6 +523,11 @@ class Ear {
   /** Seconds without a word. */
   get waited(): number {
     return this.hasHeard ? 0 : this.#frames / 10;
+  }
+
+  /** Tenths of a second since the last loud one. */
+  get quiet(): number {
+    return this.#quiet;
   }
 
   hear(level: number): "nothing" | "speech" | "over" {

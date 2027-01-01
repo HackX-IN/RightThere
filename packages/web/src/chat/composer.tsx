@@ -80,7 +80,9 @@ export function Composer({
   }, [thread.id]);
 
   const update = (text: string) => {
-    if (draft === "" && text !== "") api.messages.prepare({ threadId: thread.id }).catch(() => {});
+    if (draft === "" && text !== "") {
+      api.messages.prepare({ threadId: thread.id, typing: true }).catch(() => {});
+    }
     setDraft(text);
     sessionStorage.setItem(draftKey(thread.id), text);
   };

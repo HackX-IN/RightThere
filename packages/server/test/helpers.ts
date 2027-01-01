@@ -35,6 +35,7 @@ import { type SourceRow, Toolbox } from "../src/toolbox.ts";
 import type { Fetch } from "../src/trigger-sources.ts";
 import { Triggers } from "../src/triggers.ts";
 import { Vault } from "../src/vault.ts";
+import type { VaultLock } from "../src/vault-lock.ts";
 import { VoiceApprovals } from "../src/voice-approvals.ts";
 import { Voices } from "../src/voices.ts";
 
@@ -135,6 +136,7 @@ export function start(
     /** Stands in for the box that the desktop app draws. */
     point?: Point;
     controlTimes?: Partial<ControlTimes>;
+    vaultLock?: Pick<VaultLock, "state" | "open">;
     quietMs?: number;
     onlyBotsMs?: number;
     settleMs?: number;
@@ -238,6 +240,7 @@ export function start(
     }),
     dataDir,
     reports: [] as string[],
+    ...(parts.vaultLock && { vaultLock: parts.vaultLock as VaultLock }),
     addBuiltins: parts.addBuiltins ?? (async () => {}),
     origins: [`http://${HOST}`],
   };

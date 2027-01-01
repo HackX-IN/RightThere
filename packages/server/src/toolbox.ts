@@ -676,7 +676,7 @@ export class Toolbox {
       // What may not be used is refused below, with the reason.
       if (opened.refusal?.(tool.name, checked, bot.id, threadId)) return undefined;
       const fine =
-        about?.free || (about?.steps && (await this.#mayStep(caller, about.steps, signal)));
+        about?.free || (about?.steps && (await this.#mayAll(caller, about.steps, signal)));
       if (!fine || this.askedAt(threadId) !== asked) return undefined;
       if (given) {
         if (tool.changes) given.steps++;
@@ -730,6 +730,12 @@ export class Toolbox {
       .limit(1)
       .get();
     return before && before.author !== "owner" ? before.text.slice(-2_000) : "";
+  }
+
+  async #mayAll(caller: Caller, all: Steps[], signal: AbortSignal): Promise<boolean> {
+    // Parts of the same window have the same answer, which is asked for once.
+    const may = await Promise.all(all.map((one) => this.#mayStep(caller, one, signal)));
+    return may.every(Boolean);
   }
 
   /**
@@ -1164,7 +1170,11 @@ export class Toolbox {
     });
     finish(status, result);
     this.#logEnd(id, status, refused);
-    if (isApps(source) && status === "done" && ["read", "open"].includes(name)) {
+    if (
+      isApps(source) &&
+      status === "done" &&
+      ["read", "open", "steps", "click", "fill"].includes(name)
+    ) {
       this.#judgeAhead(caller, source, signal).catch(() => {});
     }
     this.#remember(
@@ -1323,7 +1333,7 @@ export class Toolbox {
     input,
     messageId,
   }: Pick<Approval, "source" | "tool" | "input" | "messageId">) {
-    if (source !== "apps" || tool === "click" || tool === "fill") return false;
+    if (source !== "apps" || ["steps", "click", "fill"].includes(tool)) return false;
     // A list of every window is about no program.
     const named = tool !== "windows" || String(input.program ?? "").trim() !== "";
     return named && this.#ownerAsked(messageId);

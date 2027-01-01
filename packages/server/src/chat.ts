@@ -3,6 +3,7 @@ import {
   type Attachment,
   type Engine,
   EngineError,
+  type EngineEvent,
   type Tools,
 } from "@rightthere/llm";
 import { and, asc, desc, eq, gt, gte, inArray, lt } from "drizzle-orm";
@@ -148,6 +149,7 @@ export class Chat {
   readonly #measured: Measurement[];
   #closed = false;
   #paused = false;
+  #held = false;
 
   readonly speed = new Speed();
 
@@ -205,6 +207,16 @@ export class Chat {
       .where(eq(messages.status, "running"))
       .run();
     for (const { messageId } of open) this.#goOn(messageId);
+    this.#startNext();
+  }
+
+  /** Replies wait, and what the owner writes is kept, until `release`. */
+  hold(): void {
+    this.#held = true;
+  }
+
+  release(): void {
+    this.#held = false;
     this.#startNext();
   }
 
@@ -365,8 +377,12 @@ ${outside("reply", reply.slice(0, 2_000))}`;
     if (bot) this.#engines[bot.engine]?.prepare?.({ model: bot.model, system, ...quick });
   }
 
-  /** The owner is speaking now: what their next message in this chat needs is readied. */
-  async prepareReply(threadId: string, via: "voice" | "app" = "voice"): Promise<void> {
+  /** The owner speaks or types now: what their next message in this chat needs is readied. */
+  async prepareReply(
+    threadId: string,
+    via: "voice" | "app" = "voice",
+    isNear = via === "voice",
+  ): Promise<void> {
     const members = this.#members(threadId);
     const last = this.#db
       .select({ botId: messages.botId })
@@ -378,8 +394,8 @@ ${outside("reply", reply.slice(0, 2_000))}`;
     const bot = members.find(({ id }) => id === last?.botId) ?? members[0];
     const engine = bot && this.#engines[bot.engine];
     if (!bot || !engine?.prepare) return;
-    // Typing takes longer than starting a CLI, so only a server that reads slowly gains from it.
-    if (via === "app" && !engine.readsAhead) return;
+    // Only a server that reads slowly gains from it before anybody types.
+    if (!isNear && !engine.readsAhead) return;
     const next = { id: Number.MAX_SAFE_INTEGER, threadId, botId: bot.id, via };
     const { request } = await this.#requestFor(next, bot, AbortSignal.timeout(PREPARE_MS));
     engine.prepare(request);
@@ -752,7 +768,7 @@ ${outside("reply", reply.slice(0, 2_000))}`;
   }
 
   #startNext(): void {
-    if (this.#closed || this.#paused) return;
+    if (this.#closed || this.#paused || this.#held) return;
     const waiting = this.#db
       .select()
       .from(messages)
@@ -795,12 +811,16 @@ ${outside("reply", reply.slice(0, 2_000))}`;
     bot: Bot,
     signal: AbortSignal,
     times?: ReturnType<Speed["begin"]>,
+    inPrograms = this.#wasInPrograms(message.threadId, bot.id),
   ) {
     const { threadId } = message;
     const caller = { bot, threadId, messageId: message.id };
     // Its steps are chosen from pictures, so a model that sees none is not offered it.
     const usesScreen = this.#toolbox.has(bot.id, "screen") && (await this.#fitsScreen(bot, signal));
-    const worker = usesScreen ? await this.#forScreen(bot, threadId, signal) : bot;
+    const chosen = usesScreen ? await this.#forScreen(bot, threadId, signal) : bot;
+    const handier = inPrograms && chosen === bot && this.#engines[bot.engine]?.handier?.(bot.model);
+    // The effort was chosen for the other model. Many small steps need no long thoughts.
+    const worker = handier ? { ...bot, model: handier, effort: null } : chosen;
     times?.uses(worker.model);
     const reachable = this.#toolbox.forReply(caller, signal, usesScreen ? [] : ["screen"]);
     // The notes of a meeting are written from what other people said, so nothing can be acted on.
@@ -842,6 +862,7 @@ ${outside("reply", reply.slice(0, 2_000))}`;
     const { room, approvedImages, ...prompt } = await this.#buildPrompt(message, worker, signal, {
       hasTools: given.specs.length > 0 || library.length > 0,
       usesScreen: usesScreen && given.specs.length > 0,
+      usesPrograms: given.specs.some(({ name }) => name === "apps_open"),
       points: given.specs.some(({ name }) => /^(apps|screen)_point$/.test(name)),
       documents: library,
       searchesChats,
@@ -851,7 +872,7 @@ ${outside("reply", reply.slice(0, 2_000))}`;
     });
     // Somebody waits in silence for a spoken answer. What the owner chose for the bot still counts.
     const isAloud = message.via === "voice";
-    const effort = worker.effort ?? (isAloud ? "low" : undefined);
+    const effort = worker.effort ?? (isAloud || handier ? "low" : undefined);
     const seen = withImages(tools, room, () => this.#seesToolImages(worker, signal));
     const request = {
       model: worker.model,
@@ -862,6 +883,24 @@ ${outside("reply", reply.slice(0, 2_000))}`;
       }),
     };
     return { request, approvedImages };
+  }
+
+  /** Whether a bot's last replies in a chat used a program, so that the next one likely does too. */
+  #wasInPrograms(threadId: string, botId: string): boolean {
+    return this.#db
+      .select({ steps: messages.steps })
+      .from(messages)
+      .where(
+        and(
+          eq(messages.threadId, threadId),
+          eq(messages.botId, botId),
+          inArray(messages.status, ["done", "stopped", "failed"]),
+        ),
+      )
+      .orderBy(desc(messages.id))
+      .limit(2)
+      .all()
+      .some(({ steps }) => steps.some(({ source }) => source === "apps" || source === "screen"));
   }
 
   async #run(message: Message, stopped: AbortSignal): Promise<void> {
@@ -887,7 +926,7 @@ ${outside("reply", reply.slice(0, 2_000))}`;
       this.#timers.delete(id);
       this.#events.changed(threadId);
 
-      const parser = new ReplyParser();
+      let parser = new ReplyParser();
       const blocks: ReplyPart[] = [];
       const take = (parts: ReplyPart[]) => {
         for (const part of parts) {
@@ -900,14 +939,43 @@ ${outside("reply", reply.slice(0, 2_000))}`;
           this.#events.typing(threadId, id, part.text);
         }
       };
-      const { request, approvedImages } = await this.#requestFor(message, bot, signal, times);
+      const made = await this.#requestFor(message, bot, signal, times);
+      const { approvedImages } = made;
+      let { request } = made;
       waitingImages = approvedImages.ids;
       times.ready();
-      for await (const event of engine.run(request, signal)) {
-        if (event.type === "text") {
-          if (event.text.trim()) times.word();
-          take(parser.push(event.text));
-        } else save({ inputTokens: event.inputTokens, outputTokens: event.outputTokens });
+      const write = async (from: AsyncIterable<EngineEvent>) => {
+        for await (const event of from) {
+          if (event.type === "text") {
+            if (event.text.trim()) times?.word();
+            take(parser.push(event.text));
+          } else save({ inputTokens: event.inputTokens, outputTokens: event.outputTokens });
+        }
+      };
+      const handier = engine.handier?.(request.model);
+      if (!handier || !request.tools) await write(engine.run(request, signal));
+      else {
+        // Nobody knows before the first call that a task needs a program. Nothing has been done until
+        // then, so the handier model starts it afresh.
+        const change = new AbortController();
+        const tools = untilProgram(request.tools, () => change.abort());
+        try {
+          await write(engine.run({ ...request, tools }, AbortSignal.any([signal, change.signal])));
+        } catch (error) {
+          if (signal.aborted || !change.signal.aborted) throw error;
+        }
+        if (change.signal.aborted) {
+          signal.throwIfAborted();
+          // The owner has read or heard the first words already, so they stay.
+          take(parser.end());
+          const said = text.trim();
+          if (said) take([{ type: "text", text: "\n\n" }]);
+          parser = new ReplyParser();
+          blocks.length = 0;
+          ({ request } = await this.#requestFor(message, bot, signal, times, true));
+          const prompt = said ? `${request.prompt}\n\n${alreadySaid(said)}` : request.prompt;
+          await write(engine.run({ ...request, prompt }, signal));
+        }
       }
       take(parser.end());
       signal.throwIfAborted();
@@ -1242,6 +1310,7 @@ ${outside("reply", reply.slice(0, 2_000))}`;
     given: {
       hasTools: boolean;
       usesScreen: boolean;
+      usesPrograms: boolean;
       points: boolean;
       documents: { name: string; chars: number }[];
       searchesChats: boolean;
@@ -1835,3 +1904,22 @@ function describeError(error: unknown): string {
  */
 export const withoutThinking = (text: string) =>
   text.replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
+
+const alreadySaid = (words: string) =>
+  `[Your reply to this has begun with the words below, and the owner has read them. Go on from there with the first call, and do not say them again.]\n${words}`;
+
+/** Calls `change` instead of the first tool for programs, unless something else was done before. */
+function untilProgram(tools: Tools, change: () => void): Tools {
+  let isFirst = true;
+  return {
+    ...tools,
+    call: async (name, input) => {
+      if (isFirst && /^(apps|screen)_(?!point$)/.test(name)) {
+        change();
+        return { text: "Not done.", isError: true };
+      }
+      isFirst = false;
+      return tools.call(name, input);
+    },
+  };
+}

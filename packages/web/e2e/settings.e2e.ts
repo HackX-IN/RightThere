@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { expect, it } from "vitest";
 import { addBuiltins } from "../../server/src/tool-settings.ts";
+import type { LockState } from "../../server/src/vault-lock.ts";
 import { log, mailbox, openApp, openSettings, say } from "./world.ts";
 
 it("every page of the settings opens without an error", async () => {
@@ -386,4 +387,22 @@ it("the owner's sentence becomes a rule only after they read it and save it", as
   await dialog.getByRole("button", { name: "Save this rule" }).click();
   await dialog.getByRole("button", { name: "Remove the rule Never email my landlord!" }).click();
   await expect.poll(() => api.rules.list()).toEqual([]);
+});
+
+it("the app is usable while the keychain waits for the owner, and can ask again", async () => {
+  const lock = { state: "asking" as LockState, open: async () => {} };
+  const { page, events } = await openApp({ parts: { vaultLock: lock } });
+  const show = (state: LockState) => {
+    lock.state = state;
+    events.changed();
+  };
+  await page.getByText("Your computer is asking you something").waitFor();
+  expect(await page.getByRole("button", { name: "Ask again" }).count()).toBe(0);
+  await say(page, "Are you there?");
+  await log(page).getByText("Hello from the bot.").first().waitFor();
+
+  show("refused");
+  lock.open = async () => show("open");
+  await page.getByRole("button", { name: "Ask again" }).click();
+  await expect.poll(() => page.getByText("Your saved keys are locked").count()).toBe(0);
 });

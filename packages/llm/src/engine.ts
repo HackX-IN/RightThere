@@ -18,6 +18,11 @@ export interface Engine {
    * not examined again. Left out: each bot's own model decides, once it has passed the exam.
    */
   readonly judge?: string;
+  /**
+   * The model that works in programs in place of this one, when this one is too small to keep windows
+   * and buttons apart. Nothing when it can do that itself. See `programs-live.ts`.
+   */
+  handier?(model: string): string | undefined;
   /** Keeps what it read last, so a question about something else in between costs the next reply time. */
   readonly readsAhead?: boolean;
   /** Ends what `prepare` started and removes what it wrote. */

@@ -22,7 +22,8 @@ import type { ToolSettings } from "./tool-settings.ts";
 import { NotStartedError } from "./tool-source.ts";
 import { type Toolbox, ToolboxError } from "./toolbox.ts";
 import type { Triggers } from "./triggers.ts";
-import type { Vault } from "./vault.ts";
+import { type Vault, VaultLockedError } from "./vault.ts";
+import type { VaultLock } from "./vault-lock.ts";
 import type { VoiceApprovals } from "./voice-approvals.ts";
 import type { Voices } from "./voices.ts";
 
@@ -49,6 +50,8 @@ export interface Services {
   apps?: Apps;
   /** Only where a bot can use the mouse and the keyboard. */
   control?: Control;
+  /** Only where the key comes from the system and not from a file. */
+  vaultLock?: VaultLock;
   /** Makes our own tools known again after a backup replaced the database. */
   addBuiltins?: () => Promise<void>;
   dataDir: string;
@@ -69,6 +72,7 @@ const OWNER_ERRORS = [
   BackupError,
   ToolboxError,
   NotStartedError,
+  VaultLockedError,
 ];
 
 export const base = os.$context<Services>().use(async ({ next }) => {

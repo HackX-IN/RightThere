@@ -46,8 +46,9 @@ const STATUS_TIMEOUT_MS = 20_000;
 const SEARCH_TIMEOUT_MS = 45_000;
 const DEFAULT_IDLE_TIMEOUT_MS = 120_000;
 /** How long a CLI that was started ahead waits for its question. */
-const SPARE_MS = 10 * 60_000;
+const SPARE_MS = 3 * 60_000;
 const MAX_SPARES = 3;
+const SEARCH_SPARE_MS = 60_000;
 const STDERR_TAIL_CHARS = 2_000;
 const TOOL_SERVER = "rightthere";
 
@@ -64,7 +65,16 @@ const ISOLATION_ENV = {
 
 /** Claude Code searches on the owner's plan. The run ends before the model writes about it. */
 const SEARCH_ARGS = [
-  ...["-p", "--output-format", "stream-json", "--verbose", "--model", "haiku"],
+  ...[
+    "-p",
+    "--input-format",
+    "stream-json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--model",
+    "haiku",
+  ],
   ...["--tools", "WebSearch", "--allowedTools", "WebSearch", "--permission-mode", "dontAsk"],
   ...["--max-turns", "1", "--strict-mcp-config", "--setting-sources", ""],
   ...["--disable-slash-commands", "--no-session-persistence", "--system-prompt"],
@@ -94,10 +104,15 @@ export class ClaudeCliEngine implements Engine {
     this.#options = options;
   }
 
-  /** Asks Claude Code what the owner's plan offers. No message is sent and nothing is used up. */
   /** Small models miss what matters in a program's window, and the owner would be asked at each step. */
   readonly judge = "sonnet";
 
+  /** Haiku names wrong windows and takes longer for a task than Sonnet, which gets there in fewer steps. */
+  handier(model: string): string | undefined {
+    return /haiku/i.test(model) ? "sonnet" : undefined;
+  }
+
+  /** Asks Claude Code what the owner's plan offers. No message is sent and nothing is used up. */
   async models(signal?: AbortSignal): Promise<ModelInfo[]> {
     const cli = this.#findCli();
     if (!cli) return [];
@@ -141,14 +156,42 @@ export class ClaudeCliEngine implements Engine {
   async search(query: string, signal?: AbortSignal): Promise<FoundOnWeb> {
     const cli = this.#findCli();
     if (!cli) throw new EngineError("not_installed", "Claude Code is not installed.");
-    const { stdout } = await captureCli(cli, SEARCH_ARGS, {
+    const started = this.#nextSearch?.exitCode === null ? this.#nextSearch : undefined;
+    this.#nextSearch = undefined;
+    const searching = captureCli(cli, SEARCH_ARGS, {
       ...this.#statusOptions(signal),
       timeoutMs: SEARCH_TIMEOUT_MS,
-      input: query,
+      input: claudeInput({ prompt: query }, true),
+      ...(started && { started }),
+      isDone: (stdout) => readSearch(stdout) !== undefined,
     });
+    this.#readySearch(cli);
+    const { stdout } = await searching;
     const found = readSearch(stdout);
     if (!found) throw new EngineError("failed", "Claude Code found nothing.");
     return found;
+  }
+
+  /** One search is seldom the last. Starting Claude Code is a quarter of the time that one takes. */
+  #nextSearch: ReturnType<typeof startCli> | undefined;
+  #searchTimer: NodeJS.Timeout | undefined;
+
+  #readySearch(cli: CliCommand): void {
+    clearTimeout(this.#searchTimer);
+    if (this.#nextSearch) return;
+    const child = startCli(cli, SEARCH_ARGS, { cwd: tmpdir(), env: this.#env() });
+    child.on("error", () => {});
+    child.stdin.on("error", () => {});
+    this.#nextSearch = child;
+    this.#searchTimer = setTimeout(() => void this.#dropSearch(), SEARCH_SPARE_MS);
+    this.#searchTimer.unref();
+  }
+
+  async #dropSearch(): Promise<void> {
+    clearTimeout(this.#searchTimer);
+    const child = this.#nextSearch;
+    this.#nextSearch = undefined;
+    if (child) await stopCli(child);
   }
 
   /** CLIs started ahead, waiting on their input. One without a question ends by itself. */
@@ -169,7 +212,10 @@ export class ClaudeCliEngine implements Engine {
   }
 
   async close(): Promise<void> {
-    await Promise.all([...this.#spares.keys()].map((key) => this.#drop(key)));
+    await Promise.all([
+      this.#dropSearch(),
+      ...[...this.#spares.keys()].map((key) => this.#drop(key)),
+    ]);
   }
 
   async #startAhead(cli: CliCommand, request: EngineRequest) {
@@ -183,7 +229,8 @@ export class ClaudeCliEngine implements Engine {
       ? await offerTools(folder, request.tools.specs)
       : undefined;
     try {
-      const args = claudeArgs(request, systemFile, toolbox?.mcpFile);
+      // Claude Code waits three seconds for plain text and then ends. For a JSON message it waits on.
+      const args = claudeArgs(request, systemFile, toolbox?.mcpFile, true);
       const child = startCli(cli, args, { cwd, env: this.#env() });
       // Listened to from now on: an error that nobody hears would end the whole server.
       child.once("error", () => {});
@@ -294,7 +341,7 @@ export class ClaudeCliEngine implements Engine {
         running.once("close", (code) => resolve({ code }));
       });
       // A CLI that exits early closes its input; the exit is reported below.
-      running.stdin.on("error", () => {}).end(claudeInput(request));
+      running.stdin.on("error", () => {}).end(claudeInput(request, !!spare || undefined));
 
       let finished = false;
       let wrote = false;
@@ -487,8 +534,11 @@ const removeFolder = (folder: string) =>
   rm(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }).catch(() => {});
 
 /** Files only fit in a JSON message. Without them the prompt goes in as it is. */
-function claudeInput({ files, prompt }: EngineRequest): string {
-  if (!files?.length) return prompt;
+function claudeInput(
+  { files = [], prompt }: Pick<EngineRequest, "files" | "prompt">,
+  asJson = files.length > 0,
+): string {
+  if (!asJson) return prompt;
   const message = { role: "user", content: claudeContent(files, prompt) };
   return `${JSON.stringify({ type: "user", message })}\n`;
 }
@@ -497,10 +547,11 @@ function claudeArgs(
   { model, effort, files }: EngineRequest,
   systemFile: string,
   mcpFile?: string,
+  asJson = !!files?.length,
 ): string[] {
   return [
     "-p",
-    ...(files?.length ? ["--input-format", "stream-json"] : []),
+    ...(asJson ? ["--input-format", "stream-json"] : []),
     "--output-format",
     "stream-json",
     "--verbose",

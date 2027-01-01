@@ -4,6 +4,11 @@ The version is `X.Y.Z`. A new `X` may change how things work; `Y` adds, `Z` fixe
 
 ## Next
 
+- The app opens at once, also while your Mac asks for your password to read the saved keys. The app says why it
+  asks, and after you answered, it does not ask again at the next start.
+- Tasks in programs are faster: a bot works out the way, does many presses at once, and says within seconds what it starts with.
+- A bot on Claude Haiku uses Sonnet while it works in a program, because Haiku mixed up windows.
+- Searching the web, typed answers and spoken answers start sooner.
 - Fewer approvals: a bot does what you ask, and asks you only before it sends, shares, deletes, pays, or changes
   access and security. New bots start this way, and bots on "My rules" were moved to it. You can change it per bot.
 - Bots can use every program you name, Chrome and System Settings included. Only password managers and

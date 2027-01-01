@@ -43,7 +43,8 @@ import { Telegram } from "./telegram.ts";
 import { addBuiltins, sourceOpener, ToolSettings } from "./tool-settings.ts";
 import { Toolbox } from "./toolbox.ts";
 import { Triggers } from "./triggers.ts";
-import { loadVaultKey, Vault } from "./vault.ts";
+import { decodeKey, Vault } from "./vault.ts";
+import { VaultLock } from "./vault-lock.ts";
 import { VoiceApprovals } from "./voice-approvals.ts";
 import { Voices } from "./voices.ts";
 
@@ -75,11 +76,10 @@ let started = false;
 mkdirSync(dataDir, { recursive: true, mode: 0o700 });
 const dataFile = join(dataDir, "rightthere.db");
 const db = await openOwnData(dataFile, () => process.parentPort?.postMessage({ type: "updating" }));
-const vault = new Vault(
-  db,
-  loadVaultKey(db, { keyFile: process.env.RIGHTTHERE_VAULT_KEY_FILE, account: dataDir }),
-);
 const events = new Events();
+const keyFile = process.env.RIGHTTHERE_VAULT_KEY_FILE;
+const vault = new Vault(db, keyFile ? decodeKey(readFileSync(keyFile, "utf8")) : undefined);
+const vaultLock = keyFile ? undefined : new VaultLock({ db, vault, events }, dataDir);
 const engines = createEngines(vault);
 const signIns = new SignIns(vault);
 const browser = new BrowserTools(join(dataDir, "browser"), async (botId, query, signal) => {
@@ -170,6 +170,7 @@ const app = createApp({
   services: {
     db,
     vault,
+    ...(vaultLock && { vaultLock }),
     chat,
     events,
     engines,
@@ -216,8 +217,6 @@ process.on("unhandledRejection", (reason) => {
 });
 answer = (request) => app.fetch(request);
 started = true;
-// A server may have gained or changed tools while the app was closed. Nobody waits for this.
-void toolbox.refreshAll().then(() => toolbox.readyAccounts());
 console.log(`RightThere is running on http://127.0.0.1:${port}. Data: ${dataDir}`);
 browser
   .keepOnly(
@@ -228,14 +227,37 @@ browser
       .map((bot) => bot.id),
   )
   .catch(() => report("Browser data of a deleted bot could not be removed."));
-chat.resume();
-schedules.start();
-triggers.start();
 const stopCopies = copyDaily(db, dataFile, report);
-telegram.start();
 meetings.start();
+if (vaultLock) chat.hold();
+chat.resume();
+void (vaultLock?.open() ?? Promise.resolve()).then(startWork);
 // Only the desktop app is at the other end. It cannot trust a port that something else may hold.
 process.parentPort?.postMessage({ type: "ready", port, token });
+
+/** What may need a saved key. Without one the bots still chat, and say what they cannot reach. */
+function startWork(): void {
+  if (closing) return;
+  chat.release();
+  schedules.start();
+  triggers.start();
+  const connect = () => {
+    telegram.start();
+    // A server may have gained or changed tools while the app was closed. Nobody waits for this.
+    void toolbox.refreshAll().then(() => toolbox.readyAccounts());
+  };
+  if (!vaultLock || vaultLock.state === "open") {
+    connect();
+    return;
+  }
+  // The owner may say yes later.
+  const timer = setInterval(() => {
+    if (vaultLock.state !== "open" && !closing) return;
+    clearInterval(timer);
+    if (!closing) connect();
+  }, 1_000);
+  timer.unref();
+}
 
 let closing = false;
 async function close(): Promise<void> {

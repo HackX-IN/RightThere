@@ -138,11 +138,15 @@ export function captureCli(
     timeoutMs: number;
     signal?: AbortSignal;
     input?: string;
+    /** The same command, when it was started ahead and waits for its input. */
+    started?: ChildProcessWithoutNullStreams;
+    /** Everything that is wanted was printed. Some CLIs take most of a second to end after that. */
+    isDone?: (stdout: string) => boolean;
   },
 ): Promise<CapturedOutput> {
   return new Promise((resolve, reject) => {
     options.signal?.throwIfAborted();
-    const child = startCli(cli, args, options);
+    const child = options.started ?? startCli(cli, args, options);
     let stdout = "";
     const stop = (reason: unknown) => {
       void stopCli(child);
@@ -157,6 +161,10 @@ export function captureCli(
     };
     child.stdout.setEncoding("utf8").on("data", (chunk: string) => {
       stdout = (stdout + chunk).slice(0, MAX_CAPTURE_CHARS);
+      if (!options.isDone?.(stdout)) return;
+      cleanUp();
+      resolve({ code: 0, stdout });
+      void stopCli(child);
     });
     child.stderr.resume();
     child.stdin.on("error", () => {}).end(options.input ?? "");

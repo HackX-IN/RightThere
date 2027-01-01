@@ -288,6 +288,14 @@ function identify(path) {
   return { path, bundle: attempt(() => ObjC.unwrap(bundle.bundleIdentifier), "") };
 }
 
+const isLocked = () =>
+  attempt(
+    () =>
+      ObjC.deepUnwrap(ObjC.castRefToObject($.CGSessionCopyCurrentDictionary()))
+        .CGSSessionScreenIsLocked === true,
+    false,
+  );
+
 // biome-ignore lint/correctness/noUnusedVariables: osascript calls it.
 function run() {
   const input = $.NSFileHandle.fileHandleWithStandardInput.readDataToEndOfFile;
@@ -296,6 +304,12 @@ function run() {
     if (!$.AXIsProcessTrusted()) {
       throw new Refused(
         "macOS does not let RightThere see other apps yet. Say so in one sentence and put the button [Allow on this Mac](#allow-mac) on a line of its own, for the owner to press.",
+      );
+    }
+    // The system shows no window of any program then, which looks as if nothing was open.
+    if (!["startable", "identify"].includes(request.action) && isLocked()) {
+      throw new Refused(
+        "This Mac is locked, so no program can be seen or used. Tell the owner that they have to unlock it first, and do not try again.",
       );
     }
     if (request.action === "windows") return print({ windows: listWindows(request.window) });

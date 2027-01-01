@@ -1,4 +1,5 @@
 // Adapted from Rakazo (https://github.com/elie222/rakazo), commit a167bc0, and OpenMausBot (https://github.com/milind-soni/openmausbot), commit 5998f3b, both Apache-2.0. Changed for RightThere; see NOTICE.
+
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ShowBot } from "../bots/bot-card.tsx";
 import type { ReadyBot } from "../bots/ready-bots.ts";
@@ -12,6 +13,7 @@ import { useLive } from "../lib/live.ts";
 import { setPreference } from "../lib/preferences.ts";
 import type { SettingsSection } from "../settings/sections.ts";
 import { useShowBrowser, useWork } from "../work/work.ts";
+import { KeyLock } from "./key-lock.tsx";
 import { openThread, useOpenThreadId } from "./route.ts";
 import { SidePanel } from "./side-panel.tsx";
 import { Offline, Sidebar } from "./sidebar.tsx";
@@ -248,15 +250,20 @@ export function Shell({ bots, onSignOut }: { bots: Bot[]; onSignOut: () => void 
             onOpenSkills={() => setSkillsOpen(true)}
             onOpenTools={() => setSettings("tools")}
             onNewChat={startChat}
-            live={liveMeetings.map((meeting) => (
-              <Lazy
-                part={LiveMeetingBar}
-                key={meeting.id}
-                meeting={meeting}
-                bot={bots.find(({ id }) => id === meeting.botId)}
-                onOpen={() => setStage(meeting.id)}
-              />
-            ))}
+            live={
+              <>
+                <KeyLock />
+                {liveMeetings.map((meeting) => (
+                  <Lazy
+                    part={LiveMeetingBar}
+                    key={meeting.id}
+                    meeting={meeting}
+                    bot={bots.find(({ id }) => id === meeting.botId)}
+                    onOpen={() => setStage(meeting.id)}
+                  />
+                ))}
+              </>
+            }
           />
           <SidePanel
             open={panel === "create-group" || (panel !== null && thread !== undefined)}

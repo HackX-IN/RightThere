@@ -102,7 +102,9 @@ describe("programs on this computer", () => {
     expect(asked.some(({ action }) => action === "click")).toBe(false);
     await apps.call("click", { window: "1", title: "Shopping list", ref: "1", name: "Pay" });
     // The helper compares the window's program with this list right before the click.
-    expect(asked.at(-1)).toMatchObject({ action: "click", allowed: [notes, mail] });
+    expect(asked.find(({ action }) => action === "click")).toMatchObject({
+      allowed: [notes, mail],
+    });
   });
 
   it("opens a program by its name, and never a password manager under any name", async () => {
@@ -138,6 +140,7 @@ describe("programs on this computer", () => {
     const rules = Object.fromEntries(source?.tools.map(({ name, rule }) => [name, rule]) ?? []);
     expect(rules).toEqual({
       windows: "ask",
+      steps: "ask",
       read: "ask",
       open: "ask",
       click: "ask",
@@ -542,6 +545,114 @@ describe("a program that the owner allowed for a task", () => {
     expect(world.acts).toEqual(["Six"]);
     expect(await world.cards()).toEqual([]);
     expect(world.answers.at(-1)).toContain("There is no such part");
+  });
+
+  const run = (...steps: [string, string, string?][]) =>
+    [
+      "steps",
+      {
+        ...calculator,
+        steps: steps.map(([ref, name, text]) => ({ ref, name, ...(text && { text }) })),
+      },
+    ] as const;
+
+  it("lets a handier model take over from the first use of a program, and start with the next message", async () => {
+    const world = await task([[open], [open, ...see], [open]], { smart: true });
+    Object.assign(world.engine, {
+      handier: (model: string) => (model === "small" ? "handy" : undefined),
+    });
+    await world.say();
+    const models = () =>
+      world.engine.requests.filter(({ tools }) => tools).map(({ model }) => model);
+    expect(models()).toEqual(["small", "handy"]);
+    // The first call was not carried out, so the program was opened once.
+    expect(world.answers[0]).toBe("Not done.");
+    const { messages } = await world.api.messages.list({ threadId: world.threadId });
+    expect(messages.at(-1)).toMatchObject({ status: "done", text: "Reply.\n\nReply." });
+    await world.say();
+    expect(models()).toEqual(["small", "handy", "handy"]);
+  });
+
+  it("asks nobody about a window that is not there", async () => {
+    const wrong = { window: "0", title: "Calculator" };
+    const world = await task(
+      [[open, ...see, ["read", wrong], ["click", { ...wrong, ref: "1.0", name: "Six" }]]],
+      { smart: true },
+    );
+    await world.say();
+    expect(await world.cards()).toEqual([]);
+    expect(world.acts).toEqual([]);
+    expect(world.answers.slice(-2)).toEqual([
+      expect.stringContaining("There is no window"),
+      expect.stringContaining("There is no window"),
+    ]);
+  });
+
+  it("does many steps in one call without a card, and shows the window after them", async () => {
+    const world = await task(
+      [[open, ...see, run(["1.0", "Six"], ["1.1", "Multiply by"], ["1.3", "Memo", "36"])]],
+      { smart: true },
+    );
+    await world.say();
+    expect(world.acts).toEqual(["Six", "Multiply by", "Memo"]);
+    expect(await world.cards()).toEqual([]);
+    expect(world.answers.at(-1)).toMatch(
+      /Did all 3 steps\. Now window 7, title "Calculator":[\s\S]*"Memo" = "36"/,
+    );
+    // One answer for all the presses of the window, after the exam.
+    expect(world.judged()).toBe(9);
+  });
+
+  it("does none of the steps before the owner has seen one that sends, and then all of them", async () => {
+    const world = await task([[open, ...see, run(["1.0", "Six"], ["1.2", "Send result"])]], {
+      smart: true,
+    });
+    await world.say();
+    expect(world.acts).toEqual([]);
+    expect(await world.cards()).toMatchObject([{ tool: "steps", forProgram: false }]);
+    await world.allow(false);
+    expect(world.acts).toEqual(["Six", "Send result"]);
+  });
+
+  it("refuses steps with a part that is not there, and asks for what stands in a full box", async () => {
+    const world = await task(
+      [
+        [open, ...see, run(["1.0", "Six"], ["9.9", "Nothing"])],
+        [run(["1.3", "Memo", "mine"]), run(["1.3", "Memo", "mine too"])],
+      ],
+      { smart: true },
+    );
+    await world.say();
+    expect(world.acts).toEqual([]);
+    expect(world.answers.at(-1)).toContain("There is no such part");
+    await world.say();
+    // The second text replaces the bot's own words.
+    expect(world.acts).toEqual(["Memo", "Memo"]);
+    expect(await world.cards()).toEqual([]);
+  });
+
+  it("opens nothing when no window can be seen, and says why", async () => {
+    const started: string[] = [];
+    const locked: AskApps = async (request, signal) =>
+      request.action === "windows" ? { refused: "This Mac is locked." } : askApps(request, signal);
+    const apps = new Apps(locked, async (id) => void started.push(id));
+    await expect(apps.call("open", { program: "Calculator" })).rejects.toThrow("is locked");
+    expect(started).toEqual([]);
+  });
+
+  it("stops at the step that does not work, and says how far it came", async () => {
+    const asks: string[] = [];
+    const apps = new Apps(async (request, signal) => {
+      if (request.action === "click") asks.push(String(request.name));
+      if (request.name === "Gone") return { refused: "This part is gone." };
+      return askApps(request, signal);
+    });
+    const at = { window: "1", title: "Shopping list" };
+    const step = (name: string) => ({ ref: "1", name });
+    const some = { ...at, steps: [step("One"), step("Gone"), step("Three")] };
+    expect((await apps.call("steps", some)).text).toMatch(/^Did 1 of 3 steps\. Step 2, "Gone"/);
+    expect(asks).toEqual(["One", "Gone"]);
+    await expect(apps.call("steps", { ...at, steps: [step("Gone")] })).rejects.toThrow("gone");
   });
 
   it("needs no card on Auto for what the owner asked for, and still asks before it sends", async () => {

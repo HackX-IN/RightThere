@@ -29,15 +29,32 @@ export function open(key: Buffer, context: string, sealed: Buffer): Buffer {
   ]);
 }
 
+/** The system has not handed out the key yet, or will not. Written for the owner. */
+export class VaultLockedError extends Error {
+  constructor() {
+    super("Your saved keys are still locked. Answer the question of your computer first.");
+  }
+}
+
 /** Holds the owner's secrets. Only server code can read a value; the API shows names. */
 export class Vault {
   readonly #db: Db;
-  readonly #key: Buffer;
+  #key: Buffer | undefined;
 
-  constructor(db: Db, key: Buffer) {
-    if (key.length !== KEY_BYTES) throw new Error("The vault key must be 32 bytes.");
+  /** Without a key it is locked: names can be read, values cannot. */
+  constructor(db: Db, key?: Buffer) {
     this.#db = db;
+    if (key) this.unlock(key);
+  }
+
+  unlock(key: Buffer): void {
+    if (key.length !== KEY_BYTES) throw new Error("The vault key must be 32 bytes.");
     this.#key = key;
+  }
+
+  #open(): Buffer {
+    if (!this.#key) throw new VaultLockedError();
+    return this.#key;
   }
 
   set(name: string, value: string): void {
@@ -47,7 +64,7 @@ export class Vault {
       .where(eq(secrets.name, name))
       .get();
     const id = row?.id ?? crypto.randomUUID();
-    const sealed = seal(this.#key, id, Buffer.from(value));
+    const sealed = seal(this.#open(), id, Buffer.from(value));
     this.#db
       .insert(secrets)
       .values({ id, name, sealed })
@@ -57,7 +74,7 @@ export class Vault {
 
   get(name: string): string | undefined {
     const row = this.#db.select().from(secrets).where(eq(secrets.name, name)).get();
-    return row && open(this.#key, row.id, row.sealed).toString();
+    return row && open(this.#open(), row.id, row.sealed).toString();
   }
 
   delete(name: string): void {
@@ -90,7 +107,7 @@ export function loadVaultKey(db: Db, options: { keyFile?: string | undefined; ac
   return key;
 }
 
-function decodeKey(text: string): Buffer {
+export function decodeKey(text: string): Buffer {
   const key = Buffer.from(text.trim(), "base64");
   if (key.length !== KEY_BYTES) throw new Error("The vault key is not 32 bytes of base64.");
   return key;

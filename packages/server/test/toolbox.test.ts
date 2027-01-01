@@ -879,14 +879,17 @@ it("readies exactly the reply that spoken words will ask for", async () => {
   expect((await api.messages.list({ threadId })).messages).toHaveLength(2);
 });
 
-it("reads a chat ahead while the owner types, only on their own model server", async () => {
+it("gets ready while the owner types, and on their own model server as soon as the chat is open", async () => {
   const { api, engine, threadId } = await setup("look", { to: "a" });
   const prepare = vi.fn();
   Object.assign(engine, { prepare });
   await api.messages.prepare({ threadId });
   expect(prepare).not.toHaveBeenCalled();
+  await api.messages.prepare({ threadId, typing: true });
+  expect(prepare).toHaveBeenCalledOnce();
   Object.assign(engine, { readsAhead: true });
   await api.messages.prepare({ threadId });
+  expect(prepare).toHaveBeenCalledTimes(2);
   await api.messages.send({ threadId, text: "What is next?" });
   await vi.waitFor(() => expect(engine.requests.length).toBeGreaterThan(0));
   const same = ({ model, effort, system, tools }: (typeof engine.requests)[number]) => ({

@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { setTimeout as passed } from "node:timers/promises";
 import { cliEnv } from "@rightthere/llm";
@@ -164,6 +164,12 @@ const schema = (properties: Record<string, object>) => ({
   additionalProperties: false,
 });
 
+const STEPS = "steps";
+/** So many steps go into one call. */
+const MAX_RUN = 40;
+/** A window needs a moment to show what the last press did. */
+const SETTLE_MS = 250;
+
 const TOOLS: ToolInfo[] = [
   {
     name: "windows",
@@ -178,7 +184,7 @@ const TOOLS: ToolInfo[] = [
   {
     name: "read",
     description:
-      "Reads a window as text: every part with its ref, kind, name and value. Read again after each change, because refs change.",
+      "Reads a window as text: every part with its ref, kind, name and value. Not needed after open, steps, click or fill, which show the window themselves.",
     inputSchema: schema(inWindow),
     changes: false,
   },
@@ -204,9 +210,37 @@ const TOOLS: ToolInfo[] = [
     changes: true,
   },
   {
+    name: STEPS,
+    description:
+      "Does one or more things in a window in order, and then shows the window as it is afterwards, or the one that came up, so you need not read it again. Each step presses a part (a button, link, menu, tab, list item or check box) or, with text, replaces the whole text of a box. Plan ahead and put every step that you can already see into one call, such as all the keys of a calculation or all the boxes of a form. It stops at the first step that does not work. Leave out what sends, deletes, pays or confirms: that goes into click, alone.",
+    inputSchema: schema({
+      ...inWindow,
+      steps: {
+        type: "array",
+        minItems: 1,
+        maxItems: MAX_RUN,
+        items: {
+          type: "object",
+          properties: {
+            ref: inPart.ref,
+            name: inPart.name,
+            text: {
+              type: "string",
+              maxLength: 20_000,
+              description: "Only for a box: what it will say. It does not press Enter.",
+            },
+          },
+          required: ["ref", "name"],
+          additionalProperties: false,
+        },
+      },
+    }),
+    changes: true,
+  },
+  {
     name: "click",
     description:
-      "Presses a button, link, menu, tab, list item or check box in a window, named by its ref. Read the window first to get the ref, and read it again after, to see what the press did. When the next presses are already clear, such as the keys of a calculator, call this several times in one turn and read once at the end.",
+      "Presses one button, link, menu, tab, list item or check box in a window, named by its ref, and then shows the window as it is afterwards. For a press that the owner should see by itself, because it sends, deletes, pays or confirms something. For everything else use steps.",
     inputSchema: schema(inPart),
     changes: true,
   },
@@ -248,6 +282,9 @@ interface Found {
 
 const text = (value: string): CallResult => ({ text: value });
 const quote = (value: string) => JSON.stringify(value.replace(/\s+/g, " "));
+
+/** The system says itself why no window can be seen. */
+class CannotSeeError extends NotStartedError {}
 
 const BLOCKED = "Bots may not use this program.";
 const isNever = ({ name }: NeverProgram) =>
@@ -319,11 +356,18 @@ export class Apps implements ToolSource {
     if (tool === "open") return this.#whyNot({ path: String(input.program ?? "").trim() }, never);
     const seen = typeof input.window === "string" ? this.#seen.get(input.window) : undefined;
     const why = seen && this.#whyNot(seen, never);
-    if (why || (tool !== "click" && tool !== "fill")) return why;
+    if (why) return why;
+    if (!seen && this.#seen.size > 0 && (tool === "read" || ACTS.has(tool))) {
+      return `There is no window ${quote(String(input.window))}. Call windows, and take the id and the title from the same line.`;
+    }
+    if (!ACTS.has(tool)) return undefined;
     const found = this.#found.get(`${threadId} ${botId}`);
-    const isSame = found?.window === input.window && found?.title === input.title;
-    if (!found || !isSame || found.until < Date.now()) return undefined;
-    if (partOf(found.parts, input.ref, input.name)) return undefined;
+    if (!found || found.until < Date.now()) return undefined;
+    if (found.window !== input.window || found.title !== input.title) {
+      // Small models mix up windows. Nobody should be asked about one that the bot never looked into.
+      return `You read window ${found.window}, title ${quote(found.title)}, last. Use exactly that, or read the other window first.`;
+    }
+    if (stepsIn(input).every(({ ref, name }) => partOf(found.parts, ref, name))) return undefined;
     return "There is no such part in this window as you last read it. Read it again, and take the ref and the name from the same line.";
   }
 
@@ -333,12 +377,12 @@ export class Apps implements ToolSource {
     input: Record<string, unknown>,
     { threadId, botId }: { threadId: string; botId: string },
     signal?: AbortSignal,
-  ): Promise<{ names: string[]; free: boolean; steps?: Steps }> {
+  ): Promise<{ names: string[]; free: boolean; steps?: Steps[] }> {
     const named = typeof input.program === "string" && input.program.trim().toLowerCase();
     if (tool === "open" && input.address !== undefined) {
       // The owner is signed in there, and an address can carry words away or do something by itself.
       const all = [`Open the address ${short(String(input.address))}`];
-      const steps = { key: JSON.stringify(input), around: String(input.program), all, at: 0 };
+      const steps = [{ key: JSON.stringify(input), around: String(input.program), all, at: 0 }];
       return { names: named ? [`name:${named}`] : [], free: false, steps };
     }
     if (tool === "open" || tool === "windows") {
@@ -355,25 +399,35 @@ export class Apps implements ToolSource {
       ...[...this.#opened].filter(([, was]) => isSame(one, was)).map(([name]) => `name:${name}`),
     ];
     // No name of a button says what a command does, so the owner sees each change.
-    if (runsCommands(one) && (tool === "click" || tool === "fill")) return { names, free: false };
-    if (tool === "click") {
-      const steps = this.#presses(`${threadId} ${botId}`, input);
-      return { names, free: false, ...(steps && { steps }) };
+    if (!ACTS.has(tool)) return { names, free: true };
+    if (runsCommands(one)) return { names, free: false };
+    const chat = `${threadId} ${botId}`;
+    const wanted = stepsIn(input);
+    const judged: Steps[] = [];
+    const isFill = ({ text }: Step) => text !== undefined;
+    for (const { ref, name } of wanted.filter((step) => !isFill(step))) {
+      const steps = this.#presses(chat, { ...input, ref, name });
+      if (!steps) return { names, free: false };
+      judged.push(steps);
     }
-    if (tool !== "fill") return { names, free: true };
+    const { window, title } = input;
     const allowed = [one.path];
-    const { window, title, ref } = input;
-    const { parts = [] } = await this.#ask({ action: "read", window, title, allowed }, signal);
-    const box = parts.find((part) => part.ref === ref);
-    const there = box?.value?.trim() ?? "";
-    const own = this.#wrote.get(boxKey(`${threadId} ${botId}`, input))?.trim();
-    if (!box) return { names, free: false };
-    if (there === "" || there === own) return { names, free: true };
-    const all = [
-      `Replace ${short(there)} in ${short(box.name ?? "a box")} with ${short(String(input.text))}`,
-    ];
-    const key = JSON.stringify([window, ref, there, input.text]);
-    return { names, free: false, steps: { key, around: String(title), all, at: 0 } };
+    const { parts = [] } = wanted.some(isFill)
+      ? await this.#ask({ action: "read", window, title, allowed }, signal)
+      : {};
+    for (const { ref, name, text: words } of wanted.filter(isFill)) {
+      const box = tool === STEPS ? partOf(parts, ref, name) : parts.find((one) => one.ref === ref);
+      if (!box) return { names, free: false };
+      const there = box.value?.trim() ?? "";
+      const own = this.#wrote.get(boxKey(chat, { window, ref: box.ref }))?.trim();
+      if (there === "" || there === own) continue;
+      const all = [
+        `Replace ${short(there)} in ${short(box.name ?? "a box")} with ${short(words ?? "")}`,
+      ];
+      const key = JSON.stringify([window, ref, there, words]);
+      judged.push({ key, around: String(title), all, at: 0 });
+    }
+    return judged.length > 0 ? { names, free: false, steps: judged } : { names, free: true };
   }
 
   /**
@@ -390,7 +444,7 @@ export class Apps implements ToolSource {
     if (at < 0) return;
     const from = at - (at % MAX_STEPS);
     return {
-      key: `${found.key} ${from}`,
+      key: JSON.stringify([window, title, found.key, from]),
       around: String(title),
       all: named
         .slice(from, from + MAX_STEPS)
@@ -419,7 +473,7 @@ export class Apps implements ToolSource {
   async #windows(signal?: AbortSignal, only?: string) {
     const asked = { action: "windows" as const, ...(only && { window: only }) };
     const { windows = [], refused } = await this.#ask(asked, signal);
-    if (refused) throw new NotStartedError(refused);
+    if (refused) throw new CannotSeeError(refused);
     const before = only ? this.#seen : [];
     this.#seen = new Map([...before, ...windows.map((window) => [window.id, window] as const)]);
     return windows;
@@ -520,7 +574,11 @@ export class Apps implements ToolSource {
     const { program: file } = await this.#ask({ action: "identify", id: program.id }, signal);
     const byFile = file && this.#whyNot(file, never);
     if (byFile) throw new RefusedError(byFile);
-    const before = await this.#windows(signal).catch(() => undefined);
+    const before = await this.#windows(signal).catch((error) => {
+      // A locked Mac, for example. Waiting for a window would only end in a wrong story.
+      if (error instanceof CannotSeeError) throw error;
+      return undefined;
+    });
     await this.#start(program.id, address);
     // What was open before is still shown until the page comes.
     if (address && this.#openMs) await passed(PAGE_MS, undefined, { signal });
@@ -609,7 +667,7 @@ export class Apps implements ToolSource {
       return this.#openProgram(program, input.address, never, signal, long ? undefined : chat);
     }
     const point = tool === POINT ? this.#point : undefined;
-    const known = tool === "windows" || tool === "read" || tool === "click" || tool === "fill";
+    const known = tool === "windows" || tool === "read" || ACTS.has(tool);
     if (point) this.#mustHaveFound(chat, input);
     const last = this.#fresh;
     const isFresh = last?.of === String(input.window) && Date.now() - last.at < 1_000;
@@ -667,18 +725,85 @@ export class Apps implements ToolSource {
       await point({ botId, box: bounds, label: String(input.label) }, signal);
       return text(POINTED);
     }
-    const found = this.#found.get(chat);
-    const sameWindow = found?.window === input.window && found?.title === input.title;
-    const meant = sameWindow ? partOf(found?.parts ?? [], input.ref, input.name) : undefined;
-    const exact = tool === "click" && meant ? { ref: meant.ref } : {};
-    const result = await this.#ask({ ...input, ...exact, action: tool, allowed }, signal);
+    if (ACTS.has(tool)) return this.#act(chat, input, all, never, !long, signal);
+    const result = await this.#ask({ ...input, action: "read", allowed }, signal);
     if (result.refused) throw new NotStartedError(result.refused);
-    if (tool === "read") {
-      this.#remember(chat, input, result);
-      return text(describe(result));
+    this.#remember(chat, input, result);
+    return text(describe(result));
+  }
+
+  /** Stops at the first step that does not work, and says how far it came. */
+  async #act(
+    chat: string,
+    { window, title, ...given }: Record<string, unknown>,
+    before: z.infer<typeof windowFields>[],
+    never: NeverProgram[],
+    /** The owner who pressed Allow let these steps be done, and nothing be read after. */
+    show: boolean,
+    signal?: AbortSignal,
+  ): Promise<CallResult> {
+    const usable = (all: typeof before) => all.filter((one) => !this.#whyNot(one, never));
+    // The helper checks that the window belongs to one of these.
+    const allowed = [...new Set(usable(before).map(({ path }) => path))];
+    const steps = stepsIn(given);
+    const found = this.#found.get(chat);
+    const parts = found?.window === window && found?.title === title ? found?.parts : undefined;
+    let did = 0;
+    let problem = "";
+    for (const { ref, name, text: words } of steps) {
+      const part = {
+        window,
+        title,
+        name,
+        ref: partOf(parts ?? [], ref, name)?.ref ?? ref,
+        allowed,
+      };
+      try {
+        const act: Request =
+          words === undefined
+            ? { ...part, action: "click" }
+            : { ...part, action: "fill", text: words };
+        const { refused } = await this.#ask(act, signal);
+        if (refused) throw new NotStartedError(refused);
+      } catch (error) {
+        // Nothing has happened at all, so it may be tried again.
+        if (did === 0 && error instanceof NotStartedError) throw error;
+        signal?.throwIfAborted();
+        problem = error instanceof Error ? error.message : "It did not work.";
+        break;
+      }
+      if (words !== undefined) this.#wrote.set(boxKey(chat, part), words);
+      did++;
     }
-    if (tool === "fill") this.#wrote.set(boxKey(chat, input), String(input.text));
-    return text("Done. Read the window to see what changed.");
+    const failed = steps[did];
+    const said = failed
+      ? `Did ${did} of ${steps.length} steps. Step ${did + 1}, ${quote(String(failed.name))}, stopped it: ${problem} The steps after it were not done.`
+      : `Did all ${steps.length} steps.`;
+    if (!show) return text(`${said} Read the window to see what changed.`);
+    await passed(this.#openMs ? SETTLE_MS : 0, undefined, { signal });
+    const keyOf = (one: { id: string; title: string }) => JSON.stringify([one.id, one.title]);
+    const had = new Set(before.map(keyOf));
+    const path = before.find(({ id }) => id === window)?.path;
+    const now = usable(await this.#windows(signal, String(window)).catch(() => []));
+    const mine = now.filter((one) => one.path === path);
+    // A press often opens another window or gives this one another title. The front one comes first.
+    const next =
+      mine.find((one) => !had.has(keyOf(one))) ??
+      mine.find((one) => one.id === window && one.title === title) ??
+      mine[0];
+    const input = { window: next?.id, title: next?.title };
+    const after =
+      next &&
+      (await this.#ask({ ...input, action: "read", allowed: [next.path] }, signal).catch(
+        () => undefined,
+      ));
+    if (!after?.parts) {
+      return text(`${said} No window of this program can be read now. List the windows to go on.`);
+    }
+    this.#remember(chat, input, after);
+    return text(
+      `${said} Now window ${next?.id}, title ${quote(next?.title ?? "")}:\n${describe(after)}`,
+    );
   }
 
   #remember(chat: string, input: Record<string, unknown>, { parts = [] }: AppAnswer): void {
@@ -686,7 +811,8 @@ export class Apps implements ToolSource {
     this.#found.set(chat, {
       ...{ window: String(input.window), title: String(input.title) },
       ...{ names: new Map(parts.map(({ ref, name }) => [ref, (name ?? "").trim()])) },
-      ...{ parts, key: randomUUID() },
+      // The same as long as the same can be pressed, so that it is judged once and not after each step.
+      ...{ parts, key: labelsOf(parts) },
       until: Date.now() + FOUND_MS,
     });
     const [oldest] = this.#found.keys();
@@ -706,6 +832,24 @@ export class Apps implements ToolSource {
   }
 }
 
+/** Tools that press or type. */
+const ACTS = new Set([STEPS, "click", "fill"]);
+interface Step {
+  ref: unknown;
+  name: unknown;
+  /** Only for a box. */
+  text?: string;
+}
+/** What one call does, step by step. A single press or text is a list of one. */
+function stepsIn(input: Record<string, unknown>): Step[] {
+  const all = Array.isArray(input.steps) ? (input.steps as Step[]) : [input as unknown as Step];
+  return all.map(({ ref, name, text }) => ({
+    ref,
+    name,
+    ...(text !== undefined && { text: String(text) }),
+  }));
+}
+
 /**
  * The part that a bot means. Small models mix up the numbers of parts but not their names, so a name
  * that only one part has is enough.
@@ -716,6 +860,11 @@ function partOf(parts: NonNullable<AppAnswer["parts"]>, ref: unknown, name: unkn
   const exact = called.find((part) => part.ref === ref);
   return exact ?? (wanted && called.length === 1 ? called[0] : undefined);
 }
+
+const labelsOf = (parts: NonNullable<AppAnswer["parts"]>) =>
+  createHash("sha256")
+    .update(JSON.stringify(parts.map(({ kind, name }) => [kind, name])))
+    .digest("hex");
 
 /** So many parts of a window are judged at once. */
 const MAX_STEPS = 80;

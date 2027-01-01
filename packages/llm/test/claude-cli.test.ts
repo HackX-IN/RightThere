@@ -192,6 +192,16 @@ describe("ClaudeCliEngine", () => {
     expect(first.text).not.toBe("");
   });
 
+  it("starts ahead in the mode that waits for its question", async () => {
+    const engine = new ClaudeCliEngine({ cli });
+    const plain = { model: "sonnet", system: "Private memory" };
+    engine.prepare(plain);
+    const { text } = await collect(engine.run({ ...plain, prompt: "inspect" }));
+    const { args, message } = JSON.parse(text);
+    expect(args.slice(0, 3)).toEqual(["-p", "--input-format", "stream-json"]);
+    expect(message.message.content).toEqual([{ type: "text", text: "inspect" }]);
+  });
+
   it("times out a silent CLI", async () => {
     await expect(collect(run("hang", { idleTimeoutMs: 1500 }))).rejects.toMatchObject({
       code: "timeout",
@@ -231,4 +241,5 @@ it("searches the web on the plan and keeps pages and summary apart", async () =>
   expect(found.pages[0]).toEqual({ title: "About night trains", url: "https://example.com/a" });
   expect(found.summary).toBe("They agree.");
   await expect(engine.search("nothing")).rejects.toThrow();
+  await engine.close();
 });
