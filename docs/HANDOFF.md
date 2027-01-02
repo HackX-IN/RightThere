@@ -99,7 +99,8 @@ Decisions 98 to 100. Times with real Claude on the owner's Mac. Checks: 1113 uni
 - Looking again before an approval runs, with real Gmail, Drive or Notion through Composio: only stand-ins.
   The names of the reading tools come from Composio's documentation. An answer without the expected fields says
   "cannot tell". Real files and git folders are tested.
-- The clip was recorded with the real server and real Sonnet in Chrome. It does not show the Store installing.
+- The clip (`packages/server/test/clip.ts` records it) shows the real 1.1.0 server and real Sonnet in Chrome. It does
+  not show the Store installing.
 - A person at a real microphone next to a loudspeaker. All of the new work on macOS. 125 % scaling, a second monitor.
 - A password box in a newer Windows program such as Paint: the part is now found, but none was at hand.
 - Telegram cards in plain words, "Ask again", instant accounts; triggers on calendar, Slack and GitHub; several
