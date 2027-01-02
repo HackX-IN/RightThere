@@ -1,4 +1,5 @@
 // Writes the website into website/dist as plain files: `node website/make.ts`.
+import { createHash } from "node:crypto";
 import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
@@ -222,5 +223,19 @@ for (const [family, name] of [
   cpSync(join(folder, `files/${name}-latin-wght-normal.woff2`), join(out, `fonts/${name}.woff2`));
 }
 cpSync(join(root, "packages/web/public/licenses/geist.txt"), join(out, "fonts/geist.txt"));
+// Browsers keep files for a while. An address that changes with the content never mixes an old style
+// with a new page.
+const dated = (text: string) =>
+  text.replace(
+    /(["(])((?:assets\/|fonts\/)?[\w-]+\.(?:css|js|webp|mp4|svg|woff2))(?=[")])/g,
+    (_, before: string, file: string) => {
+      const hash = createHash("sha256").update(readFileSync(join(out, file)));
+      return `${before}${file}?v=${hash.digest("hex").slice(0, 10)}`;
+    },
+  );
+// The style first: its own address depends on the fonts that it names.
+for (const file of ["style.css", ...pages.map((page) => `${page.file}.html`)]) {
+  writeFileSync(join(out, file), dated(readFileSync(join(out, file), "utf8")));
+}
 await vite.close();
 console.log(`Wrote ${pages.length} pages to ${out}`);
