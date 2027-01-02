@@ -60,6 +60,8 @@ it("a group is made from two bots, and a bot is renamed and deleted", async () =
   await expect
     .poll(async () => (await api.threads.list()).map(({ kind }) => kind))
     .toContain("group");
+  // The server has the group before the app opens it, and that would cover the chat chosen next.
+  await isOpen(page, "Weekend");
 
   await chats(page).getByText("Kit", { exact: true }).first().click();
   await isOpen(page, "Kit");

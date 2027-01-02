@@ -83,8 +83,17 @@ it("a page made by a bot runs apart from the app and without network", async () 
   await say(page, "Make a packing list");
   await page.getByRole("button", { name: "Open Packing list" }).click();
   const frame = page.getByRole("dialog", { name: "Packing list" }).frameLocator("iframe");
-  await frame.getByRole("button", { name: "Try" }).click();
-  await frame.getByRole("button", { name: "Works" }).waitFor();
+  // On a slow machine the page can be drawn anew right after the first press.
+  await expect
+    .poll(
+      async () => {
+        const button = frame.getByRole("button", { name: "Try" });
+        if (await button.isVisible()) await button.click({ timeout: 1_000 }).catch(() => {});
+        return frame.getByRole("button", { name: "Works" }).isVisible();
+      },
+      { timeout: 15_000 },
+    )
+    .toBe(true);
   await expect
     .poll(() => frame.locator("p").textContent())
     .toBe("blocked,blocked,blocked,blocked,blocked");
