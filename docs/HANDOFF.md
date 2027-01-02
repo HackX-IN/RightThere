@@ -4,17 +4,18 @@ Snapshot of the work. Rewrite it with the `handoff` skill; do not append. Old di
 
 ## Now
 
-- **1.0.2** is released (tag `v1.0.2`, Store, website) and tried by the owner.
-- Branch `feature/agent-capabilities`, not merged: the owner's brief of 30 December and that of 1 January (decisions 69 to 100). Every
-  feature is built. All of it is pushed. The owner's PC runs a build of `d39554b` (1 January) that also
-  calls itself 1.0.2. A copy of the data from before it is in `~/.rightthere-before-update-57`.
+- **1.1.0** (2 January 2027): everything from `feature/agent-capabilities`, decisions 69 to 104, merged to `main` and tagged
+  `v1.1.0`. The owner tried it on their Mac and said it works. Still open for it: the Store package, which the owner uploads.
+- The website was redone for it. Its pictures come from `node packages/server/test/shots.ts [names]`: the real app with made-up
+  people, light and dark. Run it again when a screen changes, after building the web app. `website/assets/share.jpg` is the
+  picture for links.
 - Pushed and installed: decision 92 (`toolbox.ts`, `apps.ts`, `auto.ts`, `openai-api.ts`). One card for a program per task, a
   model judges the steps, no word list; local models keep what they read. On 1 January, with the code started on
   test data: 77 x 6 in the real Calculator with real Sonnet took 1 card and 28 s; 7 x 7
   took 1 card and 50 s, with the one-time exam of the model. `pnpm check` 1078 of 1078, journeys 64 of 64. qwen3.5:4b first answer 15 s after
   reading ahead for 100 s, the next 22 s, a reminder 76 s. In the installed build, 6 x 7 took 1 card. In a
   real small window, Send asked and a denied Delete was not pressed. Fixed after that: a program already open is also known by its whole window title (3 cards instead of 5).
-- Newest, pushed but not installed: decision 93 (`composio.ts`, `toolbox.ts`, `chat.ts`). Field names are checked before a
+- Decision 93 (`composio.ts`, `toolbox.ts`, `chat.ts`). Field names are checked before a
   card, and a false "waiting for you" is replaced. Tried with real Sonnet and Haiku on a stand-in calendar: 5 of 5 then
   made the card. Composio's real list of fields was never fetched by this code; its shape comes from their docs.
 - Looking again works with the owner's real Google Calendar: read at the card and at Allow. A refusal was not tried.
@@ -110,7 +111,7 @@ Decisions 98 to 100. Times with real Claude on the owner's Mac. Checks: 1113 uni
 3. In the installed app, the owner sets the keys in Settings, Voice, and talks with their own voice from another program, in English and Hindi. If the bot cuts itself short, raise
    `LOUD` in `packages/web/src/voice/talk.ts`.
 4. The same on the Mac: talk, mouse, take over. `front` in `hands-mac.js` has never run.
-5. Merge when the owner says so. A merge to `main` also publishes the website, whose clip and compare page show the next version: merge close to the release. Then a new version number and `docs/release.md`.
+5. The Store: run "Store package" on `main`, then the owner uploads it.
 6. Older: faster replies in meetings; signing.
 
 ## Waiting on the owner

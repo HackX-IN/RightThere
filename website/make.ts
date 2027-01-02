@@ -9,6 +9,7 @@ const here = import.meta.dirname;
 const root = join(here, "..");
 const out = join(here, "dist");
 const REPO = "https://github.com/HackX-IN/RightThere";
+const SITE = "https://hackx-in.github.io/RightThere";
 const STORE = "https://apps.microsoft.com/detail/9NLXNXJZN283";
 const { version } = JSON.parse(
   readFileSync(join(root, "packages/desktop/package.json"), "utf8"),
@@ -45,15 +46,21 @@ const BOTS: Record<string, [kind: string, color: string]> = {
   sage: ["sprout", "#55c75c"],
   tally: ["bear", "#19c2a5"],
 };
+let drawn = 0;
 /** Each drawing comes out with the same gradient ids, so each gets its own. */
 const peeker = (name: string) => {
+  drawn += 1;
+  const own = `${name}${drawn}`;
   const look = BOTS[name];
   if (!look) throw new Error(`No bot named ${name}`);
   const art: string = render(
     createElement(BotAvatar, { look: { kind: look[0], color: look[1] }, size: 68 }),
   );
-  return art.replace(/_R_\w*?_/g, (id) => `${name}${id}`);
+  return art.replace(/_R_\w*?_/g, (id) => `${own}${id}`);
 };
+/** A picture of the app that is light or dark as the visitor's system is. Sizes are half the file's. */
+const shot = (name: string, width: string, height: string, alt: string) =>
+  `<picture><source media="(prefers-color-scheme: dark)" srcset="assets/${name}-dark.webp"><img src="assets/${name}-light.webp" width="${width}" height="${height}" loading="lazy" alt="${alt}"></picture>`;
 // The systems' marks, for the download buttons. Simple Icons has no Windows one: four squares do.
 const marks = await load("simple-icons");
 const siApple = marks.siApple ?? marks.default.siApple;
@@ -134,6 +141,8 @@ const layout = (file: string, title: string, body: string) => `<!doctype html>
 <meta name="description" content="${DESCRIPTION}">
 <meta property="og:title" content="${title}">
 <meta property="og:description" content="${DESCRIPTION}">
+<meta property="og:image" content="${SITE}/assets/share.jpg">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="peeker.css">
 <link rel="stylesheet" href="style.css">
@@ -173,6 +182,11 @@ for (const { file, title } of pages) {
     .replace(/\{\{peeker:(\w+)\}\}/g, (_, name: string) => peeker(name))
     .replace(/\{\{icon:(\w+)\}\}/g, (_, name: string) => icon(name))
     .replace(/\{\{logo:(\w+)\}\}/g, (_, id: string) => logo(id))
+    .replace(
+      /\{\{shot:([\w-]+) (\d+)x(\d+) ([^}]+)\}\}/g,
+      (_, name: string, width: string, height: string, alt: string) =>
+        shot(name, width, height, alt),
+    )
     .replaceAll("{{apps}}", () => apps)
     .replaceAll("{{changelog}}", changelog)
     // The installers themselves, so a click downloads. The release of this version must exist.

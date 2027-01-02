@@ -62,7 +62,7 @@ if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
     { rootMargin: "0px 0px -8% 0px" },
   );
   for (const part of document.querySelectorAll(
-    "section:not(.hero) > h2, .card, .ticks li, .split > .window, .faq details, .rows li",
+    "section:not(.hero) > h2, .card, .story, .ticks li, .faq details, .rows li",
   )) {
     if (part.getBoundingClientRect().top < innerHeight) continue;
     const place = [...part.parentElement.children].indexOf(part);
@@ -72,7 +72,7 @@ if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
   }
 
   // The bots look at the pointer and blink, as they do in the app.
-  const bots = [...document.querySelectorAll(".card .peeker")];
+  const bots = [...document.querySelectorAll(".peeker")];
   if (bots.length) {
     let frame = 0;
     addEventListener(

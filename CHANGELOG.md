@@ -2,7 +2,9 @@
 
 The version is `X.Y.Z`. A new `X` may change how things work; `Y` adds, `Z` fixes.
 
-## Next
+## 1.1.0
+
+Released on 2 January 2027.
 
 - Fixed: a bot with a project could take half a minute to answer when macOS did not let the app read the folder. It now
   answers with what it knows, and Settings says what to allow.

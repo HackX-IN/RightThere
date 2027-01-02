@@ -12,7 +12,10 @@
 [Guide](https://hackx-in.github.io/RightThere/docs.html) ·
 [Changelog](CHANGELOG.md)
 
-![RightThere with its bots on the left and an email waiting for the owner's approval](website/assets/app.webp)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="website/assets/app-dark.webp">
+  <img src="website/assets/app-light.webp" alt="RightThere with six bots on the left, and an email that waits for the owner's approval">
+</picture>
 
 ## What your bots do
 
@@ -20,15 +23,20 @@
 - Use your apps through your own Composio account, MCP servers, web APIs and programs.
 - Browse in a browser of their own, and run Python and JavaScript in a sandbox.
 - Keep schedules, start on new email or a webhook, and know your project folders.
-- Answer on Telegram with voice notes, and attend Google Meet calls.
-- Next version: talk with them hands-free from any program, and let them use the programs on your computer,
-  Chrome and the system's settings included.
+- Talk with you hands-free, from any program.
+- Use the programs on your computer, Chrome and the system's settings included, and show each step.
+- Attend Google Meet calls: they listen, answer when asked and write the notes.
+- Answer on Telegram, with voice notes and a reply you can watch being written.
 - **Ask you first** before they send, delete, buy or publish anything. The rest they just do.
 
 They run on your Claude Code or Codex sign-in, an API key, or a local model. Everything stays on your
 computer, or on your own server.
 
 [How it compares with Hermes Agent and OpenClaw](https://hackx-in.github.io/RightThere/compare.html)
+
+| Talk from any program                                                 | Meetings                                                                                |
+| --------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| ![The talk panel with a bot's answer](website/assets/talk-light.webp) | ![A bot in a meeting, with the transcript beside it](website/assets/meeting-light.webp) |
 
 ## Which model works best
 
@@ -91,6 +99,7 @@ pnpm --filter @rightthere/web build
 pnpm desktop                                 # open the app from the source
 pnpm package                                 # make an installer
 node website/make.ts                         # build the website into website/dist
+node packages/server/test/shots.ts           # take the website's pictures of the app again
 ```
 
 ## Documents
