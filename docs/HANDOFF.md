@@ -95,7 +95,8 @@ Decisions 98 to 100. Times with real Claude on the owner's Mac. Checks: 1113 uni
 
 ## Not tried for real
 
-- Decisions 94 to 97 on Windows: `runsCommands`, the judge and hands-free talking were only run in tests there. `open` takes no address on Windows.
+- The owner tried hands-free talking and using programs on Windows with 1.1.0 (2 January). Not known to be tried there:
+  `runsCommands` and the judge (decisions 94 to 97). `open` takes no address on Windows.
 - Using one window by mouse and keyboard on a Mac with the newest build: the test server had no screen permission.
 - Looking again before an approval runs, with real Gmail, Drive or Notion through Composio: only stand-ins.
   The names of the reading tools come from Composio's documentation. An answer without the expected fields says

@@ -28,8 +28,6 @@ The whole list is in the [changelog](https://hackx-in.github.io/RightThere/chang
 - The installers are **not signed**. Windows: choose "More info", then "Run anyway". macOS: see
   "Install on macOS" below. macOS asks again for its permissions and for the saved keys after this update.
 - On a Mac, a bot needs the Accessibility permission to use programs. Settings, General shows what is missing.
-- Talking hands-free and using programs with the newest build were tried on a Mac. On Windows these newest changes were only
-  tested automatically.
 - One bot per meeting, in Google Meet only.
 - Windows: 64-bit Intel and AMD. macOS: Apple Silicon.
 
