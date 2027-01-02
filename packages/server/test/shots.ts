@@ -275,7 +275,7 @@ const talk = (words: string) => async (page: Page) => {
   const panel = page.getByRole("region", { name: "Talk" });
   await panel.getByText(words).waitFor({ timeout: 12_000 });
 };
-const SHOTS: Shot[] = [
+const WIDE: Shot[] = [
   { name: "app", at: main.id, size: [1280, 800] },
   { name: "app-small", at: main.id, size: [390, 720] },
   { name: "approval", at: main.id },
@@ -308,6 +308,17 @@ const SHOTS: Shot[] = [
   { name: "connect", at: main.id, size: [1000, 680], page: true, act: settings("Connectors") },
   { name: "schedule", at: main.id, size: [1000, 680], page: true, act: settings("Schedules") },
   { name: "activity", at: main.id, size: [1000, 680], page: true, act: settings("Activity") },
+];
+/** The same on a phone, where the wide ones would be too small to read. */
+const SMALL: Record<string, number> = {
+  ...{ programs: 520, meeting: 700, charts: 560, group: 640 },
+};
+const SHOTS: Shot[] = [
+  ...WIDE,
+  ...WIDE.flatMap((one): Shot[] => {
+    const height = SMALL[one.name];
+    return height ? [{ ...one, name: `${one.name}-small`, size: [390, height] }] : [];
+  }),
 ];
 
 try {

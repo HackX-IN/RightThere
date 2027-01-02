@@ -9,6 +9,8 @@ Snapshot of the work. Rewrite it with the `handoff` skill; do not append. Old di
 - The website was redone for it. Its pictures come from `node packages/server/test/shots.ts [names]`: the real app with made-up
   people, light and dark. Run it again when a screen changes, after building the web app. `website/assets/share.jpg` is the
   picture for links.
+  Phones get their own pictures (`*-small`). To publish a change to the website alone: push it with `[skip ci]`, then
+  `gh workflow run pages.yml`.
 - Pushed and installed: decision 92 (`toolbox.ts`, `apps.ts`, `auto.ts`, `openai-api.ts`). One card for a program per task, a
   model judges the steps, no word list; local models keep what they read. On 1 January, with the code started on
   test data: 77 x 6 in the real Calculator with real Sonnet took 1 card and 28 s; 7 x 7

@@ -770,9 +770,14 @@ html {
   margin-bottom: -9px;
   pointer-events: none;
 }
-@media (max-width: 600px) {
+@media (max-width: 480px) {
   .perch {
     zoom: 0.7;
+  }
+}
+@media (max-width: 359px) {
+  .perch {
+    zoom: 0.56;
   }
 }
 
@@ -1000,4 +1005,13 @@ html {
 }
 .nowrap {
   white-space: nowrap;
+}
+/* Three cards never leave one alone in a second row. */
+@media (max-width: 700px) {
+  .grid.three {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.names li {
+  text-align: start;
 }

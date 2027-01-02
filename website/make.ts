@@ -58,9 +58,16 @@ const peeker = (name: string) => {
   );
   return art.replace(/_R_\w*?_/g, (id) => `${own}${id}`);
 };
+/** The picture of `name` for phones, as tall as its file is. */
+const phone = (name: string) => {
+  const [file = "", height = ""] = name.split(":");
+  const source = (media: string, theme: string) =>
+    `<source media="(max-width: 480px)${media}" srcset="assets/${file}-${theme}.webp" width="390" height="${height}">`;
+  return source(" and (prefers-color-scheme: dark)", "dark") + source("", "light");
+};
 /** A picture of the app that is light or dark as the visitor's system is. Sizes are half the file's. */
-const shot = (name: string, width: string, height: string, alt: string) =>
-  `<picture><source media="(prefers-color-scheme: dark)" srcset="assets/${name}-dark.webp"><img src="assets/${name}-light.webp" width="${width}" height="${height}" loading="lazy" alt="${alt}"></picture>`;
+const shot = (name: string, width: string, height: string, alt: string, small = "") =>
+  `<picture>${small && phone(small)}<source media="(prefers-color-scheme: dark)" srcset="assets/${name}-dark.webp"><img src="assets/${name}-light.webp" width="${width}" height="${height}" loading="lazy" alt="${alt}"></picture>`;
 // The systems' marks, for the download buttons. Simple Icons has no Windows one: four squares do.
 const marks = await load("simple-icons");
 const siApple = marks.siApple ?? marks.default.siApple;
@@ -183,9 +190,9 @@ for (const { file, title } of pages) {
     .replace(/\{\{icon:(\w+)\}\}/g, (_, name: string) => icon(name))
     .replace(/\{\{logo:(\w+)\}\}/g, (_, id: string) => logo(id))
     .replace(
-      /\{\{shot:([\w-]+) (\d+)x(\d+) ([^}]+)\}\}/g,
-      (_, name: string, width: string, height: string, alt: string) =>
-        shot(name, width, height, alt),
+      /\{\{shot:([\w-]+) (\d+)x(\d+)(?: small=([\w-]+:\d+))? ([^}]+)\}\}/g,
+      (_, name: string, width: string, height: string, small: string | undefined, alt: string) =>
+        shot(name, width, height, alt, small),
     )
     .replaceAll("{{apps}}", () => apps)
     .replaceAll("{{changelog}}", changelog)
