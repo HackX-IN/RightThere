@@ -160,6 +160,12 @@ describe("three bots in one meeting", () => {
 
   it("lets one leave, and writes one set of notes when the last one is out", async () => {
     const { talk, api, row, rows, room, lines, settled, engine, ids } = await three(false);
+    const { id: old = "" } =
+      (await api.threads.list()).find(({ botIds }) => botIds.join() === ids[1]) ?? {};
+    expect(old).not.toBe("");
+    await api.messages.send({ threadId: old, text: "Something from before." });
+    await expect.poll(() => engine.requests.length).toBe(1);
+    const before = engine.requests.length;
     await talk("Ana sends the plan.");
     await api.meetings.leave({ id: (await row("Mira"))?.id ?? "" });
     await expect.poll(async () => (await row("Mira"))?.status, { timeout: 3000 }).toBe("ended");
@@ -169,7 +175,7 @@ describe("three bots in one meeting", () => {
     await talk("Ben books the room.");
     await expect.poll(() => lines("Nova")).toHaveLength(2);
     expect(await lines("Mira")).toHaveLength(1);
-    expect(engine.requests).toHaveLength(0);
+    expect(engine.requests).toHaveLength(before);
     room("Nova").open = false;
     room("Otto").open = false;
     await expect.poll(async () => (await row("Mira"))?.threadId, { timeout: 4000 }).toBeTruthy();
@@ -179,9 +185,14 @@ describe("three bots in one meeting", () => {
     const own = (await api.threads.list()).find(({ botIds }) => botIds.join() === ids[1]);
     expect(all[0]?.threadId).toBe(own?.id);
     const messages = await settled(all[0]?.threadId ?? "");
-    expect(messages[0]?.text).toContain("Ben books the room.");
-    expect(messages[0]?.text).toContain("are AI assistants");
-    expect(engine.requests).toHaveLength(1);
+    expect(messages.at(-2)?.text).toContain("Ben books the room.");
+    expect(messages.at(-2)?.text).toContain("are AI assistants");
+    expect(engine.requests).toHaveLength(before + 1);
+    // The model gets the transcript, and nothing that the chat said before it.
+    const asked = engine.requests.at(-1)?.prompt;
+    expect(asked).toContain("Ana sends the plan.");
+    expect(asked).toContain("Ben books the room.");
+    expect(asked).not.toContain("Something from before.");
     // Deleting one transcript deletes the copies the others hold.
     await api.meetings.remove({ id: (await row("Otto"))?.id ?? "" });
     expect(await rows()).toEqual([]);
@@ -613,6 +624,123 @@ describe("a bot that attends for the owner", () => {
     expect(spoken).toBe(1);
     const lines = (await row())?.transcript.map(({ text }) => text) ?? [];
     expect(lines.filter((line) => line.includes("installer"))).toHaveLength(1);
+  });
+
+  it("leaves when somebody there asks it to, after a goodbye, and the model is the handier one", async () => {
+    let say: (speaker: string, text: string) => void = () => {};
+    let spoken = 0;
+    let left = 0;
+    const world = start(
+      async function* () {
+        yield "Okay, goodbye.\nLEAVE";
+      },
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      {
+        join: async ({ onSaid }) => {
+          say = onSaid ?? say;
+          return {
+            noticeSent: true,
+            isOpen: async () => true,
+            speak: async () => void spoken++,
+            leave: async () => void left++,
+          };
+        },
+        quietMs: 0,
+        hearing: { ready: () => true, transcribe: async () => "" },
+        voices: {
+          canSpeak: () => true,
+          speak: async () => ({ pcm: Buffer.alloc(2), rate: 24_000 }),
+        },
+      },
+    );
+    Object.assign(world.engine, { forMeetings: () => "handy" });
+    cleanup.push(() => void world.meetings.close());
+    const botId = await world.addBot("Mira");
+    const plan = { botId, title: "Voice", url: URL_, startsAt: Date.now(), speaks: true };
+    await world.api.meetings.add(plan);
+    const row = async () => (await world.api.meetings.list())[0];
+    await expect.poll(async () => (await row())?.status).toBe("live");
+    say("Ana", "Mira, please leave.");
+    await expect.poll(async () => (await row())?.status, { timeout: 5_000 }).toBe("ended");
+    expect([spoken, left]).toEqual([1, 1]);
+    expect((await row())?.transcript.at(-1)?.text).toBe("Okay, goodbye.");
+    expect((await row())?.problem).toContain("asked Mira to leave");
+    expect(world.engine.requests[0]?.model).toBe("handy");
+  });
+
+  it("makes a sound of the model's own while it thinks, and waits while the person goes on", async () => {
+    let say: (speaker: string, text: string) => void = () => {};
+    let over: (speaker: string, text: string) => void = () => {};
+    const paces = new Set<unknown>();
+    const heard: { text: string; rest: boolean; at: number }[] = [];
+    const world = start(
+      async function* ({ system }) {
+        if (system?.includes("Write six different things")) {
+          yield ["Hmm.", "Let me see.", "Well.", "Right.", "Okay.", "So.", "Say it again?"].join(
+            "\n",
+          );
+          return;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 2_000));
+        yield "It is twelve.";
+      },
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      {
+        join: async ({ onSaid, onOver }) => {
+          say = onSaid ?? say;
+          over = onOver ?? over;
+          return {
+            noticeSent: true,
+            isOpen: async () => true,
+            speak: async ({ pcm }) =>
+              void heard.push({
+                text: pcm.toString().replace(/\0+$/, ""),
+                rest: pcm.at(-1) === 0,
+                at: Date.now(),
+              }),
+            leave: async () => {},
+          };
+        },
+        quietMs: 0,
+        settleMs: null,
+        thinks: true,
+        hearing: { ready: () => true, transcribe: async () => "" },
+        voices: {
+          canSpeak: () => true,
+          speak: async (_voice, text, _signal, pace) => {
+            paces.add(pace);
+            return { pcm: Buffer.from(text), rate: 24_000 };
+          },
+        },
+      },
+    );
+    cleanup.push(() => void world.meetings.close());
+    const botId = await world.addBot("Mira");
+    await world.api.meetings.add({
+      ...{ botId, title: "Voice", url: URL_, startsAt: Date.now(), speaks: true },
+    });
+    const live = async () => (await world.api.meetings.list())[0]?.status;
+    await expect.poll(live).toBe("live");
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    say("Ana", "Mira, what is 15 percent of 80?");
+    await expect.poll(() => heard.map(({ text }) => text), { timeout: 2_000 }).toEqual(["Hmm."]);
+    // She goes on before the answer has begun, so it is held back until she is quiet.
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    const wentOn = Date.now();
+    over("Ana", "and please be quick");
+    await expect.poll(() => heard.at(-1)?.text, { timeout: 4_000 }).toBe("It is twelve.");
+    expect((heard.at(-1)?.at ?? 0) - wentOn).toBeGreaterThan(1_100);
+    // A relaxed voice, which rests after a sentence.
+    expect([...paces]).toEqual(["relaxed"]);
+    expect(heard.at(-1)?.rest).toBe(true);
   });
 
   it("says nothing when the model finds that nothing needs saying", async () => {

@@ -4,13 +4,13 @@ import type { Bot, Thread } from "../lib/api.ts";
 export const looksOf = ({ botIds }: Thread, bots: Bot[]) =>
   botIds.flatMap((id) => {
     const bot = bots.find((other) => other.id === id);
-    return bot ? readLook(bot.avatar, bot.id) : [];
+    return bot ? readLook(bot) : [];
   });
 
 export function describe(thread: Thread, bots: Bot[]) {
   const bot = thread.kind === "direct" ? bots.find(({ id }) => id === thread.botIds[0]) : undefined;
   return bot
-    ? { name: bot.name, look: readLook(bot.avatar, bot.id), looks: [] }
+    ? { name: bot.name, look: readLook(bot), looks: [] }
     : { name: thread.title, look: undefined, looks: looksOf(thread, bots) };
 }
 

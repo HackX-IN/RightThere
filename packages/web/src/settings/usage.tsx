@@ -89,7 +89,7 @@ export function Usage() {
                   key={row.id}
                   label={
                     <span className="flex items-center gap-2">
-                      {bot ? <BotAvatar look={readLook(bot.avatar, bot.id)} size={26} /> : null}
+                      {bot ? <BotAvatar look={readLook(bot)} size={26} /> : null}
                       <span className="min-w-0 break-words">{bot?.name ?? row.name}</span>
                     </span>
                   }

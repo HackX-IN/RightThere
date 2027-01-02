@@ -14,10 +14,12 @@ import { desktop } from "./desktop.ts";
 
 type Api = RouterClient<typeof router>;
 export type Bot = Awaited<ReturnType<Api["bots"]["list"]>>[number];
+export type Question = Awaited<ReturnType<Api["questions"]["list"]>>[number];
 export type Thread = Awaited<ReturnType<Api["threads"]["list"]>>[number];
 export type Message = Awaited<ReturnType<Api["messages"]["list"]>>["messages"][number];
 export type Memory = Awaited<ReturnType<Api["memories"]["list"]>>[number];
 export type Skill = Awaited<ReturnType<Api["skills"]["list"]>>[number];
+export type SkillDraft = Awaited<ReturnType<Api["skills"]["drafts"]>>[number];
 export type Artifact = Awaited<ReturnType<Api["artifacts"]["list"]>>[number];
 export type ToolSource = Awaited<ReturnType<Api["tools"]["list"]>>[number];
 export type Meeting = Awaited<ReturnType<Api["meetings"]["list"]>>[number];
@@ -90,6 +92,9 @@ export const useBots = () => useQuery({ queryKey: ["bots"], queryFn: () => api.b
 export const useThreads = () =>
   useQuery({ queryKey: ["threads"], queryFn: () => api.threads.list() });
 export const useSkills = () => useQuery({ queryKey: ["skills"], queryFn: () => api.skills.list() });
+/** Skills that bots suggest. The owner has not saved them, so no bot follows them. */
+export const useSkillDrafts = () =>
+  useQuery({ queryKey: ["skill-drafts"], queryFn: () => api.skills.drafts() });
 export const enginesNow = queryOptions({
   queryKey: ["engines"],
   queryFn: () => api.engines.status(),
@@ -126,6 +131,12 @@ export const useMemories = (botId: string) =>
 export const useArtifacts = (threadId: string) =>
   useQuery({ queryKey: ["artifacts", threadId], queryFn: () => api.artifacts.list({ threadId }) });
 
+/** The bot that has the mouse and the keyboard right now. */
+export const useControl = () =>
+  useQuery({ queryKey: ["control"], queryFn: () => api.control.state() });
+/** What running tools want to know from the owner, in every chat. */
+export const useQuestions = () =>
+  useQuery({ queryKey: ["questions"], queryFn: () => api.questions.list() });
 export const useVoice = () => useQuery({ queryKey: ["voice"], queryFn: () => api.voice.state() });
 export const useMeetings = () =>
   useQuery({ queryKey: ["meetings"], queryFn: () => api.meetings.list() });

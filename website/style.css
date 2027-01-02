@@ -230,16 +230,6 @@ section {
 .hero {
   padding-top: 56px;
 }
-.badge {
-  display: inline-block;
-  border: 1px solid var(--line);
-  background: var(--card);
-  border-radius: 99px;
-  padding: 5px 14px;
-  font-size: 13px;
-  color: var(--soft);
-  margin-bottom: 24px;
-}
 .command {
   display: inline-flex;
   align-items: center;
@@ -258,8 +248,8 @@ section {
   margin-top: 56px;
   border-radius: 22px;
   overflow: hidden;
-  border: 1px solid #262628;
-  background: #171717;
+  border: 1px solid var(--line);
+  background: light-dark(#fff, #171717);
   box-shadow: 0 24px 60px rgb(0 0 0 / 16%);
 }
 
@@ -300,9 +290,9 @@ section {
   margin-bottom: 2px;
 }
 .shot {
-  aspect-ratio: 1.9;
+  aspect-ratio: 1.532;
   border-radius: 12px;
-  background: #171717;
+  border: 1px solid var(--line);
   display: grid;
   place-items: center;
   overflow: hidden;
@@ -322,15 +312,6 @@ section {
   font-weight: 600;
   font-size: 18px;
   letter-spacing: -0.02em;
-}
-.split {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
-  gap: 40px;
-  align-items: center;
-}
-.split .window {
-  margin-top: 0;
 }
 .ticks {
   list-style: none;
@@ -417,6 +398,31 @@ footer a:hover {
 }
 .rows .button {
   min-width: 130px;
+}
+.compare {
+  margin-top: 32px;
+  overflow-x: auto;
+}
+.compare table {
+  width: 100%;
+  min-width: 680px;
+  border-collapse: collapse;
+  font-size: 14.5px;
+}
+.compare th,
+.compare td {
+  padding: 12px 14px 12px 0;
+  border-bottom: 1px solid var(--line);
+  text-align: start;
+  vertical-align: top;
+}
+.clip {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin-top: 32px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
 }
 .note {
   color: var(--muted);
@@ -740,6 +746,150 @@ html {
   }
 }
 
+/* The bots look over the edge of the app, as they do over the talk panel. */
+.under {
+  margin-top: 18px;
+  color: var(--muted);
+  font-size: 14.5px;
+}
+.stage {
+  margin-top: 64px;
+}
+.stage .window {
+  margin-top: 0;
+}
+.stage .window img {
+  width: 100%;
+}
+.perch {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  justify-content: center;
+  gap: clamp(2px, 2.4vw, 30px);
+  margin-bottom: -9px;
+  pointer-events: none;
+}
+@media (max-width: 600px) {
+  .perch {
+    zoom: 0.7;
+  }
+}
+
+/* One panel for each bot, in its own colour. */
+.stories {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+}
+.story {
+  --on: #17130c;
+  display: flex;
+  flex-direction: column;
+  gap: 36px;
+  margin: 0;
+  border: 0;
+  border-radius: 32px;
+  padding: 44px 44px 0;
+  overflow: hidden;
+  background: var(--tone);
+}
+.story.scout {
+  --tone: #ff9a55;
+}
+.story.quill {
+  --tone: #ff8dba;
+}
+.story.tempo {
+  --tone: #ffe39a;
+}
+.story.byte {
+  --tone: #74abff;
+}
+.story.sage {
+  --tone: #7fd585;
+}
+.story.tally {
+  --tone: #4fd1bb;
+}
+.story h2 {
+  margin: 0;
+  color: var(--on);
+  font-size: clamp(28px, 3.4vw, 40px);
+}
+.story p {
+  margin-top: 12px;
+  max-width: 44ch;
+  color: var(--on);
+  font-size: 17px;
+  line-height: 1.5;
+}
+.story .window {
+  flex: 1 0 auto;
+  margin: 0 -14px;
+  border: 0;
+  border-radius: 20px 20px 0 0;
+  box-shadow: 0 18px 50px rgb(0 0 0 / 22%);
+}
+.story .window img {
+  width: 100%;
+}
+.story.wide {
+  grid-column: 1 / -1;
+  flex-direction: row;
+  align-items: center;
+  gap: 48px;
+}
+.story.wide .words {
+  flex: 0 1 36%;
+  padding-bottom: 44px;
+}
+.story.wide .window {
+  flex: 1 1 0;
+  margin: 0;
+}
+.talks {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 22px;
+  padding-bottom: 44px;
+}
+.talks img {
+  filter: drop-shadow(0 12px 22px rgb(70 45 0 / 26%));
+}
+.talks > :first-child img {
+  width: 198px;
+}
+.talks > :last-child img {
+  width: 466px;
+}
+.control .ticks {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
+}
+@media (max-width: 860px) {
+  .stories {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .story,
+  .story.wide {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 28px;
+    padding: 32px 24px 0;
+    border-radius: 26px;
+  }
+  .story.wide .words {
+    padding-bottom: 0;
+  }
+  .story .window,
+  .story.wide .window {
+    flex: none;
+    margin: 0 -8px;
+  }
+}
+
 /* Narrow screens. These come last, so that they win over the rules above. */
 @media (min-width: 701px) {
   .grid.three {
@@ -800,8 +950,8 @@ html {
 @media (max-width: 520px) {
   .intro > h2,
   .intro > p,
-  .split > div > h2,
-  .split > div > p {
+  .control h2,
+  .control > div > p {
     text-align: center;
     margin-inline: auto;
   }

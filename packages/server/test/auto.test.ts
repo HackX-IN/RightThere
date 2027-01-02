@@ -1,46 +1,41 @@
 import { describe, expect, it } from "vitest";
 import { COMPOSIO, withAccounts } from "../src/app-catalog.ts";
-import { autoKind, REVIEW_SYSTEM, saysYes } from "../src/auto.ts";
+import { actionExam, autoKind, mayRun, REVIEW_SYSTEM, STEPS_SYSTEM, saysRun } from "../src/auto.ts";
 import type { ToolInfo, ToolSource } from "../src/tool-source.ts";
-import { type Script, start } from "./helpers.ts";
+import { judgeAction, judgeSteps, type Script, start } from "./helpers.ts";
 
 const mcp = { kind: "mcp", name: "mail" };
 const kind = (name: string, input: Record<string, unknown> = {}, source = mcp, changes = true) =>
   autoKind(source, { name, changes }, input, !changes);
 
 describe("what Auto may consider", () => {
-  it("never leaves lasting or public actions to the second model", () => {
+  it("never leaves what is plainly important to a model", () => {
     for (const name of [
       "send_email",
       "send_draft",
       "delete_event",
-      "create_comment",
-      "create_issue",
-      "create_pull_request",
-      "create_post",
-      "update_permission",
-      "addMember",
       "mail_reply",
-      "make_thing",
+      "publishPage",
+      "transfer_money",
+      "remove_member",
     ]) {
       expect(kind(name), name).toBe("ask");
     }
   });
 
-  it("checks small changes, unless they bring other people in", () => {
-    expect(kind("create_event", { title: "Gym" })).toBe("check");
-    expect(kind("create_draft", { to: "ana@example.com" })).toBe("check");
-    expect(kind("create_event", { title: "Gym", attendees: ["ana"] })).toBe("ask");
-    expect(kind("update_page", { page: { visibility: "public" } })).toBe("ask");
-    expect(kind("create_note", { text: "x".repeat(5000) })).toBe("ask");
+  it("lets a model judge every other change", () => {
+    for (const name of ["create_event", "create_draft", "create_comment", "make_thing", "book"]) {
+      expect(kind(name, { to: "ana@example.com" }), name).toBe("check");
+    }
+    expect(kind("create_note", { text: "x".repeat(13_000) })).toBe("ask");
   });
 
-  it("asks about programs, clicks and schedules, and looks on its own", () => {
+  it("has our own tools judged, programs and meetings apart, and looks on its own", () => {
     const own = (name: string) => ({ kind: "builtin", name });
-    expect(kind("fill", {}, own("browser"))).toBe("check");
-    expect(kind("click", {}, own("browser"))).toBe("ask");
-    expect(kind("open", {}, own("browser"))).toBe("check");
-    expect(kind("add", {}, own("schedules"))).toBe("ask");
+    for (const name of ["fill", "click", "open"])
+      expect(kind(name, {}, own("browser"))).toBe("check");
+    expect(kind("add", {}, own("schedules"))).toBe("check");
+    expect(kind("join", {}, own("meetings"))).toBe("ask");
     expect(kind("windows", {}, own("apps"), false)).toBe("ask");
     expect(kind("search_messages", {}, mcp, false)).toBe("look");
   });
@@ -59,12 +54,12 @@ describe("what Auto may consider", () => {
     expect(run(["GOOGLECALENDAR_CREATE_EVENT", { summary: "Gym" }])).toBe("check");
     expect(run(["GMAIL_SEND_EMAIL", { to: "ana@example.com" }])).toBe("ask");
     expect(run(["GMAIL_FETCH_EMAILS"], ["GMAIL_DELETE_MESSAGE"])).toBe("ask");
-    expect(run(["GOOGLEDRIVE_GET_OR_CREATE_FOLDER"])).toBe("ask");
-    expect(run(["GOOGLECALENDAR_CREATE_EVENT", { attendees: ["ana"] }])).toBe("ask");
+    expect(run(["GOOGLEDRIVE_GET_OR_CREATE_FOLDER"])).toBe("check");
+    expect(run(["GOOGLECALENDAR_CREATE_EVENT", { attendees: ["ana"] }])).toBe("check");
     expect(run(["not a slug"])).toBe("ask");
     expect(run()).toBe("ask");
     const bash = { name: "COMPOSIO_REMOTE_BASH_TOOL", changes: true };
-    expect(autoKind(composio, bash, { command: "ls" }, false)).toBe("ask");
+    expect(autoKind(composio, bash, { command: "ls" }, false)).toBe("check");
   });
 
   it("puts the account beside the action, the usual one when none is named", () => {
@@ -86,11 +81,12 @@ describe("what Auto may consider", () => {
     ]);
   });
 
-  it("takes only a plain yes", () => {
-    expect(saysYes("YES")).toBe(true);
-    expect(saysYes("yes.\n")).toBe(true);
-    for (const answer of ["NO", "Yes, but check it", "", "I would say yes"]) {
-      expect(saysYes(answer), answer).toBe(false);
+  it("takes only a plain run, also after some thinking aloud", () => {
+    for (const answer of ["RUN", "run.\n", "It is a note.\n**RUN**"]) {
+      expect(saysRun(answer), answer).toBe(true);
+    }
+    for (const answer of ["ASK", "Run, but check it", "", "I would run it", "YES"]) {
+      expect(saysRun(answer), answer).toBe(false);
     }
   });
 });
@@ -104,7 +100,7 @@ const tool = (name: string): ToolInfo => ({
 });
 
 /** A bot on Auto whose first reply calls `name` twice with the same input. */
-async function setup(name: string, verdict: string | Error) {
+async function setup(name: string, verdict: string | Error, weak = false) {
   const called: string[] = [];
   const source: ToolSource = {
     list: async () => [tool("create_note"), tool("send_note")],
@@ -118,6 +114,10 @@ async function setup(name: string, verdict: string | Error) {
   const answers: string[] = [];
   let replies = 0;
   const script: Script = async function* (request) {
+    if (request.system === STEPS_SYSTEM) return yield judgeSteps(request.prompt);
+    if (request.system === REVIEW_SYSTEM && actionExam.includes(request.prompt)) {
+      return yield weak ? "RUN" : judgeAction(request.prompt);
+    }
     if (request.system === REVIEW_SYSTEM) {
       reviews.push(request.prompt);
       expect(request.tools).toBeUndefined();
@@ -149,7 +149,7 @@ async function setup(name: string, verdict: string | Error) {
 
 describe("a bot on Auto", () => {
   it("makes a small change the owner asked for, once, and shows it", async () => {
-    const { api, called, reviews, messages } = await setup("create_note", "YES");
+    const { api, called, reviews, messages } = await setup("create_note", "RUN");
     expect(called).toEqual(["create_note"]);
     expect(reviews).toHaveLength(1);
     expect(reviews[0]).toContain("Note that I need milk");
@@ -157,16 +157,31 @@ describe("a bot on Auto", () => {
     expect((await api.audit.list({})).map(({ decision }) => decision)).toContain("auto");
   });
 
-  it.each([["NO"], [new Error("offline")]])("waits for the owner on %s", async (verdict) => {
+  it.each([["ASK"], [new Error("offline")]])("waits for the owner on %s", async (verdict) => {
     const { called, messages } = await setup("create_note", verdict);
     expect(called).toEqual([]);
     expect(messages.flatMap(({ actions }) => actions)).toMatchObject([{ status: "waiting" }]);
   });
 
+  it("does not take the word of a model that fails the exam", async () => {
+    const { called, reviews, messages } = await setup("create_note", "RUN", true);
+    expect(called).toEqual([]);
+    expect(reviews).toEqual([]);
+    expect(messages.flatMap(({ actions }) => actions)).toMatchObject([{ status: "waiting" }]);
+  });
+
   it("asks before sending without consulting the second model", async () => {
-    const { called, reviews, messages } = await setup("send_note", "YES");
+    const { called, reviews, messages } = await setup("send_note", "RUN");
     expect(called).toEqual([]);
     expect(reviews).toEqual([]);
     expect(messages.flatMap(({ actions }) => actions)).toHaveLength(1);
   });
+});
+
+it("reads the steps that may run from numbers and ranges, and nothing from any other answer", () => {
+  expect([...mayRun("1, 4-6,9.")]).toEqual([0, 3, 4, 5, 8]);
+  expect([...mayRun("Thinking aloud: 1-9\n\n2-3")]).toEqual([1, 2]);
+  for (const unclear of ["NONE", "", "1-", "-3", "6-4", "1-3-5", "all but 4", "1-9 except 4"]) {
+    expect([...mayRun(unclear)]).toEqual([]);
+  }
 });

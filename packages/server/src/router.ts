@@ -5,7 +5,9 @@ import { z } from "zod";
 import { editArtifact } from "./artifact-edit.ts";
 import { createBackup, MAX_BACKUP_BYTES, restoreBackup } from "./backup.ts";
 import { filesOf, readFiles } from "./files.ts";
+import { draftSkill, learnedFrom, openDrafts, settleDraft } from "./learned.ts";
 import { addDocuments, documentsOf } from "./library.ts";
+import { readMeasured, toolNote } from "./measured.ts";
 import { ownerRoutes, usageRoutes } from "./owner.ts";
 import { KEYS, LOCAL_ADDRESS, localAddress } from "./providers.ts";
 import { base, id, requireRow, type Services } from "./rpc.ts";
@@ -25,7 +27,8 @@ import {
   toolSources,
 } from "./schema.ts";
 import { aboutThread } from "./thread-about.ts";
-import { approvalRoutes, auditRoutes, toolRoutes } from "./tool-router.ts";
+import { approvalRoutes, auditRoutes, ruleRoutes, toolRoutes } from "./tool-router.ts";
+import { GIVEN } from "./toolbox.ts";
 import { visible } from "./visible.ts";
 import { readVoice, writeDown } from "./voice-message.ts";
 import { meetingRoutes, voiceRoutes } from "./voice-router.ts";
@@ -39,6 +42,7 @@ import {
 } from "./work-router.ts";
 
 const PAGE = 50;
+const MEASURED = readMeasured();
 const FOUND = 8;
 
 /** One line of text with the words in it, or nothing when they are not there. */
@@ -66,16 +70,18 @@ const botName = name.refine(
   (value) => !RESERVED.includes(value.toLowerCase()),
   "This name is reserved.",
 );
+const model = z.string().regex(/^[\w.:/-]{1,100}$/);
 const botFields = z.object({
   name: botName,
   avatar: z.string().max(200),
   role: z.string().trim().max(8000),
   engine: z.string().max(40),
-  model: z.string().regex(/^[\w.:/-]{1,100}$/),
+  model,
   effort: z
     .string()
     .regex(/^[a-z]{1,20}$/)
     .nullable(),
+  screenModel: model.nullable(),
 });
 const skillFields = z.object({
   name,
@@ -99,7 +105,11 @@ export const router = {
       .handler(async ({ context, input, signal }) => {
         requireEngine(context, input.engine);
         try {
-          return (await context.engines[input.engine]?.models(signal)) ?? [];
+          const models = (await context.engines[input.engine]?.models(signal)) ?? [];
+          return models.map((model) => ({
+            ...model,
+            tools: toolNote(MEASURED, input.engine, model),
+          }));
         } catch (error) {
           signal?.throwIfAborted();
           throw new ORPCError("CONFLICT", {
@@ -153,6 +163,12 @@ export const router = {
   bots: {
     list: base.handler(({ context: { db } }) => {
       const links = db.select().from(botSkills).all();
+      const onScreen = db
+        .select({ botId: botToolSources.botId })
+        .from(botToolSources)
+        .innerJoin(toolSources, eq(toolSources.id, botToolSources.sourceId))
+        .where(and(eq(toolSources.kind, "builtin"), eq(toolSources.target, "screen")))
+        .all();
       return db
         .select()
         .from(bots)
@@ -160,24 +176,26 @@ export const router = {
         .all()
         .map(({ nameKey: _, ...bot }) => ({
           ...bot,
+          usesScreen: onScreen.some(({ botId }) => botId === bot.id),
           skillIds: links.filter((link) => link.botId === bot.id).map((link) => link.skillId),
         }));
     }),
     create: base
-      .input(botFields.partial({ avatar: true, role: true, effort: true }))
+      .input(botFields.partial({ avatar: true, role: true, effort: true, screenModel: true }))
       .handler(({ context, input }) => {
         requireEngine(context, input.engine);
         const { db, events } = context;
         const bot = db
           .insert(bots)
-          .values({ ...input, nameKey: input.name.toLowerCase() })
+          .values({ ...input, permission: "smart", nameKey: input.name.toLowerCase() })
           .returning({ id: bots.id })
           .get();
         for (const { id: sourceId } of db
           .select()
           .from(toolSources)
           .where(eq(toolSources.kind, "builtin"))
-          .all()) {
+          .all()
+          .filter(({ target }) => !GIVEN.has(target))) {
           db.insert(botToolSources).values({ botId: bot.id, sourceId }).run();
         }
         events.changed();
@@ -191,7 +209,9 @@ export const router = {
         // Another model may not know the effort that was chosen for the one before.
         if (fields.model && fields.effort === undefined) fields.effort = null;
         context.db.transaction((tx) => {
-          requireRow(tx.select().from(bots).where(eq(bots.id, botId)).get());
+          const bot = requireRow(tx.select().from(bots).where(eq(bots.id, botId)).get());
+          // Another provider does not have that model.
+          if (fields.engine && fields.engine !== bot.engine) fields.screenModel ??= null;
           const values = { ...fields, ...(fields.name && { nameKey: fields.name.toLowerCase() }) };
           if (Object.keys(values).length > 0) {
             tx.update(bots).set(values).where(eq(bots.id, botId)).run();
@@ -211,6 +231,35 @@ export const router = {
       .input(z.object({ id, permission: z.enum(["ask", "auto", "smart"]) }))
       .handler(({ context: { db, events }, input: { id: botId, permission } }) => {
         const changed = db.update(bots).set({ permission }).where(eq(bots.id, botId)).run();
+        if (!changed.changes) throw new ORPCError("NOT_FOUND");
+        events.changed();
+      }),
+    /** Programs that this bot may never look at or use, on top of those that no bot may. */
+    setNever: base
+      .input(
+        z.object({
+          id,
+          programs: z
+            .array(
+              z.object({
+                name: z
+                  .string()
+                  .trim()
+                  .max(100)
+                  // It is told to the bot, so it stays on one line, and something has to be left to match.
+                  .regex(
+                    /^[^\p{C}\p{Zl}\p{Zp}]*[\p{L}\p{N}][^\p{C}\p{Zl}\p{Zp}]*$/u,
+                    "Give the name of a program.",
+                  ),
+                id: z.string().max(500).optional(),
+              }),
+            )
+            .max(100),
+        }),
+      )
+      .handler(({ context: { db, events }, input: { id: botId, programs } }) => {
+        const never = [...new Map(programs.map((one) => [one.name.toLowerCase(), one])).values()];
+        const changed = db.update(bots).set({ never }).where(eq(bots.id, botId)).run();
         if (!changed.changes) throw new ORPCError("NOT_FOUND");
         events.changed();
       }),
@@ -290,6 +339,11 @@ export const router = {
     about: base
       .input(z.object({ id }))
       .handler(({ context: { db }, input }) => aboutThread(db, input.id)),
+    /** The owner looks at this chat, so the services its bots use are made ready. */
+    opened: base.input(z.object({ id })).handler(({ context: { db, toolbox }, input }) => {
+      const members = db.select().from(threadBots).where(eq(threadBots.threadId, input.id)).all();
+      toolbox.warm(members.map(({ botId }) => botId));
+    }),
     list: base.handler(({ context: { db } }) => {
       const members = db.select().from(threadBots).orderBy(threadBots.position).all();
       const newest = db
@@ -381,6 +435,12 @@ export const router = {
   },
 
   messages: {
+    /** The owner opened a chat or began to type in it, so the next reply is readied. */
+    prepare: base
+      .input(z.object({ threadId: z.uuid(), typing: z.boolean().optional() }))
+      .handler(({ context: { chat }, input }) =>
+        chat.prepareReply(input.threadId, "app", input.typing),
+      ),
     /** The newest messages with these words, each with the text around them. */
     search: base
       .input(z.object({ query: z.string().trim().min(2).max(200) }))
@@ -429,9 +489,15 @@ export const router = {
             .all()
             .map((row) => row.id),
         );
+        const newest = page.at(-1)?.id;
         return {
           messages: page.map((row) => ({
             ...row,
+            // Only the newest reply shows it, and finding out takes several questions.
+            learned:
+              !input.before && row.id === newest && row.author === "bot"
+                ? learnedFrom(db, row)
+                : { offer: false, drafts: [] },
             memories: row.memories.map((one) => ({
               ...one,
               state: !one.id
@@ -445,15 +511,24 @@ export const router = {
               .map(({ id, name, type, size }) => ({ id, name, type: type as string, size })),
             actions: actions
               .filter((action) => action.messageId === row.id)
-              .map(({ id, source, tool, input, status, expiresAt }) => ({
-                id,
-                source,
-                tool,
-                // Only for the eyes of the owner. What runs is the saved original.
-                input: visible(input),
-                status,
-                expiresAt,
-              })),
+              .map(
+                ({ id, source, tool, input, status, seen, createdAt, expiresAt, messageId }) => ({
+                  id,
+                  source,
+                  tool,
+                  /** The owner can allow the whole program until they write again. */
+                  forProgram:
+                    status === "waiting" &&
+                    toolbox.offersProgram({ source, tool, input, messageId }),
+                  // Only for the eyes of the owner. What runs is the saved original.
+                  input: visible(input),
+                  status,
+                  askedAt: createdAt,
+                  /** Approving first checks that what it is about has not changed. */
+                  checked: seen !== null,
+                  expiresAt,
+                }),
+              ),
           })),
           hasMore: rows.length > PAGE,
         };
@@ -495,6 +570,36 @@ export const router = {
     stop: base
       .input(z.object({ threadId: id.optional() }))
       .handler(({ context: { chat }, input }) => chat.stop(input.threadId)),
+  },
+
+  /** Who has the mouse and the keyboard right now. The policy gate has no say in these. */
+  control: {
+    state: base.handler(({ context: { control } }) => control?.state() ?? null),
+    resume: base
+      .input(z.object({ threadId: id }))
+      .handler(({ context: { control }, input }) => control?.resume(input.threadId)),
+    stop: base
+      .input(z.object({ threadId: id }))
+      .handler(({ context: { control }, input }) => control?.stop(input.threadId)),
+  },
+
+  /** What running tools want to know from the owner. */
+  questions: {
+    list: base.handler(({ context: { toolbox } }) => toolbox.questions.list()),
+    answer: base
+      .input(
+        z.object({
+          id,
+          /** Null: the owner does not want to answer. */
+          values: z
+            .record(
+              z.string().max(100),
+              z.union([z.string().max(4000), z.number(), z.boolean(), z.array(z.string()).max(50)]),
+            )
+            .nullable(),
+        }),
+      )
+      .handler(({ context: { toolbox }, input }) => toolbox.answerQuestion(input.id, input.values)),
   },
 
   documents: {
@@ -559,6 +664,23 @@ export const router = {
         events.changed();
         return { id: skillId };
       }),
+    /** What bots suggest. Nothing of it reaches a bot before the owner saves it. */
+    drafts: base.handler(({ context: { db } }) => openDrafts(db)),
+    /** Asks the bot's model to write down how a reply was done. Uses the owner's plan. */
+    draft: base
+      .input(z.object({ messageId: z.int().positive() }))
+      .handler(async ({ context: { db, chat, events }, input }) => {
+        const draft = await draftSkill(db, input.messageId, (...ask) => chat.quick(...ask));
+        events.changed();
+        return draft;
+      }),
+    /** Without fields, the suggestion is thrown away. */
+    settle: base
+      .input(z.object({ id, fields: skillFields.nullable() }))
+      .handler(({ context: { db, events }, input }) => {
+        settleDraft(db, input.id, input.fields);
+        events.changed();
+      }),
     delete: base.input(z.object({ id })).handler(({ context: { db, events }, input }) => {
       db.delete(skills).where(eq(skills.id, input.id)).run();
       events.changed();
@@ -590,6 +712,11 @@ export const router = {
 
   /** There is no way to read a value back, on purpose. */
   secrets: {
+    lock: base.handler(({ context: { vaultLock } }) => vaultLock?.state ?? "open"),
+    /** Asks the system again, which may ask the owner. Not waited for. */
+    unlock: base.handler(({ context: { vaultLock } }) => {
+      void vaultLock?.open();
+    }),
     names: base.handler(({ context: { vault } }) => vault.names()),
     set: base
       .input(
@@ -652,6 +779,7 @@ export const router = {
   },
   diagnostics: diagnosticsRoutes,
   audit: auditRoutes,
+  rules: ruleRoutes,
 
   events: base.handler(({ context: { events }, signal }) => events.listen(signal)),
 };

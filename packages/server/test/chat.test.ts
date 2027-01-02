@@ -29,9 +29,11 @@ it("answers with the role, memory and skills, and keeps the history", async () =
   const messages = await settled(thread.id);
 
   expect(messages.map(({ text }) => text)).toEqual(["First", "Hello.", "Second", "Hello."]);
-  for (const part of ["Speak like a chef.", "Owner hates onions", "Use fish."]) {
+  for (const part of ["Speak like a chef.", "Use fish."]) {
     expect(engine.requests[1]?.system).toContain(part);
   }
+  // Beside the question and not in the instructions, which a provider can then reuse.
+  expect(engine.requests[1]?.prompt).toContain("Owner hates onions");
   expect(engine.requests[1]?.prompt).toMatch(/First[\s\S]*Hello\.[\s\S]*Second/);
 });
 
@@ -468,7 +470,7 @@ it("lets a bot with many skills open the one it needs", async () => {
   const { system = "", tools } = engine.requests[1] ?? {};
   expect(system).toContain(proofreading?.description);
   expect(system).not.toContain(proofreading?.body);
-  expect(tools?.specs.map(({ name }) => name)).toEqual(["read_skill"]);
+  expect(tools?.specs.map(({ name }) => name)).toEqual(["read_skill", "search_chats", "read_more"]);
   expect(answers[0]).toBe(proofreading?.body);
   expect(answers[1]).toMatch(/^You have only these skills/);
 });

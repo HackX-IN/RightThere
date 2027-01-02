@@ -1,10 +1,17 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage } from "node:http";
 import type { AddressInfo } from "node:net";
-import type { Tools } from "./engine.ts";
+import type { ToolResult, Tools } from "./engine.ts";
+import { base64 } from "./files.ts";
 import { asObject, parseObject, TOOL_FAILED } from "./parse.ts";
 
 const MAX_BODY_BYTES = 2_000_000;
+/**
+ * Claude Code otherwise writes a result of more than 50,000 characters to a file in its own folder
+ * and shows the model the first 2 KB: the bot cannot open files, and the owner's mail stays on disk.
+ * https://code.claude.com/docs/en/mcp#mcp-output-limits-and-warnings
+ */
+const KEEP_WHOLE = { "anthropic/maxResultSizeChars": 100_000 };
 
 export interface ToolServer {
   url: string;
@@ -65,13 +72,30 @@ async function respond(message: Record<string, unknown>, tools: Tools) {
     case "ping":
       return { result: {} };
     case "tools/list":
-      return { result: { tools: tools.specs } };
+      return {
+        result: {
+          tools: tools.specs.map(({ passing: _, reads, ...spec }) => ({
+            ...spec,
+            _meta: KEEP_WHOLE,
+            // Claude Code runs tools that say this side by side. What needs a yes still asks for it.
+            ...(reads === true && { annotations: { readOnlyHint: true } }),
+          })),
+        },
+      };
     case "tools/call": {
       // A rejection here would have nobody to catch it, and would end the whole server.
-      const { text, isError } = await Promise.resolve()
+      const {
+        text,
+        isError,
+        images = [],
+      } = await Promise.resolve()
         .then(() => tools.call(String(params?.name), params?.arguments ?? {}))
-        .catch(() => TOOL_FAILED);
-      return { result: { content: [{ type: "text", text }], isError: isError === true } };
+        .catch((): ToolResult => TOOL_FAILED);
+      const content = [
+        { type: "text", text },
+        ...images.map((image) => ({ type: "image", data: base64(image), mimeType: image.type })),
+      ];
+      return { result: { content, isError: isError === true } };
     }
     default:
       return { error: { code: -32601, message: "Not supported." } };

@@ -78,6 +78,7 @@ interface Props {
   onToggleWork: () => void;
   onOpenModels: () => void;
   onOpenMemory: () => void;
+  onReviewSkill: (draftId: string) => void;
   onOpenSkills: () => void;
   onOpenTools: () => void;
   onNewChat: () => void;
@@ -87,7 +88,7 @@ interface Props {
 
 export function ChatColumn(props: Props) {
   const { thread, members, connected } = props;
-  const looks = members.map((bot) => readLook(bot.avatar, bot.id));
+  const looks = members.map((bot) => readLook(bot));
   const [first] = looks;
   const [bot] = members;
   const fill = useRef<((text: string) => void) | null>(null);
@@ -296,6 +297,7 @@ function Transcript({
   connected,
   onOpenModels,
   onOpenMemory,
+  onReviewSkill,
 }: Props & { thread: Thread }) {
   const { recent, messages, hasMore, loadOlder } = useMessages(thread.id);
   const artifacts = useArtifacts(thread.id);
@@ -431,6 +433,7 @@ function Transcript({
                   editable={message.id === lastOwn}
                   onOpenModels={onOpenModels}
                   onOpenMemory={onOpenMemory}
+                  onReviewSkill={onReviewSkill}
                 />
               </div>
             );
@@ -461,7 +464,7 @@ function Empty({
   members: Bot[];
   connected: boolean;
 }) {
-  const looks = members.map((bot) => readLook(bot.avatar, bot.id));
+  const looks = members.map((bot) => readLook(bot));
   const [first] = looks;
   const mood = moodOf(thread, connected);
   if (thread.kind === "direct" && first) {

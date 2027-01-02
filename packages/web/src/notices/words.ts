@@ -1,4 +1,5 @@
 import { COMPOSIO_APPS, composioActions } from "@rightthere/server/app-catalog";
+import { actionLine } from "@rightthere/server/plain-words";
 
 /** Turns what bots write into the few plain words that fit in a notification. */
 
@@ -132,6 +133,14 @@ const OWN: Record<string, string> = {
   "apps.open": "open a program",
   "apps.click": "press something in a program",
   "apps.fill": "type into a program",
+  "apps.point": "show you where something is",
+  "screen.use_window": "see and use a window",
+  "screen.left_click": "click something in a window",
+  "screen.double_click": "click something in a window",
+  "screen.right_click": "click something in a window",
+  "screen.left_click_drag": "drag something in a window",
+  "screen.type": "type into a window",
+  "screen.key": "press a key in a window",
 };
 const VERBS =
   /^(add|archive|book|buy|cancel|create|delete|edit|make|move|open|order|post|publish|remove|send|share|start|update|write)$/;
@@ -141,15 +150,21 @@ const NO_ARTICLE = /s$|^(access|code|data|feedback|mail|money|text)$/;
 /** The first words of what a step is about, such as a search or an address. */
 export function stepDetail(step: {
   source: string;
+  tool: string;
   input: Record<string, unknown>;
   result: string;
 }): string {
-  const { source, input, result } = step;
+  const { source, tool, input, result } = step;
   // The bot names a link by its mark on the page, which says nothing to a person.
   const [, address] = (source === "browser" && /^Address: (\S+)/.exec(result)) || [];
   if (address) return address.replace(/^https?:\/\/(www\.)?/, "");
-  // Composio's first text is its own session number. The step's title already names the app.
-  if (source === "composio" || "ref" in input) return "";
+  if ("ref" in input) return "";
+  // Filters in words: a wrong date or name in a search is seen here, since no card asks about it.
+  const several = source !== "composio" && Object.keys(input).length > 1;
+  if (several || composioActions(tool, input)) {
+    return actionLine(source, tool, input).replace(/^[^:]*: /, "");
+  }
+  if (source === "composio") return "";
   const text = Object.values(input).find((value) => typeof value === "string" && value.trim());
   return typeof text === "string" ? (text.trim().split("\n")[0] ?? "") : "";
 }

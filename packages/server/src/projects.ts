@@ -19,6 +19,10 @@ const LOOK_MS = 60_000;
 /** A folder without git says nothing about changes, so its map is made again after a while. */
 const PLAIN_MS = 10 * 60_000;
 const BUILD_MS = 30_000;
+/** An answer waits this long for news of a folder. After that it uses the map it has. */
+const WAIT_MS = 400;
+/** A folder that cannot be read is left alone for a while. macOS can hold each try for long. */
+const FAILED_MS = 10 * 60_000;
 
 export const projectFields = z.object({
   name: z.string().trim().min(1).max(80),
@@ -112,20 +116,34 @@ export class Projects {
       const map = await mapProject(row.path, signal);
       this.#save(id, { map, head, builtAt: Date.now(), problem: "" });
     } catch {
-      this.#save(id, { problem: "The folder could not be read." });
+      const blocked = signal.aborted && process.platform === "darwin";
+      this.#save(id, {
+        problem: blocked
+          ? "macOS does not let RightThere read this folder. Allow it in System Settings > Privacy & Security > Files and Folders."
+          : "The folder could not be read.",
+      });
     }
+  }
+
+  async #look(row: typeof projects.$inferSelect): Promise<void> {
+    const pause = row.problem ? FAILED_MS : LOOK_MS;
+    if (Date.now() - (this.#looked.get(row.id) ?? 0) < pause) return;
+    this.#looked.set(row.id, Date.now());
+    const head = await headOf(row.path, AbortSignal.timeout(BUILD_MS));
+    const old = head ? head !== row.head : Date.now() - row.builtAt > PLAIN_MS;
+    if (old) await this.refresh(row.id);
   }
 
   /** What a bot is told about its projects, made new first where there is a new commit. */
   async notes(botId: string): Promise<string> {
     const own = () => this.list().filter(({ botIds }) => botIds.includes(botId));
-    for (const row of own().slice(0, MAX_PER_BOT)) {
-      if (Date.now() - (this.#looked.get(row.id) ?? 0) < LOOK_MS) continue;
-      this.#looked.set(row.id, Date.now());
-      const head = await headOf(row.path, AbortSignal.timeout(BUILD_MS));
-      const old = head ? head !== row.head : Date.now() - row.builtAt > PLAIN_MS;
-      if (old) await this.refresh(row.id);
-    }
+    const looks = own()
+      .slice(0, MAX_PER_BOT)
+      .map((row) => this.#look(row).catch(() => {}));
+    await Promise.race([
+      Promise.all(looks),
+      new Promise((resolve) => setTimeout(resolve, WAIT_MS).unref()),
+    ]);
     return own()
       .slice(0, MAX_PER_BOT)
       .filter(({ map }) => map)

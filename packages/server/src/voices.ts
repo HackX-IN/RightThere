@@ -6,8 +6,15 @@ import { NotStartedError } from "./tool-source.ts";
 import type { Vault } from "./vault.ts";
 
 const CALL_MS = 30_000;
+/** Longer than this reads as not having heard. */
+const SOON_MS = 5_000;
+const TAMIL = /\p{Script=Tamil}/u;
 const MAX_TEXT = 1000;
 const MAX_SOUND_BYTES = 20_000_000;
+const ADDRESS = {
+  elevenlabs: "https://api.elevenlabs.io",
+  gemini: "https://generativelanguage.googleapis.com",
+};
 export const ELEVENLABS_KEY = "elevenlabs.api-key";
 
 export interface Sound {
@@ -22,6 +29,14 @@ const GEMINI_VOICES = ["Zephyr", "Puck", "Charon", "Kore", "Fenrir", "Leda", "Or
 const elevenVoices = z.object({
   voices: z.array(z.object({ voice_id: z.string(), name: z.string() })),
 });
+/** https://elevenlabs.io/docs/eleven-api/resources/errors */
+const refusal = z.object({
+  detail: z.object({
+    type: z.string().optional(),
+    code: z.string().optional(),
+    status: z.string().optional(),
+  }),
+});
 const geminiAnswer = z.object({
   steps: z.array(
     z.object({
@@ -31,14 +46,16 @@ const geminiAnswer = z.object({
   ),
 });
 
+type LocalVoice = Pick<Mouth, "ready" | "speak"> & Partial<Pick<Mouth, "keepsUp">>;
+
 /** Speaks with the voice on this computer, or with a paid one that the owner has set up. */
 export class Voices {
   readonly #vault: Vault;
   readonly #fetch: typeof fetch;
 
-  readonly #mouth: Pick<Mouth, "ready" | "speak"> | undefined;
+  readonly #mouth: LocalVoice | undefined;
 
-  constructor(vault: Vault, request: typeof fetch = fetch, mouth?: Pick<Mouth, "ready" | "speak">) {
+  constructor(vault: Vault, request: typeof fetch = fetch, mouth?: LocalVoice) {
     this.#vault = vault;
     this.#fetch = request;
     this.#mouth = mouth;
@@ -49,10 +66,63 @@ export class Voices {
     return voice.kind !== "system" || Boolean(this.#mouth?.ready());
   }
 
-  async list(kind: "elevenlabs" | "gemini"): Promise<{ id: string; name: string }[]> {
+  /** Connects to a paid voice while the bot still writes. Sends no key and no text. */
+  open(voice: Voice): void {
+    const [address] = voice.kind === "system" ? [] : [ADDRESS[voice.kind]];
+    if (!address) return;
+    const init = {
+      method: "HEAD",
+      redirect: "manual",
+      signal: AbortSignal.timeout(CALL_MS),
+    } as const;
+    // Any answer will do, and without one the sentence itself will say what is wrong.
+    void this.#fetch(address, init).then(
+      (response) => response.body?.cancel(),
+      () => {},
+    );
+  }
+
+  /**
+   * The sound of a sentence that somebody waits to hear, or nothing when it cannot be had in time. Then
+   * the page says it with a voice of the system. Never changes to a paid voice by itself.
+   */
+  async soon(
+    voice: Voice,
+    text: string,
+    signal?: AbortSignal,
+    hurry = false,
+  ): Promise<Sound | undefined> {
+    const local: Voice = { kind: "system", name: "" };
+    for (const one of voice.kind === "system" ? [voice] : [voice, local]) {
+      const isHere = this.canSpeak(one) && this.#mouth?.keepsUp?.() !== false;
+      // The voice here has no Tamil, and a paid one is not chosen for the owner.
+      if (one.kind === "system" && (!isHere || TAMIL.test(text))) return undefined;
+      const late = AbortSignal.any([AbortSignal.timeout(SOON_MS), ...(signal ? [signal] : [])]);
+      const waited = new Promise<undefined>((resolve) => {
+        if (late.aborted) resolve(undefined);
+        late.addEventListener("abort", () => resolve(undefined), { once: true });
+      });
+      // The local voice cannot be interrupted in a sentence, so it is no longer waited for.
+      const said = this.#own(one, text, late, hurry).catch(() => undefined);
+      const sound = await Promise.race([said, waited]);
+      signal?.throwIfAborted();
+      if (sound) return sound;
+    }
+    return undefined;
+  }
+
+  /** Not `speak`: that one lets a paid voice say Tamil, which the owner may not have chosen here. */
+  #own(voice: Voice, text: string, signal: AbortSignal, hurry: boolean): Promise<Sound> {
+    if (voice.kind !== "system") return this.speak(voice, text, signal);
+    if (!this.#mouth) return Promise.reject(new NotStartedError("There is no voice here."));
+    return this.#mouth.speak(voice.name, text, signal, hurry ? "hurry" : undefined);
+  }
+
+  /** With `key`, tries that one, which is not saved yet. */
+  async list(kind: "elevenlabs" | "gemini", key?: string): Promise<{ id: string; name: string }[]> {
     if (kind === "gemini") return GEMINI_VOICES.map((name) => ({ id: name, name }));
-    const answer = await this.#ask("https://api.elevenlabs.io/v2/voices?page_size=100", {
-      headers: { "xi-api-key": this.#key("elevenlabs") },
+    const answer = await this.#ask(`${ADDRESS.elevenlabs}/v2/voices?page_size=100`, {
+      headers: { "xi-api-key": key ?? this.#key("elevenlabs") },
     });
     const { voices } = elevenVoices.parse(JSON.parse(answer.toString()));
     return voices.map(({ voice_id: id, name }) => ({ id, name }));
@@ -67,20 +137,20 @@ export class Voices {
     return first && { kind: "elevenlabs", name: first.id };
   }
 
-  async speak(voice: Voice, text: string, signal?: AbortSignal): Promise<Sound> {
+  async speak(voice: Voice, text: string, signal?: AbortSignal, pace?: Pace): Promise<Sound> {
     const words = text.slice(0, MAX_TEXT);
     if (voice.kind === "system") {
       // The voice here has no Tamil, so a paid voice says it when the owner has set one up.
-      if (/\p{Script=Tamil}/u.test(words)) {
+      if (TAMIL.test(words)) {
         const paid = await this.#paid(signal);
         if (paid) return this.speak(paid, words, signal);
       }
       if (!this.#mouth) throw new NotStartedError("There is no voice on this computer.");
-      return this.#mouth.speak(voice.name, words, signal);
+      return this.#mouth.speak(voice.name, words, signal, pace);
     }
     if (voice.kind === "elevenlabs") {
       const pcm = await this.#ask(
-        `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voice.name)}?output_format=pcm_24000`,
+        `${ADDRESS.elevenlabs}/v1/text-to-speech/${encodeURIComponent(voice.name)}?output_format=pcm_24000`,
         {
           method: "POST",
           headers: {
@@ -94,7 +164,7 @@ export class Voices {
       return { pcm: pcm.subarray(0, pcm.length - (pcm.length % 2)), rate: 24_000 };
     }
     const answer = await this.#ask(
-      "https://generativelanguage.googleapis.com/v1beta/interactions",
+      `${ADDRESS.gemini}/v1beta/interactions`,
       {
         method: "POST",
         headers: { "x-goog-api-key": this.#key("gemini"), "content-type": "application/json" },
@@ -140,11 +210,30 @@ export class Voices {
       throw new NotStartedError("The voice service did not answer.");
     }
     if (response.status === 401 || response.status === 403) {
-      throw new NotStartedError("The voice service does not accept this key.");
+      throw new NotStartedError(whyRefused(body));
     }
     if (!response.ok) throw new NotStartedError(`The voice service refused (${response.status}).`);
     if (body.length > MAX_SOUND_BYTES) throw new NotStartedError("The answer is too long.");
     return body;
+  }
+}
+
+/** ElevenLabs answers 401 for a wrong key, for one that may not do this and for spent credits. */
+function whyRefused(body: Buffer): string {
+  const { data } = refusal.safeParse(parsed(body));
+  const why = [data?.detail.code, data?.detail.status, data?.detail.type].join(" ");
+  if (/permission|authorization_error/.test(why)) {
+    return "This key is limited. In ElevenLabs, allow it Text to Speech, and Voices for reading.";
+  }
+  if (/quota|credit/.test(why)) return "There are no ElevenLabs credits left for this key.";
+  return "The voice service does not accept this key.";
+}
+
+function parsed(body: Buffer): unknown {
+  try {
+    return JSON.parse(body.toString());
+  } catch {
+    return undefined;
   }
 }
 
@@ -199,6 +288,9 @@ export function speakable(text: string): string {
       .trim()
   );
 }
+
+/** "hurry" is for the first words of an answer, "relaxed" for a talk among people. */
+export type Pace = "hurry" | "relaxed";
 
 /** About this much is spoken at a time, so that the first words come soon. */
 const PIECE = 220;

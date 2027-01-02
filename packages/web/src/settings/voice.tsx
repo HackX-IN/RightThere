@@ -9,6 +9,7 @@ import { Form, FormField, FormLink, FormPart, SECRET_NOTE, SecretInput } from ".
 import { Spinner } from "../ui/spinner.tsx";
 import { SettingsGroup, SettingsListRow, SettingsRow } from "./rows.tsx";
 import { Subpage } from "./subpage.tsx";
+import { TalkSettings } from "./talk.tsx";
 
 type Kind = Bot["voice"]["kind"];
 const KIND_NAME: Record<Kind, string> = {
@@ -43,15 +44,16 @@ export function VoiceSettings({ onModels }: { onModels: () => void }) {
           icon={<AudioLines />}
           ready="Ready. Your bots speak English and Hindi on this computer. Tamil needs a Gemini or ElevenLabs key, and that text is sent to the service."
           missing={(size) =>
-            `Lets a bot speak in meetings without a key, in English and Hindi. ${size} MB from huggingface.co, once. Its licence (OpenRAIL-M) forbids harmful uses.`
+            `Lets a bot speak to you and in meetings without a key, in English and Hindi. ${size} MB from huggingface.co, once. Its licence (OpenRAIL-M) forbids harmful uses.`
           }
         />
       </SettingsGroup>
+      <TalkSettings />
       <SettingsGroup title="How your bots sound">
         {bots.data?.map((one) => (
           <SettingsListRow
             key={one.id}
-            leading={<BotAvatar look={readLook(one.avatar, one.id)} size={32} />}
+            leading={<BotAvatar look={readLook(one)} size={32} />}
             label={one.name}
             onClick={() => setChoosing(one.id)}
           >
@@ -215,7 +217,8 @@ function KeyPage({ onBack }: { onBack: () => void }) {
             aside={<FormLink href="https://elevenlabs.io">Get a key</FormLink>}
             help={
               <>
-                At ElevenLabs it is under Developers, API keys.
+                At ElevenLabs it is under Developers, API keys. A limited key needs Text to Speech,
+                and Voices for reading.
                 <br />
                 {SECRET_NOTE}
               </>
@@ -239,8 +242,8 @@ function VoicePage({ bot, onBack }: { bot: Bot; onBack: () => void }) {
   return (
     <Subpage
       title={`${bot.name}'s voice`}
-      description="A bot speaks with it in meetings."
-      leading={<BotAvatar look={readLook(bot.avatar, bot.id)} size={36} />}
+      description="A bot speaks with it in meetings, and when you talk to it."
+      leading={<BotAvatar look={readLook(bot)} size={36} />}
       onBack={onBack}
     >
       {local?.ready ? (

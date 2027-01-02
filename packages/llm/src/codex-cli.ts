@@ -1,11 +1,10 @@
 import { readdirSync } from "node:fs";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { type CliCommand, captureCli, cliEnv, findCli, startCli, stopCli } from "./cli-process.ts";
 import {
-  type Attachment,
   type Engine,
   EngineError,
   type EngineEvent,
@@ -13,9 +12,12 @@ import {
   type EngineStatus,
   isEffort,
   type ModelInfo,
+  newest,
   PDF_TYPE,
+  type ToolResult,
   type Tools,
 } from "./engine.ts";
+import { dataUrl } from "./files.ts";
 import {
   asObject,
   count,
@@ -99,6 +101,11 @@ export class CodexCliEngine implements Engine {
     }
   }
 
+  /** OpenAI's quick and cheap family. */
+  forMeetings(models: ModelInfo[]): string | undefined {
+    return newest(models, /^gpt-(\d+(?:\.\d+)?)-luna$/);
+  }
+
   async models(signal?: AbortSignal): Promise<ModelInfo[]> {
     const cli = this.#findCli();
     if (!cli) return [];
@@ -166,11 +173,15 @@ export class CodexCliEngine implements Engine {
         approvalPolicy: "never",
         baseInstructions: request.system,
         ...(tools?.specs.length && {
-          dynamicTools: tools.specs.map((spec) => ({ type: "function", ...spec })),
+          dynamicTools: tools.specs.map(({ passing: _, ...spec }) => ({
+            type: "function",
+            ...spec,
+          })),
         }),
       });
       const threadId = asObject(started.thread)?.id;
-      const images = await saveImages(request.files ?? [], codex.cwd);
+      // Inside the message and not as a path, so that no image is written to the disk.
+      const images = (request.files ?? []).map((file) => ({ type: "image", url: dataUrl(file) }));
       await codex.call("turn/start", {
         threadId,
         input: [...images, { type: "text", text: request.prompt, text_elements: [] }],
@@ -237,20 +248,6 @@ export class CodexCliEngine implements Engine {
   #env(): Record<string, string> {
     return cliEnv(this.#options.env ?? process.env, ["CODEX_HOME"]);
   }
-}
-
-/**
- * Codex takes a photo as a path. The folder goes away with the run, and the owner's own file name is
- * not used, because it could point somewhere else.
- */
-async function saveImages(files: Attachment[], folder: string) {
-  return Promise.all(
-    files.map(async ({ type, data }, index) => {
-      const path = join(folder, `image-${index + 1}.${type.replace("image/", "")}`);
-      await writeFile(path, data, { mode: 0o600, flag: "wx" });
-      return { type: "localImage", path };
-    }),
-  );
 }
 
 /** One `codex app-server` process, spoken to with JSON-RPC, one message on each line. */
@@ -414,14 +411,24 @@ class AppServer {
       return;
     }
     this.#calls++;
-    const { text, isError } = await Promise.resolve()
+    const {
+      text,
+      isError,
+      images = [],
+    } = await Promise.resolve()
       .then(() => this.answer?.(tool, input) ?? TOOL_FAILED)
-      .catch(() => TOOL_FAILED);
+      .catch((): ToolResult => TOOL_FAILED);
     this.#calls--;
     this.#wake?.();
     this.#send({
       id,
-      result: { contentItems: [{ type: "inputText", text }], success: !isError },
+      result: {
+        contentItems: [
+          { type: "inputText", text },
+          ...images.map((image) => ({ type: "inputImage", imageUrl: dataUrl(image) })),
+        ],
+        success: !isError,
+      },
     });
   }
 

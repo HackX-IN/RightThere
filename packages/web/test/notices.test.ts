@@ -169,6 +169,17 @@ describe("changes", () => {
     expect(news([asking], [thread({ asks: ["a", "b"] }, {})]).news).toHaveLength(1);
   });
 
+  it("puts the notice right when one of several actions was answered", () => {
+    const two = thread({ asks: ["a", "b"] }, {});
+    expect(news([two], [thread({ asks: ["b"] }, {})])).toEqual({
+      news: [{ type: "asks", threadId: "t", fewer: true }],
+      over: [],
+    });
+    expect(news([two], [thread({ asks: ["b", "c"] }, {})]).news).toEqual([
+      { type: "asks", threadId: "t" },
+    ]);
+  });
+
   it("takes back an action that was answered elsewhere, and a deleted chat", () => {
     expect(news([thread({ asks: ["a"] }, {})], [thread({}, {})])).toEqual({
       news: [],
@@ -207,6 +218,9 @@ describe("notices", () => {
       tool,
       input: { to: "anna@example.com", subject: "Rome" },
       status: "waiting",
+      askedAt: 0,
+      forProgram: false,
+      checked: false,
       expiresAt: 0,
     }) as Message["actions"][number];
 
@@ -299,8 +313,9 @@ describe("notices", () => {
 
 it("says what a step is about, and never Composio's session number", () => {
   const step = (source: string, input: Record<string, unknown>, result = "") =>
-    stepDetail({ source, input, result });
+    stepDetail({ source, tool: "find", input, result });
   expect(step("composio", { session_id: "onto", tools: [] })).toBe("");
+  expect(step("mail", { from: "Ana", after: "2026-12-01" })).toBe("from Ana, after 1 Dec 2026");
   expect(step("browser", { query: "node lts\nmore" })).toBe("node lts");
   expect(step("browser", { ref: "3" }, "Address: https://www.example.com/a ok")).toBe(
     "example.com/a",

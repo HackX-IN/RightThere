@@ -76,12 +76,12 @@ export const SECTIONS: Record<
   tools: {
     label: "Connectors",
     icon: Blocks,
-    description: "What your bots can use. Anything that changes something asks you first.",
+    description: "What your bots can use. They ask you before they send, delete or pay.",
   },
   voice: {
     label: "Voice",
     icon: Volume2,
-    description: "How your bots hear you and sound in meetings.",
+    description: "How you talk to your bots, and how they sound.",
   },
   meetings: {
     label: "Meetings",
@@ -109,9 +109,9 @@ export const SECTIONS: Record<
     description: "The work your bots know about.",
   },
   memory: {
-    label: "Memory",
+    label: "What they learned",
     icon: Brain,
-    description: "What your bots remember between chats.",
+    description: "What your bots remember, suggest and may do without asking. Delete anything.",
   },
   vault: {
     label: "Vault",
@@ -131,7 +131,7 @@ export const SECTIONS: Record<
   diagnostics: {
     label: "Diagnostics",
     icon: Stethoscope,
-    description: "For finding out what is wrong. It holds no messages, names or keys.",
+    description: "For finding out what is wrong or slow. It holds no messages or keys.",
   },
   about: {
     label: "About",

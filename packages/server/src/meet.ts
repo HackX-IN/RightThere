@@ -338,16 +338,16 @@ function watchCaptions(): void {
       if (text !== state.text) {
         state.text = text;
         state.since = Date.now();
-        // Told at once, not when the sentence is over: the bot has to stop talking now.
+        // Told at once, not when the sentence is over: the bot has to stop talking now, or to wait.
         const added = text.split(/\s+/).slice(state.sent);
-        if (added.length >= 2 && hooks.__botTalking?.()) hooks.__botOver(speaker, added.join(" "));
+        if (added.length >= 2) hooks.__botOver(speaker, added.join(" "));
         continue;
       }
       // A line is rewritten while somebody talks, so it is taken once it has stood still. One that
       // already ends like a sentence needs less waiting.
       const words = text.split(/\s+/);
       // A name alone is the start of something: the question usually follows in a moment.
-      const still = words.length - state.sent <= 2 ? 1_200 : /[.?!]$/.test(text) ? 600 : 1_000;
+      const still = words.length - state.sent <= 2 ? 1_200 : /[.?!]$/.test(text) ? 450 : 700;
       if (Date.now() - state.since < still || words.length === state.sent) continue;
       if (words.length > state.sent) hooks.__botSaid(speaker, words.slice(state.sent).join(" "));
       state.sent = words.length;

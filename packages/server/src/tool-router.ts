@@ -1,13 +1,18 @@
 import { ORPCError } from "@orpc/server";
-import { desc, lt } from "drizzle-orm";
+import { desc, eq, getTableColumns, lt } from "drizzle-orm";
 import { z } from "zod";
 import { ACCOUNT_ID, COMPOSIO_APPS } from "./app-catalog.ts";
+import { withoutThinking } from "./chat.ts";
 import { readComposioAnswer } from "./composio.ts";
+import { outside } from "./outside.ts";
+import { ownerRule, RULE_SYSTEM, readRule } from "./owner-rules.ts";
 import { base, id } from "./rpc.ts";
-import { auditLog } from "./schema.ts";
+import { approvals, auditLog, auditWords, bots, ownerRules } from "./schema.ts";
 import { MAX_DESCRIPTION } from "./tool-settings.ts";
 
 const AUDIT_PAGE = 100;
+const MAX_RULES = 50;
+const RULE_MS = 60_000;
 const secret = z
   .string()
   .trim()
@@ -29,6 +34,10 @@ function done({ status, result }: { status: string; result: string }): string {
 export const toolRoutes = {
   list: base.handler(({ context: { toolSettings } }) => toolSettings.list()),
   programs: base.handler(({ context: { toolSettings } }) => toolSettings.programs()),
+  /** Programs on this computer that the owner may put on a bot's list. None where bots use none. */
+  installed: base.handler(
+    async ({ context: { apps }, signal }) => (await apps?.startable(signal)) ?? [],
+  ),
   /** Takes an address or the text of an OpenAPI description. */
   readApi: base
     .input(z.object({ source: z.string().trim().min(1).max(MAX_DESCRIPTION) }))
@@ -137,13 +146,27 @@ export const approvalRoutes = {
   /** Answers only when the action has finished. The chat shows the steps in between. */
   approve: base
     .input(z.object({ id: z.uuid(), forTask: z.boolean().optional() }))
-    .handler(({ context: { chat, toolbox }, input }) => {
-      if (input.forTask) toolbox.allowForTask(input.id);
-      return chat.approve(input.id, OWNER);
+    .handler(async ({ context: { chat, toolbox }, input }) => {
+      if (input.forTask) await toolbox.allowForTask(input.id);
+      await chat.approve(input.id, OWNER);
     }),
+  /** Whether to offer that this bot need not ask for this any more. */
+  offersAlways: base
+    .input(z.object({ id: z.uuid() }))
+    .handler(({ context: { toolbox }, input }) => toolbox.offersAlways(input.id)),
+  /** From now on, for this bot only. The waiting action still needs its own answer. */
+  allowForBot: base
+    .input(z.object({ id: z.uuid() }))
+    .handler(({ context: { toolbox }, input }) => toolbox.allowForBot(input.id)),
+  allowedForBots: base.handler(({ context: { toolbox } }) => toolbox.allowedForBots()),
+  askAgainFor: base
+    .input(z.object({ botId: id, sourceId: id, tool: z.string().max(200) }))
+    .handler(({ context: { toolbox }, input }) =>
+      toolbox.askAgainFor(input.botId, input.sourceId, input.tool),
+    ),
   decline: base
     .input(z.object({ id }))
-    .handler(({ context: { chat }, input }) => chat.decline(input.id, OWNER)),
+    .handler(({ context: { chat }, input }) => void chat.decline(input.id, OWNER)),
   /** The model's plain words about a waiting action. The arguments stay the thing to read. */
   explain: base
     .input(z.object({ id: z.uuid() }))
@@ -156,13 +179,60 @@ export const approvalRoutes = {
     })),
 };
 
+const about = z.object({
+  /** Null is every bot. */
+  botId: id.nullable(),
+  text: z.string().trim().min(3).max(300),
+});
+
+export const ruleRoutes = {
+  list: base.handler(({ context: { db } }) =>
+    db.select().from(ownerRules).orderBy(ownerRules.createdAt).all(),
+  ),
+  /** What a sentence would become. Nothing is saved. */
+  draft: base.input(about).handler(async ({ context: { db, chat }, input, signal }) => {
+    const any = db.select({ id: bots.id }).from(bots).orderBy(bots.createdAt).get();
+    const botId = input.botId ?? any?.id;
+    if (!botId) throw new ORPCError("NOT_FOUND");
+    const late = AbortSignal.any([AbortSignal.timeout(RULE_MS), ...(signal ? [signal] : [])]);
+    const answer = await chat
+      .quick(botId, RULE_SYSTEM, outside("sentence", input.text), late)
+      .catch(() => {
+        throw new ORPCError("CONFLICT", { message: "The bot's model did not answer. Try again." });
+      });
+    const rule = readRule(withoutThinking(answer));
+    if (!rule) {
+      throw new ORPCError("CONFLICT", {
+        message: "This did not become a rule. Say what a bot must never do, or must ask you first.",
+      });
+    }
+    return rule;
+  }),
+  /** Only the owner's click gets here. What it says is checked again, and can only limit. */
+  add: base
+    .input(about.extend({ rule: ownerRule }))
+    .handler(({ context: { db, events }, input }) => {
+      if (db.select({ id: ownerRules.id }).from(ownerRules).all().length >= MAX_RULES) {
+        throw new ORPCError("CONFLICT", { message: `${MAX_RULES} rules are the most.` });
+      }
+      db.insert(ownerRules).values(input).run();
+      events.changed();
+    }),
+  remove: base.input(z.object({ id })).handler(({ context: { db, events }, input }) => {
+    db.delete(ownerRules).where(eq(ownerRules.id, input.id)).run();
+    events.changed();
+  }),
+};
+
 export const auditRoutes = {
   list: base
     .input(z.object({ before: z.int().positive().optional() }))
     .handler(({ context: { db }, input }) =>
       db
-        .select()
+        .select({ ...getTableColumns(auditLog), shown: approvals.input, words: auditWords.text })
         .from(auditLog)
+        .leftJoin(auditWords, eq(auditWords.auditId, auditLog.id))
+        .leftJoin(approvals, eq(approvals.id, auditLog.approvalId))
         .where(input.before ? lt(auditLog.id, input.before) : undefined)
         .orderBy(desc(auditLog.id))
         .limit(AUDIT_PAGE)

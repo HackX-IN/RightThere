@@ -1,5 +1,4 @@
 // Stands in for the real `codex` in tests. FAKE_MODE picks the behaviour.
-import { readFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 
 const mode = process.env.CODEX_HOME ?? "";
@@ -92,10 +91,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       });
     }
     if (mode === "echo") {
-      const files = params.input
-        .filter(({ type }) => type === "localImage")
-        .map(({ path }) => readFileSync(path, "utf8"));
-      text(JSON.stringify({ args, started, turn: params, files }));
+      text(JSON.stringify({ args, started, turn: params }));
     } else {
       text("You are owner@exa");
       text("mple.com, hello");
@@ -108,7 +104,9 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   if (id === 98) {
     notify("item/agentMessage/delta", {
       itemId: "b",
-      delta: `${message.result.success} ${message.result.contentItems[0].text}`,
+      delta: `${message.result.success} ${message.result.contentItems
+        .map(({ text, imageUrl }) => text ?? ` ${imageUrl}`)
+        .join("")}`,
     });
     completed({ status: "completed", error: null });
   }

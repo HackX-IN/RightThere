@@ -103,6 +103,8 @@ export async function openPage(world: Served, options: Options = {}, allowed?: R
     args: [
       "--use-fake-ui-for-media-stream",
       "--use-fake-device-for-media-stream",
+      // Without this, Chrome on a Mac cannot read the file below and hears silence.
+      ...(process.platform === "darwin" ? ["--disable-features=AudioServiceSandbox"] : []),
       `--use-file-for-fake-audio-capture=${join(inject("webDir"), VOICE_FILE)}`,
     ],
   });
@@ -141,6 +143,7 @@ export async function openApp(options: Options = {}, allowed?: RegExp) {
   const ids: Record<string, { botId: string; threadId: string }> = {};
   for (const name of options.bots ?? ["Kit"]) {
     const botId = (await world.api.bots.create({ name, engine: "claude", model: "sonnet" })).id;
+    await world.api.bots.setPermission({ id: botId, permission: "auto" });
     const threadId = (await world.api.threads.create({ title: name, botIds: [botId] })).id;
     ids[name] = { botId, threadId };
   }

@@ -10,6 +10,7 @@
     <a href="#memory">Memory and skills</a>
     <a href="#schedules">Schedules and triggers</a>
     <a href="#telegram">Telegram and voice</a>
+    <a href="#talk">Talk and screen</a>
     <a href="#meetings">Meetings</a>
     <a href="#projects">Projects</a>
     <h2>Looking after it</h2>
@@ -40,13 +41,14 @@
     <p>Apps such as Gmail, Google Calendar, Slack, Notion and GitHub connect through your own <a href="https://composio.dev">Composio</a> account, in Settings, <em>Connectors</em>. Composio is optional and has its own terms. You can also add an MCP server, a web API from its OpenAPI file, or a program on your computer. Then switch each one on for the bots that need it. See <a href="integrations.html">Integrations</a>.</p>
 
     <h2 id="approvals">Approvals</h2>
-    <p>Sending, deleting, buying, publishing, sharing and running a program ask first, showing exactly what will happen. Searching and reading run by themselves unless a bot is set to Always ask. Each bot has one of three settings:</p>
+    <p>Sending, sharing, publishing, deleting, paying and changing access or security ask first, showing exactly what will happen. Searching and reading run by themselves unless a bot is set to Always ask. Each bot has one of three settings:</p>
     <ul>
-      <li><strong>Auto:</strong> a small change runs only if a second check of the model finds that you asked for it.</li>
+      <li><strong>Auto:</strong> what you asked for runs at once, in your apps and in the programs on your computer. A second check by the model decides what is important enough to ask you about. New bots start here.</li>
       <li><strong>My rules:</strong> anything that is not reading asks, unless you allowed that tool.</li>
       <li><strong>Always ask:</strong> every tool call waits for you.</li>
     </ul>
     <p>The exceptions: a bot opens the skills you gave it and reads its own library without asking, and it may join a meeting from a link in your own message. Every tool call is written to the activity log.</p>
+    <p>RightThere looks again when you allow a change to a mail thread, a calendar event, a Drive file, a Notion page or a file on your computer. If it changed since the bot asked, nothing is done.</p>
 
     <h2 id="memory">Memory and skills</h2>
     <p>Bots remember lasting facts you tell them. Read, undo or delete them in Settings, <em>Memory</em>. A skill is a set of instructions you can give to the bots that need it.</p>
@@ -55,10 +57,19 @@
     <p>Ask a bot to do something every morning, or set it in Settings, <em>Schedules</em>. A trigger starts bots when new email arrives or a secret web address is called. Both run only while RightThere is running.</p>
 
     <h2 id="telegram">Telegram and voice</h2>
-    <p>Make a bot with Telegram's BotFather and add its token in Settings, <em>Telegram</em>. Only the people you allow can talk to it. It understands voice notes and can answer with them. In the app you can speak a message or have replies read aloud.</p>
+    <p>Make a bot with Telegram's BotFather and add its token in Settings, <em>Telegram</em>. Only the people you allow can talk to it. It understands voice notes and can answer with them. While a bot works, Telegram shows that it is thinking, then its reply as it is written. In the app you can speak a message or have replies read aloud.</p>
+
+    <h2 id="talk">Talk and screen</h2>
+    <ul>
+      <li><strong>Talk:</strong> choose keys in Settings, <em>Voice</em>. Press them in any program and speak. A pause sends, the bot answers aloud and listens again. Press the keys again to end, or say "stop" to end the task.</li>
+      <li><strong>Approve by voice:</strong> the bot reads out one action, you hold the keys and say "send it". You choose which actions this may cover.</li>
+      <li><strong>Point:</strong> ask "where is the Save button?" and the bot draws a box around it. It presses nothing.</li>
+      <li><strong>Use your programs:</strong> ask a bot to do something in a program you name. It opens it, reads it, presses and types, and you see each step. Password managers and RightThere itself stay closed to it. On a Mac, allow RightThere under Accessibility first; Settings, <em>General</em> shows what is missing.</li>
+      <li><strong>Use a window:</strong> turn it on in Settings, <em>Connectors</em>, Screen. You allow each window. Touch the mouse or keyboard to pause the bot, and press Esc twice to stop it.</li>
+    </ul>
 
     <h2 id="meetings">Meetings</h2>
-    <p>Give your bots one Google account, sign it in once, and send a bot a Google Meet link. It listens, talks and writes the notes. One bot per meeting for now, and Zoom is not supported. Tell everybody in the meeting that a bot is there.</p>
+    <p>Give your bots one Google account, sign it in once, and send a bot a Google Meet link. It listens, answers when asked, leaves when somebody there asks it to, and writes the notes. On a Claude, Codex or Gemini connection it uses a quick model of that provider in meetings. One bot per meeting for now, and Zoom is not supported. Tell everybody in the meeting that a bot is there.</p>
 
     <h2 id="projects">Projects</h2>
     <p>Add a folder in Settings, <em>Projects</em>, and your bots know its parts and what changed lately.</p>

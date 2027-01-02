@@ -3,8 +3,11 @@ import { type Attachment, type EngineRequest, PDF_TYPE } from "./engine.ts";
 
 const MAX_TITLE_CHARS = 200;
 
-export const base64 = ({ data }: Attachment): string =>
+export const base64 = ({ data }: Pick<Attachment, "data">): string =>
   Buffer.from(data.buffer, data.byteOffset, data.byteLength).toString("base64");
+
+export const dataUrl = (file: Pick<Attachment, "type" | "data">): string =>
+  `data:${file.type};base64,${base64(file)}`;
 
 /** Files as Claude takes them. They come before the text, which is where it reads them best. */
 export function claudeContent(files: Attachment[], prompt: string): Anthropic.ContentBlockParam[] {
@@ -30,7 +33,7 @@ export function openAiContent({ files, prompt }: EngineRequest): string | object
   if (!files?.length) return prompt;
   return [
     ...files.map((file) => {
-      const url = `data:${file.type};base64,${base64(file)}`;
+      const url = dataUrl(file);
       return file.type === PDF_TYPE
         ? { type: "file", file: { filename: file.name || "file.pdf", file_data: url } }
         : { type: "image_url", image_url: { url } };

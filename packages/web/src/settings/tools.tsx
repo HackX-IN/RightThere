@@ -1,12 +1,22 @@
 // Adapted from OpenMausBot (https://github.com/milind-soni/openmausbot), commit 5998f3b, Apache-2.0. Changed for RightThere; see NOTICE.
 
 import { COMPOSIO, isComposio } from "@rightthere/server/app-catalog";
+import { ruleLine } from "@rightthere/server/plain-words";
 import { useQuery } from "@tanstack/react-query";
-import { Check, ChevronRight, Code2, Globe, Plus, Search, SquareTerminal } from "lucide-react";
+import { Check, ChevronRight, Code2, Globe, Plus, Search, SquareTerminal, X } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { BotAvatar, readLook } from "../bots/avatar.tsx";
 import { readable } from "../chat/actions.tsx";
-import { api, errorText, type ToolSource, useBots, useSave, useTools } from "../lib/api.ts";
+import {
+  api,
+  type Bot,
+  errorText,
+  type ToolSource,
+  useBots,
+  useConnectedModels,
+  useSave,
+  useTools,
+} from "../lib/api.ts";
 import { AppLogo } from "../ui/app-logo.tsx";
 import { Button } from "../ui/button.tsx";
 import { ConfirmInline } from "../ui/confirm-inline.tsx";
@@ -125,6 +135,7 @@ export function ToolSettings() {
           own.
         </p>
       ) : null}
+      {query ? null : <OwnerRules />}
       {guide ? (
         <Subpage
           title={`Connect ${COMPOSIO.name}`}
@@ -300,7 +311,8 @@ function AddPage({
   const first = kind === "openapi" && !read;
   const problem = add.error ?? load.error;
   const busy = add.isPending || load.isPending;
-  const names = programs.data?.names ?? [];
+  const names = programs.data?.programs.map((one) => one.name) ?? [];
+  const program = programs.data?.programs.find((one) => one.name === target);
   return (
     <Subpage
       title={title}
@@ -396,6 +408,20 @@ function AddPage({
                 )}
               </FormField>
             )}
+            {program ? (
+              <div className="text-body-sm">
+                <p className="text-ink-secondary">This runs on your computer:</p>
+                <p className="mt-1 rounded-xl bg-ink/[0.04] p-3 font-mono text-label wrap-anywhere">
+                  {program.command}
+                </p>
+                {program.unpinned ? (
+                  <p role="alert" className="mt-1.5 text-danger">
+                    It would download the newest {program.unpinned} each time. Write the version you
+                    checked in programs.json, such as {program.unpinned}@1.2.3.
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
             {kind !== "program" ? (
               <FormField label="Key" optional help={SECRET_NOTE}>
                 {(control) => <SecretInput {...control} value={key} onValueChange={setKey} />}
@@ -435,13 +461,117 @@ const RULES = [
   { value: "off", label: "Off" },
 ] as const;
 
-/** Nothing to set up: a bot asks each time, so no list of this computer's programs is kept. */
+/** Nothing to set up: what a bot may do there is judged step by step. */
 function Programs() {
   return (
     <p className="px-4 text-body-sm text-ink-secondary">
-      A bot asks you every time it wants to look at or use an open program. Browsers, terminals,
-      password managers and system settings are never offered.
+      Name a program in the chat, and a bot on Auto opens and uses it, browsers and System Settings
+      included. It asks you before it sends, deletes or pays there, and before each change in a
+      terminal or an editor. Password managers and RightThere itself stay closed.
     </p>
+  );
+}
+
+/** What the owner forbids one bot. It only adds to what no bot may use, so there is nothing to allow. */
+function NeverUse() {
+  const bots = useBots().data ?? [];
+  const [chosen, setChosen] = useState<string | null>(null);
+  const [name, setName] = useState("");
+  const bot = bots.find(({ id }) => id === chosen) ?? bots[0];
+  const installed = useQuery({
+    queryKey: ["installed-programs"],
+    queryFn: () => api.tools.installed(),
+    staleTime: 60_000,
+    retry: false,
+  });
+  const save = useSave(
+    (programs: Bot["never"]) => api.bots.setNever({ id: bot?.id ?? "", programs }),
+    () => setName(""),
+  );
+  if (!bot) return null;
+  const wanted = name.trim();
+  const add = async () => {
+    // Its id bars it under every name, so a list that is still on its way is waited for.
+    const list = installed.data ?? (await installed.refetch()).data;
+    const known = list?.find((one) => one.name.toLowerCase() === wanted.toLowerCase());
+    if (wanted) save.mutate([...bot.never, known ?? { name: wanted }]);
+  };
+  return (
+    <SettingsGroup
+      title="Never use these programs"
+      action={
+        bots.length > 1 ? (
+          <OptionSelect
+            aria-label="Bot that may not use them"
+            size="sm"
+            className="w-36"
+            value={bot.id}
+            options={bots.map(({ id, name: label }) => ({ value: id, label }))}
+            onValueChange={setChosen}
+          />
+        ) : null
+      }
+    >
+      {bot.never.map((program) => (
+        <SettingsRow
+          key={program.name}
+          label={<span dir="auto">{program.name}</span>}
+          control={
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label={`Take ${program.name} off the list`}
+              disabled={save.isPending}
+              onClick={() => save.mutate(bot.never.filter((one) => one !== program))}
+            >
+              <X />
+            </Button>
+          }
+        />
+      ))}
+      <form
+        className="px-4 py-3"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void add();
+        }}
+      >
+        <div className="flex items-center gap-2">
+          <Input
+            aria-label="Program to add"
+            placeholder="Name of a program"
+            list="installed-programs"
+            autoComplete="off"
+            maxLength={100}
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+          />
+          <Button
+            type="submit"
+            variant="secondary"
+            size="sm"
+            aria-label="Add program"
+            disabled={!wanted || save.isPending}
+          >
+            Add
+          </Button>
+        </div>
+        <datalist id="installed-programs">
+          {installed.data?.map((program) => (
+            <option key={program.id} value={program.name} />
+          ))}
+        </datalist>
+        <p className="mt-2 text-body-sm text-pretty text-ink-secondary">
+          {bot.name} never sees or uses them, and you are not asked. Every program with this name in
+          its own name counts.
+        </p>
+        {save.error ? (
+          <p role="alert" className="mt-2 text-body-sm text-danger">
+            {errorText(save.error, "Could not save the list.")}
+          </p>
+        ) : null}
+      </form>
+    </SettingsGroup>
   );
 }
 
@@ -500,7 +630,13 @@ function SourcePage({ source, onBack }: { source: ToolSource; onBack: () => void
           {errorText(problem, "That did not work.")}
         </p>
       ) : null}
-      {source.target === "apps" && source.kind === "builtin" ? <Programs /> : null}
+      {source.target === "apps" && source.kind === "builtin" ? (
+        <>
+          <Programs />
+          <NeverUse />
+        </>
+      ) : null}
+      {source.target === "screen" && source.kind === "builtin" ? <Sees /> : null}
       <SettingsGroup>
         {source.target === "browser" && source.kind === "builtin"
           ? bots.data?.map((bot) => (
@@ -649,7 +785,7 @@ function SourcePage({ source, onBack }: { source: ToolSource; onBack: () => void
             key={bot.id}
             label={
               <span className="flex items-center gap-2">
-                <BotAvatar look={readLook(bot.avatar, bot.id)} size={26} />
+                <BotAvatar look={readLook(bot)} size={26} />
                 {bot.name}
               </span>
             }
@@ -751,11 +887,15 @@ function ToolRules({
           <SettingsGroup key={title} title={title}>
             {title === "What it can change" ? (
               <p className="px-4 py-2.5 text-body-sm text-ink-secondary">
-                These always ask you first.
+                {app === "screen"
+                  ? "These ask you first, or run in a window that you allowed for a task."
+                  : "These always ask you first."}
               </p>
             ) : (
               <p className="px-4 py-2.5 text-body-sm text-ink-secondary">
-                Searching, getting and listing run on their own, unless a bot is set to Always ask.
+                {app === "screen"
+                  ? "These only look at the window that you allowed."
+                  : "Searching, getting and listing run on their own, unless a bot is set to Always ask."}
               </p>
             )}
             {list.map((tool) => (
@@ -770,7 +910,11 @@ function ToolRules({
                     size="sm"
                     value={tool.rule}
                     options={RULES.filter(
-                      ({ value }) => value !== "allow" || (!tool.changes && app !== "apps"),
+                      ({ value }) =>
+                        value !== "allow" ||
+                        (!tool.changes &&
+                          app !== "screen" &&
+                          (app !== "apps" || tool.name === "point")),
                     )}
                     onValueChange={(rule) => onRule(tool.name, rule)}
                   />
@@ -784,6 +928,154 @@ function ToolRules({
         <p className="px-4 text-body-sm text-ink-secondary">No tool matches.</p>
       ) : null}
     </>
+  );
+}
+
+/** Limits in the owner's own words. They see what a sentence became before it counts. */
+function OwnerRules() {
+  const bots = useBots().data ?? [];
+  const rules = useQuery({ queryKey: ["rules"], queryFn: () => api.rules.list() });
+  const [text, setText] = useState("");
+  const [botId, setBotId] = useState("");
+  const wanted = { botId: botId || null, text: text.trim() };
+  const draft = useSave(() => api.rules.draft(wanted));
+  const clear = () => {
+    draft.reset();
+    setText("");
+  };
+  const add = useSave(
+    () => (draft.data ? api.rules.add({ ...wanted, rule: draft.data }) : Promise.resolve()),
+    clear,
+  );
+  const remove = useSave((id: string) => api.rules.remove({ id }));
+  if (bots.length === 0) return null;
+  const problem = draft.error ?? add.error ?? remove.error;
+  const who = (id: string | null) => bots.find((bot) => bot.id === id)?.name ?? "Every bot";
+  return (
+    <SettingsGroup
+      title="Your rules"
+      action={
+        <OptionSelect
+          aria-label="Bot that a new rule is for"
+          size="sm"
+          className="w-36"
+          value={botId}
+          options={[
+            { value: "", label: "Every bot" },
+            ...bots.map(({ id, name }) => ({ value: id, label: name })),
+          ]}
+          onValueChange={(next) => {
+            setBotId(next);
+            draft.reset();
+          }}
+        />
+      }
+    >
+      {rules.data?.map((rule) => (
+        <SettingsRow
+          key={rule.id}
+          label={<span dir="auto">{rule.text}</span>}
+          description={`${who(rule.botId)}: ${ruleLine(rule.rule)}`}
+          control={
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label={`Remove the rule ${rule.text}`}
+              disabled={remove.isPending}
+              onClick={() => remove.mutate(rule.id)}
+            >
+              <X />
+            </Button>
+          }
+        />
+      ))}
+      <form
+        className="px-4 py-3"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (wanted.text.length > 2) draft.mutate(undefined);
+        }}
+      >
+        <div className="flex items-center gap-2">
+          <Input
+            aria-label="New rule"
+            placeholder="Never email my landlord, rent@example.com"
+            autoComplete="off"
+            maxLength={300}
+            value={text}
+            onChange={(event) => {
+              setText(event.target.value);
+              draft.reset();
+            }}
+          />
+          <Button
+            type="submit"
+            variant="secondary"
+            size="sm"
+            disabled={wanted.text.length < 3 || draft.isPending}
+          >
+            {draft.isPending ? "Reading" : "Check"}
+          </Button>
+        </div>
+        {draft.data ? (
+          <div role="status" className="mt-3 rounded-xl bg-ink/[0.04] p-3 text-body-sm">
+            <p>
+              {who(wanted.botId)}: {ruleLine(draft.data)}.
+            </p>
+            <div className="mt-2 flex gap-2">
+              <Button
+                type="button"
+                size="sm"
+                disabled={add.isPending}
+                onClick={() => add.mutate(undefined)}
+              >
+                Save this rule
+              </Button>
+              <Button type="button" size="sm" variant="ghost" onClick={clear}>
+                Discard
+              </Button>
+            </div>
+          </div>
+        ) : null}
+        {problem ? (
+          <p role="alert" className="mt-2 text-body-sm text-danger">
+            {errorText(problem, "That did not work.")}
+          </p>
+        ) : null}
+        <p className="mt-2 text-body-sm text-pretty text-ink-secondary">
+          A rule can only forbid something or make a bot ask. It looks at what a tool is given, so
+          name people by the address or name used there. On web pages it knows only the names of
+          buttons and what is typed.
+        </p>
+      </form>
+    </SettingsGroup>
+  );
+}
+
+/** The bots whose model sees no pictures never get these tools, whatever the switch below says. */
+function Sees() {
+  const bots = useBots();
+  const lists = useConnectedModels();
+  const blind = (bots.data ?? []).filter(({ engine, model }) => {
+    const models = lists.find((one) => one.engine === engine)?.data;
+    const own = models?.find(({ id }) => id === model);
+    return models && !(own?.accepts?.includes("image") && own.tools.fitsScreen);
+  });
+  return (
+    <SettingsGroup>
+      <p className="px-4 py-2.5 text-body-sm text-ink-secondary">
+        Pictures of the window go to the model of the bot and are never saved. Browsers, terminals,
+        settings, password managers and password boxes are never shown or used. Move the mouse to
+        pause a bot, or press Esc twice to stop it.
+      </p>
+      {blind.length > 0 ? (
+        <p className="px-4 py-2.5 text-body-sm text-ink-secondary">
+          Not for {blind.map(({ name }) => name).join(", ")}: the model there cannot see pictures
+          from tools, or makes too many mistakes with tools, as far as we know. Pick another model
+          to use this.
+        </p>
+      ) : null}
+    </SettingsGroup>
   );
 }
 

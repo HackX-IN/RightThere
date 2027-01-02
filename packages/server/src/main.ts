@@ -15,14 +15,17 @@ import type { Duplex } from "node:stream";
 import { serve } from "@hono/node-server";
 import { eq } from "drizzle-orm";
 import { createApp } from "./app.ts";
-import { Apps } from "./apps.ts";
+import { Apps, neverOf } from "./apps.ts";
 import { BrowserTools } from "./browser.ts";
 import { BROWSER_PATH, BrowserViews } from "./browser-view.ts";
 import { Chat } from "./chat.ts";
 import { CodeRunner } from "./code-runner.ts";
+import { Control } from "./control.ts";
 import { copyDaily, openOwnData } from "./db.ts";
 import { Ears } from "./ears.ts";
 import { Events } from "./events.ts";
+import { Guide } from "./guide.ts";
+import { Hands } from "./hands.ts";
 import { LISTEN_PATH, Listening } from "./listening.ts";
 import { meetJoiner } from "./meet.ts";
 import { BotAccount } from "./meeting-account.ts";
@@ -32,6 +35,7 @@ import { Projects, projectTools } from "./projects.ts";
 import { createEngines } from "./providers.ts";
 import { Schedules, scheduleTools } from "./schedules.ts";
 import { bots } from "./schema.ts";
+import { Screen } from "./screen.ts";
 import { serverOrigin } from "./server-origin.ts";
 import { SignIns } from "./sign-in.ts";
 import { refuse } from "./socket.ts";
@@ -39,7 +43,9 @@ import { Telegram } from "./telegram.ts";
 import { addBuiltins, sourceOpener, ToolSettings } from "./tool-settings.ts";
 import { Toolbox } from "./toolbox.ts";
 import { Triggers } from "./triggers.ts";
-import { loadVaultKey, Vault } from "./vault.ts";
+import { decodeKey, Vault } from "./vault.ts";
+import { VaultLock } from "./vault-lock.ts";
+import { VoiceApprovals } from "./voice-approvals.ts";
 import { Voices } from "./voices.ts";
 
 const dataDir = resolve(process.env.RIGHTTHERE_DATA_DIR ?? join(homedir(), ".rightthere"));
@@ -70,11 +76,10 @@ let started = false;
 mkdirSync(dataDir, { recursive: true, mode: 0o700 });
 const dataFile = join(dataDir, "rightthere.db");
 const db = await openOwnData(dataFile, () => process.parentPort?.postMessage({ type: "updating" }));
-const vault = new Vault(
-  db,
-  loadVaultKey(db, { keyFile: process.env.RIGHTTHERE_VAULT_KEY_FILE, account: dataDir }),
-);
 const events = new Events();
+const keyFile = process.env.RIGHTTHERE_VAULT_KEY_FILE;
+const vault = new Vault(db, keyFile ? decodeKey(readFileSync(keyFile, "utf8")) : undefined);
+const vaultLock = keyFile ? undefined : new VaultLock({ db, vault, events }, dataDir);
 const engines = createEngines(vault);
 const signIns = new SignIns(vault);
 const browser = new BrowserTools(join(dataDir, "browser"), async (botId, query, signal) => {
@@ -82,12 +87,28 @@ const browser = new BrowserTools(join(dataDir, "browser"), async (botId, query, 
   return engines[bot?.engine ?? ""]?.search?.(query, signal);
 });
 const browserViews = new BrowserViews(browser);
-const apps = process.platform === "win32" || process.platform === "darwin" ? new Apps() : undefined;
+const nameOf = (botId: string) =>
+  db.select({ name: bots.name }).from(bots).where(eq(bots.id, botId)).get()?.name ?? "A bot";
+// Only the desktop app can draw over the screen.
+const guide = process.parentPort && new Guide(process.parentPort, nameOf);
+const apps =
+  process.platform === "win32" || process.platform === "darwin"
+    ? new Apps(undefined, undefined, (botId) => neverOf(db, botId), guide?.point, 6_000)
+    : undefined;
+const hands = new Hands();
+const control = apps && new Control(events, hands.watch);
+const screen =
+  control &&
+  new Screen({
+    ...{ apps, hands, control, nameOf, point: guide?.point },
+    askedAt: (threadId) => toolbox.askedAt(threadId),
+  });
 const builtins = {
   schedules: scheduleTools(db, () => schedules),
   browser,
   code: new CodeRunner(),
   ...(apps && { apps }),
+  ...(screen && { screen }),
   meetings: meetingTools(() => meetings),
   projects: projectTools(() => projects),
 };
@@ -95,6 +116,8 @@ const toolbox = new Toolbox(db, events, sourceOpener(vault, signIns, dataDir, bu
 const toolSettings = new ToolSettings(db, vault, toolbox, signIns, dataDir);
 await toolSettings.retireDirect();
 const chat = new Chat(db, engines, events, toolbox);
+if (control) chat.useControl(control);
+if (screen) chat.useScreen(screen);
 const schedules = new Schedules(db, chat, events);
 const projects = new Projects(db, events, dataDir);
 chat.useProjects((botId) => projects.notes(botId));
@@ -121,6 +144,7 @@ const meetings = new Meetings({
   // The desktop app keeps the computer awake meanwhile, or the meeting would be lost to sleep.
   busy: (on) => process.parentPort?.postMessage({ type: "busy", on }),
   join: meetJoiner(undefined, account),
+  thinks: true,
 });
 const addOwnTools = () => addBuiltins(db, toolbox, Object.keys(builtins));
 await addOwnTools();
@@ -147,6 +171,7 @@ const app = createApp({
   services: {
     db,
     vault,
+    ...(vaultLock && { vaultLock }),
     chat,
     events,
     engines,
@@ -158,11 +183,13 @@ const app = createApp({
     projects,
     ears,
     voices,
+    voiceApprovals: new VoiceApprovals(db, toolbox),
     mouth,
     meetings,
     browser,
     browserViews,
     ...(apps && { apps }),
+    ...(control && { control }),
     addBuiltins: addOwnTools,
     dataDir,
     reports,
@@ -191,8 +218,6 @@ process.on("unhandledRejection", (reason) => {
 });
 answer = (request) => app.fetch(request);
 started = true;
-// A server may have gained or changed tools while the app was closed. Nobody waits for this.
-void toolbox.refreshAll().then(() => toolbox.readyAccounts());
 console.log(`RightThere is running on http://127.0.0.1:${port}. Data: ${dataDir}`);
 browser
   .keepOnly(
@@ -203,14 +228,37 @@ browser
       .map((bot) => bot.id),
   )
   .catch(() => report("Browser data of a deleted bot could not be removed."));
-chat.resume();
-schedules.start();
-triggers.start();
 const stopCopies = copyDaily(db, dataFile, report);
-telegram.start();
 meetings.start();
+if (vaultLock) chat.hold();
+chat.resume();
+void (vaultLock?.open() ?? Promise.resolve()).then(startWork);
 // Only the desktop app is at the other end. It cannot trust a port that something else may hold.
 process.parentPort?.postMessage({ type: "ready", port, token });
+
+/** What may need a saved key. Without one the bots still chat, and say what they cannot reach. */
+function startWork(): void {
+  if (closing) return;
+  chat.release();
+  schedules.start();
+  triggers.start();
+  const connect = () => {
+    telegram.start();
+    // A server may have gained or changed tools while the app was closed. Nobody waits for this.
+    void toolbox.refreshAll().then(() => toolbox.readyAccounts());
+  };
+  if (!vaultLock || vaultLock.state === "open") {
+    connect();
+    return;
+  }
+  // The owner may say yes later.
+  const timer = setInterval(() => {
+    if (vaultLock.state !== "open" && !closing) return;
+    clearInterval(timer);
+    if (!closing) connect();
+  }, 1_000);
+  timer.unref();
+}
 
 let closing = false;
 async function close(): Promise<void> {
@@ -234,6 +282,7 @@ process.once("SIGINT", close);
 process.once("SIGTERM", close);
 // The desktop app asks what is due before it quits, and then says to close.
 process.parentPort?.on("message", ({ data }) => {
+  if (guide?.heard(data)) return;
   if (data === "due") {
     process.parentPort?.postMessage({ type: "due", due: schedules.nextDue() });
   } else void close().finally(() => process.exit(0));

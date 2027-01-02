@@ -6,13 +6,15 @@ import {
   meetingNotice,
   type Notice,
   type NoticeTarget,
+  pausedNotice,
+  questionNotice,
   replyNotice,
   telegramNotice,
 } from "../notices/compose.ts";
 import { facePicture } from "../notices/face.tsx";
 import { changes, type News, type World } from "../notices/watch.ts";
 import type { Meeting } from "../settings/meetings.tsx";
-import { api, type Bot, type Thread } from "./api.ts";
+import { api, type Bot, type Thread, useControl, useQuestions } from "./api.ts";
 import { desktop } from "./desktop.ts";
 import { preference } from "./preferences.ts";
 import { remind } from "./sound.ts";
@@ -49,6 +51,8 @@ export function useNotices(facts: Facts): void {
   const { threads, meetings, looking } = facts;
   const telegram = useQuery({ queryKey: ["telegram"], queryFn: () => api.telegram.state() });
   const lines = telegram.data?.connections;
+  const control = useControl().data;
+  const questions = useQuestions().data;
   const latest = useRef(facts);
   latest.current = facts;
   const before = useRef<World>({});
@@ -60,12 +64,14 @@ export function useNotices(facts: Facts): void {
       threads: threads ?? before.current.threads,
       meetings: meetings ?? before.current.meetings,
       telegram: lines ?? before.current.telegram,
+      control,
+      questions: questions ?? before.current.questions,
     };
     const { news, over } = changes(before.current, now);
     before.current = now;
     for (const key of over) teller.current?.clear(key);
     if (news.length > 0) void teller.current?.tell(news);
-  }, [threads, meetings, lines]);
+  }, [threads, meetings, lines, control, questions]);
 
   const { thread, meeting, settings } = looking;
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs again when the owner looks elsewhere.
@@ -102,18 +108,23 @@ class Teller {
         void remind(item.messageId).catch(() => undefined);
       }
       if (!notice || preference(`tell-${notice.kind}`) === "off") continue;
+      const fewer = item?.type === "asks" && item.fewer;
+      // Only puts right what is still shown. The owner was told already.
+      if (fewer && !this.#told.has(notice.key)) continue;
       if (isHere() && isSeen(notice, this.#facts.current.looking)) {
         if (notice.threadId) this.#since.delete(notice.threadId);
         continue;
       }
       this.#show(notice);
-      told = true;
+      told ||= !fewer;
     }
     if (told) chime();
   }
 
   async #compose(news: News): Promise<Notice | undefined> {
     const { threads = [], meetings = [], bots } = this.#facts.current;
+    if (news.type === "paused") return pausedNotice(news.control, bots);
+    if (news.type === "question") return questionNotice(news.question);
     if (news.type === "telegram") return telegramNotice(news.line);
     if (news.type === "meeting") return meetingNotice(news.meeting, bots);
     if (news.type === "reply" && !this.#since.has(news.threadId)) {

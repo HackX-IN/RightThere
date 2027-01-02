@@ -10,6 +10,8 @@ import {
   uniqueIndex,
 } from "drizzle-orm/sqlite-core";
 import { DOCUMENT_TYPES } from "./extract.ts";
+import type { OwnerRule } from "./owner-rules.ts";
+import type { NeverProgram } from "./programs.ts";
 
 const now = sql`(unixepoch() * 1000)`;
 const createdAt = () => integer().notNull().default(now);
@@ -32,11 +34,18 @@ export const bots = sqliteTable("bots", {
   model: text().notNull(),
   /** How hard the model thinks. null leaves it to the provider. */
   effort: text(),
-  /** "ask": every tool call waits for the owner, whatever the rule of the tool says. */
+  /** Another model of the same provider, for the steps in a window that the owner allowed. */
+  screenModel: text(),
+  /**
+   * "smart": only what is important waits for the owner (decision 94). "auto": the rules of the tools.
+   * "ask": every tool call waits. New bots get "smart" when they are made.
+   */
   permission: text({ enum: ["ask", "auto", "smart"] })
     .notNull()
     .default("auto"),
   voice: text({ mode: "json" }).$type<Voice>().notNull().default({ kind: "system", name: "" }),
+  /** Programs that it may never look at or use. It only adds to what no bot may use. */
+  never: text({ mode: "json" }).$type<NeverProgram[]>().notNull().default([]),
   createdAt: createdAt(),
 });
 
@@ -67,6 +76,10 @@ export const threadBots = sqliteTable(
   (table) => [primaryKey({ columns: [table.threadId, table.botId] })],
 );
 
+/**
+ * Migration 0021 keeps `messages_fts`, a word index of the texts, with triggers on this table. A
+ * migration that builds this table anew has to make the triggers again.
+ */
 export const messages = sqliteTable(
   "messages",
   {
@@ -84,7 +97,7 @@ export const messages = sqliteTable(
     status: text({ enum: ["queued", "running", "done", "failed", "stopped"] }).notNull(),
     error: text(),
     /** What started it. A reply goes back the same way. */
-    via: text({ enum: ["app", "schedule", "trigger", "telegram", "call", "meeting"] })
+    via: text({ enum: ["app", "schedule", "trigger", "telegram", "call", "meeting", "voice"] })
       .notNull()
       .default("app"),
     /** What a trigger brought: an email or a webhook's body. It is not the owner's words. */
@@ -212,6 +225,32 @@ export const botSkills = sqliteTable(
   (table) => [primaryKey({ columns: [table.botId, table.skillId] })],
 );
 
+/**
+ * A skill, or a change to one, that a bot suggests. It does nothing until the owner saves it. A
+ * settled one stays without its text, so that the same reply is not offered again.
+ */
+export const skillDrafts = sqliteTable(
+  "skill_drafts",
+  {
+    id: id(),
+    botId: text()
+      .notNull()
+      .references(() => bots.id, { onDelete: "cascade" }),
+    /** The reply it comes from. */
+    messageId: integer()
+      .notNull()
+      .references(() => messages.id, { onDelete: "cascade" }),
+    /** The skill it would change. Without one it is new. */
+    skillId: text().references(() => skills.id, { onDelete: "cascade" }),
+    name: text().notNull(),
+    description: text().notNull(),
+    body: text().notNull(),
+    settled: integer({ mode: "boolean" }).notNull().default(false),
+    createdAt: createdAt(),
+  },
+  (table) => [index("skill_drafts_message").on(table.messageId)],
+);
+
 /** Documents that the owner gave a bot. Only their words are kept. */
 export const botDocuments = sqliteTable(
   "bot_documents",
@@ -304,6 +343,8 @@ export const botToolSources = sqliteTable(
     sourceId: text()
       .notNull()
       .references(() => toolSources.id, { onDelete: "cascade" }),
+    /** Tools that only this bot may use without asking, each with the fingerprint it had then. */
+    allowed: text({ mode: "json" }).$type<Record<string, string>>().notNull().default({}),
   },
   (table) => [primaryKey({ columns: [table.botId, table.sourceId] })],
 );
@@ -332,6 +373,8 @@ export const approvals = sqliteTable(
       .notNull()
       .default("waiting"),
     result: text().notNull().default(""),
+    /** What the things it acts on looked like when it was asked. Null: that could not be seen. */
+    seen: text({ mode: "json" }).$type<Record<string, string>>(),
     expiresAt: integer().notNull(),
     createdAt: createdAt(),
   },
@@ -342,7 +385,23 @@ export const approvals = sqliteTable(
   ],
 );
 
-/** What bots did or tried to do. It holds no arguments and no content, and outlives its chat. */
+/** Limits in the owner's own words. Without a bot, a rule is for all of them. */
+export const ownerRules = sqliteTable(
+  "owner_rules",
+  {
+    id: id(),
+    botId: text().references(() => bots.id, { onDelete: "cascade" }),
+    text: text().notNull(),
+    rule: text({ mode: "json" }).$type<OwnerRule>().notNull(),
+    createdAt: createdAt(),
+  },
+  (table) => [index("owner_rules_bot").on(table.botId)],
+);
+
+/**
+ * What bots did or tried to do. It holds no arguments and no content, and outlives its chat. What a
+ * card said is in the approval it points to, and is gone when the owner deletes the chat.
+ */
 export const auditLog = sqliteTable(
   "audit_log",
   {
@@ -357,8 +416,26 @@ export const auditLog = sqliteTable(
     /** Who decided: a rule, or the owner and where they answered. */
     by: text().notNull(),
     result: text({ enum: ["none", "started", "done", "failed", "unknown"] }).notNull(),
+    approvalId: text().references(() => approvals.id, { onDelete: "set null" }),
+    /** Of what the owner answered: the same action always has the same one. */
+    hash: text(),
   },
-  (table) => [index("audit_log_at").on(table.at)],
+  (table) => [index("audit_log_at").on(table.at), index("audit_log_approval").on(table.approvalId)],
+);
+
+/** What an action was asked to do, for the owner to check. It goes with the chat, unlike the log. */
+export const auditWords = sqliteTable(
+  "audit_words",
+  {
+    auditId: integer()
+      .primaryKey()
+      .references(() => auditLog.id, { onDelete: "cascade" }),
+    messageId: integer()
+      .notNull()
+      .references(() => messages.id, { onDelete: "cascade" }),
+    text: text().notNull(),
+  },
+  (table) => [index("audit_words_message").on(table.messageId)],
 );
 
 export type ScheduleRule =

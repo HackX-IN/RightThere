@@ -1,4 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
+import { runCalls } from "./calls.ts";
 import {
   type Accepts,
   type Engine,
@@ -7,10 +8,11 @@ import {
   type EngineRequest,
   type EngineStatus,
   type ModelInfo,
+  type ToolSpec,
 } from "./engine.ts";
-import { claudeContent } from "./files.ts";
+import { base64, claudeContent } from "./files.ts";
 import { httpError } from "./openai-api.ts";
-import { CUT_OFF, MAX_ROUNDS, PARAGRAPH } from "./parse.ts";
+import { CUT_OFF, MAX_ROUNDS, NO_ANSWER, PARAGRAPH } from "./parse.ts";
 
 const CHECK_TIMEOUT_MS = 15_000;
 const DEFAULT_IDLE_TIMEOUT_MS = 120_000;
@@ -68,30 +70,44 @@ export class AnthropicApiEngine implements Engine {
     const messages: Anthropic.MessageParam[] = [
       { role: "user", content: files ? claudeContent(files, request.prompt) : request.prompt },
     ];
+    const letGo = tools && lettingGo(tools.specs);
+    let withFiles = files !== undefined;
     const total = { inputTokens: 0, outputTokens: 0 };
     let wrote = false;
     try {
       const client = this.#client();
       for (let round = 0; round < MAX_ROUNDS; round++) {
         restartTimer();
-        const stream = client.messages.stream(
-          {
-            model: request.model,
-            max_tokens: MAX_TOKENS,
-            system: request.system,
-            messages,
-            // Later rounds send the same start again, which the cache makes cheap.
-            ...(tools && {
-              cache_control: { type: "ephemeral" as const },
-              tools: tools.specs.map(({ name, description, inputSchema }) => ({
-                name,
-                description,
-                input_schema: { ...inputSchema, type: "object" as const },
-              })),
-            }),
-          },
-          { signal: signal ? AbortSignal.any([signal, idle.signal]) : idle.signal },
-        );
+        const body = {
+          model: request.model,
+          max_tokens: MAX_TOKENS,
+          // The tools and the instructions are the same for the next reply too, so they are kept apart
+          // from what changes. Anthropic ignores the mark when they are too short to keep.
+          ...(request.system && {
+            system: [
+              {
+                type: "text" as const,
+                text: request.system,
+                cache_control: { type: "ephemeral" as const },
+              },
+            ],
+          }),
+          messages,
+          // Later rounds send the same start again, which the cache makes cheap.
+          ...(tools && {
+            cache_control: { type: "ephemeral" as const },
+            tools: tools.specs.map(({ name, description, inputSchema }) => ({
+              name,
+              description,
+              input_schema: { ...inputSchema, type: "object" as const },
+            })),
+          }),
+          ...(letGo && { context_management: letGo }),
+        };
+        const stream = client.messages.stream(body, {
+          signal: signal ? AbortSignal.any([signal, idle.signal]) : idle.signal,
+          ...(letGo && { headers: { "anthropic-beta": "context-management-2025-06-27" } }),
+        });
         for await (const event of stream) {
           restartTimer();
           if (event.type === "content_block_start" && event.content_block.type === "text") {
@@ -121,24 +137,38 @@ export class AnthropicApiEngine implements Engine {
         }
         clearTimeout(timer);
         const results: Anthropic.ToolResultBlockParam[] = [];
-        for (const block of content) {
-          if (block.type !== "tool_use") continue;
-          signal?.throwIfAborted();
-          const { text, isError = false } = await tools.call(block.name, block.input);
+        const blocks = content.filter((block) => block.type === "tool_use");
+        const answers = await runCalls(tools, blocks, signal);
+        for (const [at, { text, isError = false, images = [] }] of answers.entries()) {
+          withFiles ||= images.length > 0;
           results.push({
             type: "tool_result",
-            tool_use_id: block.id,
-            content: text,
+            tool_use_id: blocks[at]?.id ?? "",
+            // Never taken out again in a later round: the newer models tie their thinking to the exact
+            // messages before it and refuse a changed history.
+            content: images.length
+              ? [
+                  { type: "text", text },
+                  ...images.map((image) => ({
+                    type: "image" as const,
+                    source: {
+                      type: "base64" as const,
+                      media_type: image.type,
+                      data: base64(image),
+                    },
+                  })),
+                ]
+              : text,
             is_error: isError,
           });
         }
         messages.push({ role: "assistant", content }, { role: "user", content: results });
       }
-      throw new EngineError("failed", "The bot used tools without coming to an answer.", true);
+      throw new EngineError("failed", NO_ANSWER, true);
     } catch (error) {
       signal?.throwIfAborted();
       if (idle.signal.aborted) throw new EngineError("timeout", "Anthropic stopped responding.");
-      throw toEngineError(error, files !== undefined);
+      throw toEngineError(error, withFiles);
     } finally {
       clearTimeout(timer);
     }
@@ -156,6 +186,27 @@ export class AnthropicApiEngine implements Engine {
       ...(this.#options.fetch && { fetch: this.#options.fetch }),
     });
   }
+}
+
+/** So many results of tools like a screenshot stay in the model's context. */
+const KEPT_PASSING = 3;
+
+/**
+ * Asks Anthropic to leave older pictures out. We must not do it ourselves: the newer models refuse a
+ * history that was changed on the way.
+ */
+function lettingGo(specs: ToolSpec[]) {
+  if (!specs.some(({ passing }) => passing)) return undefined;
+  const count = { type: "tool_uses" as const, value: KEPT_PASSING };
+  const others = specs.filter(({ passing }) => !passing).map(({ name }) => name);
+  return {
+    edits: [
+      {
+        type: "clear_tool_uses_20250919" as const,
+        ...{ trigger: count, keep: count, exclude_tools: others },
+      },
+    ],
+  };
 }
 
 /** Every Claude model that is still served takes both, so a missing answer means yes. */

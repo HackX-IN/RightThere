@@ -1,6 +1,8 @@
 import { readFile } from "node:fs/promises";
 import { expect, it } from "vitest";
-import { log, openApp, openSettings, say } from "./world.ts";
+import { addBuiltins } from "../../server/src/tool-settings.ts";
+import type { LockState } from "../../server/src/vault-lock.ts";
+import { log, mailbox, openApp, openSettings, say } from "./world.ts";
 
 it("every page of the settings opens without an error", async () => {
   const { page } = await openApp();
@@ -33,7 +35,7 @@ it("the owner adds and removes a memory, and the bot knows it in between", async
     .click();
   await panel.getByText("Drinks tea, never coffee").waitFor();
   await say(page, "Order me a drink");
-  await expect.poll(() => engine.requests.at(-1)?.system).toContain("Drinks tea, never coffee");
+  await expect.poll(() => engine.requests.at(-1)?.prompt).toContain("Drinks tea, never coffee");
   await panel.getByRole("button", { name: "Forget: Drinks tea, never coffee" }).click();
   await expect.poll(() => panel.getByText("Drinks tea, never coffee").count()).toBe(0);
   expect(await api.memories.list({ botId: ids.Kit?.botId ?? "" })).toEqual([]);
@@ -316,4 +318,91 @@ it("a trigger watches a web page, after it was told which one", async () => {
     kind: "page",
     query: "https://shop.example/bike",
   });
+});
+
+it("a model that failed the tool tests is marked before the owner picks it", async () => {
+  const { page } = await openApp();
+  const note = "Unreliable with tools: passed 3 of 11 tool tests on 2026-12-30";
+  await page.route("**/rpc/engines/models", async (route) => {
+    const response = await route.fetch();
+    const answer = await response.json();
+    const haiku = answer.json.find(({ id }: { id: string }) => id === "haiku");
+    haiku.tools = { text: note, warns: true };
+    await route.fulfill({ response, json: answer });
+  });
+  await page.reload();
+  await page.getByRole("button", { name: "Model: Sonnet 5.5" }).click();
+  const marked = page.getByRole("menuitem", { name: /Haiku 5\.5/ });
+  await marked.waitFor();
+  expect(await marked.getByLabel(note).count()).toBe(1);
+  const sonnet = page.getByRole("menuitem", { name: /Sonnet 5\.5/ });
+  expect(await sonnet.getAttribute("title")).toContain("Not measured with tools yet");
+  expect(await sonnet.getByLabel(/Unreliable/).count()).toBe(0);
+  if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
+});
+
+it("the owner says which programs one bot may never use", async () => {
+  const askApps = async () => ({ programs: [{ name: "Calculator", id: "calc!App" }] });
+  const { page, api, db, toolbox } = await openApp({
+    bots: ["Kit", "Ada"],
+    source: { ...mailbox(), list: async () => [] },
+    parts: { askApps },
+  });
+  await addBuiltins(db, toolbox, ["apps"]);
+  const settings = await openSettings(page, "Connectors");
+  await settings.getByRole("button", { name: "Manage Programs" }).click();
+  const box = page.getByRole("combobox", { name: "Program to add" });
+  await box.fill("calculator");
+  await box.press("Enter");
+  const remove = page.getByRole("button", { name: "Take Calculator off the list" });
+  await remove.waitFor();
+  const never = async () =>
+    Object.fromEntries((await api.bots.list()).map((bot) => [bot.name, bot.never]));
+  expect(await never()).toEqual({ Kit: [{ name: "Calculator", id: "calc!App" }], Ada: [] });
+  await page.getByRole("combobox", { name: "Bot that may not use them" }).click();
+  await page.getByRole("option", { name: "Ada" }).click();
+  await expect.poll(() => remove.count()).toBe(0);
+  await page.getByRole("combobox", { name: "Bot that may not use them" }).click();
+  await page.getByRole("option", { name: "Kit" }).click();
+  await remove.click();
+  await expect.poll(never).toEqual({ Kit: [], Ada: [] });
+});
+
+it("the owner's sentence becomes a rule only after they read it and save it", async () => {
+  const { page, api } = await openApp({
+    reply: async function* () {
+      yield '{"limit":"never","does":["send"],"words":["rent@example.com"]}';
+    },
+  });
+  const dialog = await openSettings(page, "Connectors");
+  const field = dialog.getByRole("textbox", { name: "New rule" });
+  await field.fill("Never email my landlord");
+  await dialog.getByRole("button", { name: "Check" }).click();
+  await dialog.getByText("Never allow sending that mentions “rent@example.com”").waitFor();
+  expect(await api.rules.list()).toEqual([]);
+  // Other words are another rule, so the old answer goes.
+  await field.fill("Never email my landlord!");
+  await expect.poll(() => dialog.getByRole("button", { name: "Save this rule" }).count()).toBe(0);
+  await dialog.getByRole("button", { name: "Check" }).click();
+  await dialog.getByRole("button", { name: "Save this rule" }).click();
+  await dialog.getByRole("button", { name: "Remove the rule Never email my landlord!" }).click();
+  await expect.poll(() => api.rules.list()).toEqual([]);
+});
+
+it("the app is usable while the keychain waits for the owner, and can ask again", async () => {
+  const lock = { state: "asking" as LockState, open: async () => {} };
+  const { page, events } = await openApp({ parts: { vaultLock: lock } });
+  const show = (state: LockState) => {
+    lock.state = state;
+    events.changed();
+  };
+  await page.getByText("Your computer is asking you something").waitFor();
+  expect(await page.getByRole("button", { name: "Ask again" }).count()).toBe(0);
+  await say(page, "Are you there?");
+  await log(page).getByText("Hello from the bot.").first().waitFor();
+
+  show("refused");
+  lock.open = async () => show("open");
+  await page.getByRole("button", { name: "Ask again" }).click();
+  await expect.poll(() => page.getByText("Your saved keys are locked").count()).toBe(0);
 });

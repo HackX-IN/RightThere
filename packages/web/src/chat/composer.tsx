@@ -1,4 +1,5 @@
 // Adapted from Rakazo (https://github.com/elie222/rakazo), commit a167bc0, and OpenMausBot (https://github.com/milind-soni/openmausbot), commit 5998f3b, both Apache-2.0. Changed for RightThere; see NOTICE.
+
 import { ArrowUp, Mic, Square } from "lucide-react";
 import {
   type RefObject,
@@ -27,13 +28,17 @@ import {
   useAccepts,
 } from "./attachments.ts";
 import { CameraDialog } from "./camera.tsx";
+import { ControlBar } from "./control-bar.tsx";
 import { DropZone } from "./drop-zone.tsx";
 import { insertMention, mentionQuery } from "./mentions.ts";
 import { linksIn, withAddresses } from "./paste-links.ts";
+import { QuestionBar } from "./question-bar.tsx";
 import { VoiceBar } from "./voice-bar.tsx";
 
 const TEXT = "whitespace-pre-wrap break-words px-0.5 py-0.5 text-body-lg";
 const MAX_CHARS = 32_000;
+/** Long enough that looking through chats sets off nothing. */
+const READ_AFTER_MS = 1_500;
 const draftKey = (threadId: string) => `draft:${threadId}`;
 
 export function Composer({
@@ -65,7 +70,19 @@ export function Composer({
     if (matchMedia("(pointer: fine)").matches) input.current?.focus({ preventScroll: true });
   }, []);
 
+  // A model on the owner's own computer reads slowly, so it starts when they stay in a chat.
+  useEffect(() => {
+    const timer = setTimeout(
+      () => void api.messages.prepare({ threadId: thread.id }).catch(() => {}),
+      READ_AFTER_MS,
+    );
+    return () => clearTimeout(timer);
+  }, [thread.id]);
+
   const update = (text: string) => {
+    if (draft === "" && text !== "") {
+      api.messages.prepare({ threadId: thread.id, typing: true }).catch(() => {});
+    }
     setDraft(text);
     sessionStorage.setItem(draftKey(thread.id), text);
   };
@@ -249,6 +266,8 @@ export function Composer({
       className="relative z-30 mx-auto w-full max-w-[45rem] min-w-0 border-0 px-4 pt-0 pb-3.5 max-[52rem]:max-w-none"
     >
       {dropping ? <div aria-hidden="true" className="drop-wash" /> : null}
+      <ControlBar />
+      <QuestionBar threadId={thread.id} />
       <ApprovalBar key={waiting[0]?.id} waiting={waiting} />
       {fileProblem ? (
         <p role="alert" className="mb-2 px-1 text-body-sm text-ink-secondary">
@@ -280,7 +299,7 @@ export function Composer({
               onClick={() => pick(bot)}
               className={`flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-start text-body ${index === current ? "bg-menu-hover" : ""}`}
             >
-              <BotAvatar look={readLook(bot.avatar, bot.id)} size={22} />
+              <BotAvatar look={readLook(bot)} size={22} />
               <span className="truncate font-medium">{bot.name}</span>
             </button>
           ))}

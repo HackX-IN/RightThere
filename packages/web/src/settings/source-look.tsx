@@ -9,6 +9,7 @@ import {
   FolderGit2,
   Globe,
   type LucideIcon,
+  MousePointer2,
   MousePointerClick,
   SquareTerminal,
   Video,
@@ -35,6 +36,12 @@ export const BUILTIN: Record<string, { label: string; about: string; icon: Lucid
     label: "Programs",
     about: "Reads and uses the programs you choose on this computer. Every click asks you first.",
     icon: MousePointerClick,
+  },
+  screen: {
+    label: "Screen",
+    about:
+      "Lets a bot see one window and use it with the mouse and keyboard, when nothing else can do the task. It asks you for each window.",
+    icon: MousePointer2,
   },
   code: {
     label: "Code runner",

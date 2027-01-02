@@ -2,8 +2,10 @@
 import { useState } from "react";
 import { BotAvatar, COLORS, KINDS } from "../bots/avatar.tsx";
 import { CreateBotDialog } from "../bots/create-bot-dialog.tsx";
+import { READY_BOTS } from "../bots/ready-bots.ts";
 import { useEngines } from "../lib/api.ts";
 import { EngineRows } from "../settings/engines.tsx";
+import { MacAccessGroup } from "../settings/mac-access.tsx";
 import { Button } from "../ui/button.tsx";
 import { openThread } from "./route.ts";
 import { Welcome } from "./welcome.tsx";
@@ -35,6 +37,9 @@ export function Onboarding() {
         <div className="mt-6">
           <EngineRows short />
         </div>
+        <div className="mt-6 empty:hidden">
+          <MacAccessGroup onlyMissing />
+        </div>
         <div className="mt-6">
           <Button size="lg" className="w-full" disabled={!ready} onClick={() => setCreating(true)}>
             Create your first bot
@@ -42,7 +47,11 @@ export function Onboarding() {
         </div>
       </div>
       {creating ? (
-        <CreateBotDialog onCancel={() => setCreating(false)} onCreated={openThread} />
+        <CreateBotDialog
+          ready={READY_BOTS[0]}
+          onCancel={() => setCreating(false)}
+          onCreated={openThread}
+        />
       ) : null}
     </Welcome>
   );

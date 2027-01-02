@@ -1,5 +1,6 @@
 // Adapted from OpenMausBot (https://github.com/milind-soni/openmausbot), commit 5998f3b, Apache-2.0. Changed for RightThere; see NOTICE.
 import { COMPOSIO, composioActions, isComposio } from "@rightthere/server/app-catalog";
+import { actionLine } from "@rightthere/server/plain-words";
 import { useQuery } from "@tanstack/react-query";
 import {
   Check,
@@ -21,7 +22,8 @@ import {
   useRef,
   useState,
 } from "react";
-import { api, errorText, type Message, useSave, useTools } from "../lib/api.ts";
+import { api, errorText, type Message, useBots, useSave, useTools } from "../lib/api.ts";
+import { providerName } from "../lib/providers.ts";
 import { ruleText } from "../lib/rule.ts";
 import { clock } from "../lib/time.ts";
 import { composioWords } from "../notices/words.ts";
@@ -52,6 +54,24 @@ const DEEDS: Record<string, string> = {
   "apps open": "open a program",
   "apps click": "press something in a program",
   "apps fill": "type into a program",
+  "apps point": "show you where something is",
+  "screen use_window": "see and use a window",
+  "screen point": "show you where something is",
+  "screen screenshot": "look at the window",
+  "screen zoom": "look closer at the window",
+  "screen left_click": "click in the window",
+  "screen right_click": "right-click in the window",
+  "screen middle_click": "middle-click in the window",
+  "screen double_click": "double-click in the window",
+  "screen triple_click": "triple-click in the window",
+  "screen left_click_drag": "drag in the window",
+  "screen mouse_move": "move the mouse",
+  "screen scroll": "scroll the window",
+  "screen type": "type into the window",
+  "screen key": "press a key in the window",
+  "screen hold_key": "hold a key in the window",
+  "screen wait": "wait for the window",
+  "screen cursor_position": "see where the mouse is",
   "browser download": "save a file from the page",
   "browser upload": "add a saved file to the page",
   "schedules add": "add a schedule",
@@ -91,8 +111,78 @@ const DEEDS: Record<string, string> = {
   "calendar update_event": "change an event in your calendar",
   "calendar delete_event": "delete an event from your calendar",
 };
+/** So many steps are named in one line. The details have them all. */
+const MAX_STEPS_SHOWN = 4;
+/** Names the program and the button, so that nobody has to open the details to know what is asked. */
+function programWords(
+  tool: string,
+  { program, name, title, address, steps }: Record<string, unknown>,
+): string | undefined {
+  const shown = (value: unknown) =>
+    typeof value === "string" && value.trim()
+      ? `“${value.length > 60 ? `${value.slice(0, 60)}…` : value}”`
+      : undefined;
+  if (tool === "open" && shown(program)) {
+    return shown(address)
+      ? `open ${shown(address)} in ${shown(program)}`
+      : `open ${shown(program)}`;
+  }
+  if (tool === "windows" && shown(program)) return `find the window of ${shown(program)}`;
+  if (tool === "read" && shown(title)) return `read the window ${shown(title)}`;
+  if (tool === "click" && shown(name) && shown(title))
+    return `press ${shown(name)} in ${shown(title)}`;
+  if (tool === "steps" && Array.isArray(steps) && shown(title)) {
+    const all = steps.flatMap(({ name: part, text }) =>
+      text === undefined
+        ? [shown(part) ? `press ${shown(part)}` : "press a button"]
+        : [`type into ${shown(part) ?? "a box"}`],
+    );
+    const rest = all.length - MAX_STEPS_SHOWN;
+    const most = all.slice(0, MAX_STEPS_SHOWN).join(", ");
+    return `${most}${rest > 0 ? ` and ${rest} more` : ""} in ${shown(title)}`;
+  }
+  if (tool === "fill" && shown(title)) return `type into ${shown(title)}`;
+  return undefined;
+}
+
 export const deed = (source: string, tool: string, input: Record<string, unknown> = {}) =>
-  composioWords(tool, input) ?? DEEDS[`${source} ${tool}`] ?? readable(tool);
+  (source === "apps" ? programWords(tool, input) : undefined) ??
+  composioWords(tool, input) ??
+  DEEDS[`${source} ${tool}`] ??
+  readable(tool);
+
+/** More than this are folded into one line, because a task in a program takes dozens. */
+const MAX_SHOWN = 3;
+
+function AutoSteps({ steps }: { steps: Message["steps"] }) {
+  const rows = steps.map((step, index) => (
+    <p
+      // biome-ignore lint/suspicious/noArrayIndexKey: steps are only ever added at the end.
+      key={index}
+      className="mt-1.5 flex h-8 w-fit max-w-full items-center gap-2 rounded-full bg-ink/[0.035] px-3 text-body-sm text-ink-secondary shadow-[inset_0_0_0_0.5px_var(--hairline)]"
+    >
+      <Zap aria-hidden="true" className="size-3.5 shrink-0" />
+      <span className="truncate">
+        {deed(step.source, step.tool, step.input).replace(/^./, (letter) => letter.toUpperCase())}
+      </span>
+      <span className="shrink-0 text-ink-tertiary">
+        {step.status === "done" ? "Done on Auto" : "Auto tried. It did not work"}
+      </span>
+    </p>
+  ));
+  if (steps.length <= MAX_SHOWN) return rows;
+  const failed = steps.filter(({ status }) => status !== "done").length;
+  return (
+    <details className="group/auto mt-1.5 max-w-full text-body-sm text-ink-secondary">
+      <summary className="flex h-8 w-fit cursor-pointer list-none items-center gap-2 rounded-full bg-ink/[0.035] px-3 shadow-[inset_0_0_0_0.5px_var(--hairline)]">
+        <Zap aria-hidden="true" className="size-3.5 shrink-0" />
+        {steps.length} steps done on Auto{failed > 0 ? `, ${failed} did not work` : ""}
+        <ChevronDown aria-hidden="true" className="size-3.5 group-open/auto:rotate-180" />
+      </summary>
+      <div className="max-h-64 overflow-y-auto">{rows}</div>
+    </details>
+  );
+}
 
 const isMoment = (value: unknown): value is string =>
   typeof value === "string" && /^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(value);
@@ -129,7 +219,10 @@ function Value({ name, value }: { name: string; value: unknown }): ReactNode {
   ));
 }
 
-const LABELS: Record<string, string> = { rule: "When", task: "What it does", url: "Link" };
+const LABELS: Record<string, string> = {
+  ...{ rule: "When", task: "What it does", url: "Link" },
+  ...{ target: "On", element: "It says", window: "Window", coordinate: "Place" },
+};
 
 /** Short enough to sit beside its name. */
 const brief = (value: unknown) =>
@@ -286,25 +379,7 @@ export function Actions({ message }: { message: Message }) {
           You have answered since this was written.
         </p>
       ) : null}
-      {message.steps
-        .filter((step) => step.auto)
-        .map((step, index) => (
-          <p
-            // biome-ignore lint/suspicious/noArrayIndexKey: steps are only ever added at the end.
-            key={index}
-            className="mt-1.5 flex h-8 w-fit max-w-full items-center gap-2 rounded-full bg-ink/[0.035] px-3 text-body-sm text-ink-secondary shadow-[inset_0_0_0_0.5px_var(--hairline)]"
-          >
-            <Zap aria-hidden="true" className="size-3.5 shrink-0" />
-            <span className="truncate">
-              {deed(step.source, step.tool, step.input).replace(/^./, (letter) =>
-                letter.toUpperCase(),
-              )}
-            </span>
-            <span className="shrink-0 text-ink-tertiary">
-              {step.status === "done" ? "Done on Auto" : "Auto tried. It did not work"}
-            </span>
-          </p>
-        ))}
+      <AutoSteps steps={message.steps.filter((step) => step.auto)} />
       {rows}
       {settled
         .filter(({ status }) => status === "expired")
@@ -334,7 +409,9 @@ export function useWaiting(threadId: string) {
     return message.actions.flatMap((action) => {
       const step = (steps.get(message.authorName) ?? 0) + 1;
       steps.set(message.authorName, step);
-      return action.status === "waiting" ? [{ ...action, bot: message.authorName, step }] : [];
+      return action.status === "waiting"
+        ? [{ ...action, bot: message.authorName, botId: message.botId, step }]
+        : [];
     });
   });
 }
@@ -362,7 +439,11 @@ const RISKS = {
   lasting: "This may not be something you can take back.",
 };
 /** Said instead of the line above: these reach further than one app's own tool does. */
-const PROGRAM = "Works in a program on your computer, as you. Check which one first.";
+const PROGRAM =
+  "“Allow for this task” lets it go on in this program until you write again. Sending, deleting and buying still ask you.";
+const STEP = "Works in a program on your computer, as you. This step asks on its own.";
+const WINDOW =
+  "It uses your mouse and keyboard in this window only, for up to 60 steps or 15 minutes. Touch either to pause it.";
 const SCHEDULE = "Schedules run only while RightThere is open.";
 
 /** "in 25 minutes", or the day and time for one that waits longer. */
@@ -375,6 +456,18 @@ function until(moment: number): string {
       ? ""
       : `${later.toLocaleDateString(undefined, { weekday: "short" })} `;
   return `${day}${clock(moment)}`;
+}
+
+/** An answer after this long may be to something that is no longer true. */
+const OLD_MS = 10 * 60_000;
+
+/** "12 minutes ago". Undefined for one that has only just been asked. */
+export function askedAgo(moment: number, now = Date.now()): string | undefined {
+  const minutes = Math.floor((now - moment) / 60_000);
+  if (minutes < 1) return undefined;
+  if (minutes < 60) return `${minutes} ${minutes === 1 ? "minute" : "minutes"} ago`;
+  const hours = Math.floor(minutes / 60);
+  return `${hours} ${hours === 1 ? "hour" : "hours"} ago`;
 }
 
 export function riskOf(source: string, tool: string, harmless: boolean): keyof typeof RISKS {
@@ -412,6 +505,7 @@ export function ApprovalBar({ waiting }: { waiting: ReturnType<typeof useWaiting
     card.current?.focus();
   }, [action?.id]);
   const tools = useTools();
+  const bots = useBots();
   const approve = useSave((id: string) => api.approvals.approve({ id }));
   const forTask = useSave((id: string) => api.approvals.approve({ id, forTask: true }));
   const decline = useSave((id: string) => api.approvals.decline({ id }));
@@ -427,6 +521,15 @@ export function ApprovalBar({ waiting }: { waiting: ReturnType<typeof useWaiting
     await api.tools.setRule({ id: source.id, tool: action.tool, rule: "allow" });
     await api.approvals.approve({ id });
   });
+  const often = useQuery({
+    queryKey: ["offers-always", action?.id],
+    queryFn: () => api.approvals.offersAlways({ id: action?.id ?? "" }),
+    enabled: !!action,
+  });
+  const forBot = useSave(async (id: string) => {
+    await api.approvals.allowForBot({ id });
+    await api.approvals.approve({ id });
+  });
   if (!action) return null;
   // A tool that changes things always asks, so this is not offered for it.
   const harmless = source?.tools.find(({ name }) => name === action.tool)?.changes === false;
@@ -435,13 +538,24 @@ export function ApprovalBar({ waiting }: { waiting: ReturnType<typeof useWaiting
     ? inside.every(({ reads }) => reads)
       ? "look"
       : riskOf(action.source, inside.map(({ name }) => name).join(" "), false)
-    : riskOf(action.source, action.tool, harmless);
-  const program = action.source === "apps";
+    : riskOf(action.source, `${action.tool} ${action.input.target ?? ""}`, harmless);
+  const program = action.source === "apps" || action.source === "screen";
+  const apps = action.forProgram;
+  const window = action.source === "screen" && action.tool === "use_window";
+  const engine = bots.data?.find(({ id }) => id === action.botId)?.engine;
   const code = !!source && isComposio(source) && COMPOSIO.code.test(action.tool);
   const RiskIcon =
     program || risk === "lasting" ? TriangleAlert : risk === "look" ? Eye : PencilLine;
-  const busy = approve.isPending || forTask.isPending || decline.isPending || always.isPending;
-  const problem = approve.error ?? forTask.error ?? decline.error ?? always.error;
+  const ago = askedAgo(action.askedAt);
+  // Our own tools look at the window or the page again before they act.
+  const isOld = Date.now() - action.askedAt > OLD_MS && source?.kind !== "builtin";
+  const busy =
+    approve.isPending ||
+    forTask.isPending ||
+    decline.isPending ||
+    always.isPending ||
+    forBot.isPending;
+  const problem = approve.error ?? forTask.error ?? decline.error ?? always.error ?? forBot.error;
   return (
     <section
       aria-label="Waiting for your approval"
@@ -475,12 +589,19 @@ export function ApprovalBar({ waiting }: { waiting: ReturnType<typeof useWaiting
         </span>
         <span className="min-w-0 flex-1">
           <span className="block text-body-lg leading-snug font-semibold wrap-anywhere">
-            {action.bot} wants to {deed(action.source, action.tool, action.input)}
+            {window
+              ? `Let ${action.bot} use “${action.input.title}” for this task?`
+              : `${action.bot} wants to ${deed(action.source, action.tool, action.input)}`}
           </span>
           <span className="mt-0.5 flex flex-wrap items-center gap-x-3 text-label text-ink-tertiary">
             <span>{source ? sourceLabel(source) : readable(action.source)}</span>
             {action.step > 1 ? <span>Step {action.step} of this task</span> : null}
             {waiting.length > 1 ? <span>1 of {waiting.length}</span> : null}
+            {ago ? (
+              <span>
+                Asked <time dateTime={new Date(action.askedAt).toISOString()}>{ago}</time>
+              </span>
+            ) : null}
             <span className="flex items-center gap-1">
               <Clock aria-hidden="true" className="size-3" />
               <span>
@@ -505,7 +626,16 @@ export function ApprovalBar({ waiting }: { waiting: ReturnType<typeof useWaiting
       ) : null}
       {open ? (
         <Whole>
-          <Input input={action.input} />
+          {program || Object.keys(action.input).length === 0 ? null : (
+            <p dir="auto" className="mb-2 font-medium wrap-anywhere">
+              {actionLine(action.source, action.tool, action.input)}
+            </p>
+          )}
+          <Input
+            input={
+              window ? { reason: action.input.reason, program: action.input.program } : action.input
+            }
+          />
         </Whole>
       ) : null}
       <div
@@ -513,7 +643,21 @@ export function ApprovalBar({ waiting }: { waiting: ReturnType<typeof useWaiting
       >
         <RiskIcon aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
         <div>
-          <p>{program ? PROGRAM : RISKS[risk]}</p>
+          <p>{window ? WINDOW : apps ? PROGRAM : program ? STEP : RISKS[risk]}</p>
+          {isOld && risk !== "look" ? (
+            <p>
+              {action.checked
+                ? "If what this is about changed since the bot asked, nothing is done and the bot looks again."
+                : "This has waited a while, and RightThere cannot tell whether anything changed since."}
+            </p>
+          ) : null}
+          {window ? (
+            <p className="text-ink-secondary">
+              Pictures of this window go to the model behind{" "}
+              {engine ? providerName(engine) : "this bot"} and are never saved. Sending, deleting
+              and buying still ask you, and so does whatever has no readable name.
+            </p>
+          ) : null}
           {code ? (
             <p className="text-ink-secondary">
               Code can send or delete in your connected apps. Allowing it for this task runs more
@@ -525,6 +669,21 @@ export function ApprovalBar({ waiting }: { waiting: ReturnType<typeof useWaiting
           ) : null}
         </div>
       </div>
+      {often.data ? (
+        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 px-1 text-body-sm">
+          <p>You allowed this three times. Stop asking {action.bot} for it?</p>
+          <Button
+            data-answer
+            variant="link"
+            className="h-auto rounded-sm p-0 text-body-sm"
+            disabled={busy || !settled}
+            title="You can take it back under Settings, What they learned."
+            onClick={() => forBot.mutate(action.id)}
+          >
+            Allow this for {action.bot}
+          </Button>
+        </div>
+      ) : null}
       {problem ? (
         <p role="alert" className="mt-2 text-body-sm text-danger">
           {errorText(problem, "Could not do that.")}
@@ -574,7 +733,7 @@ export function ApprovalBar({ waiting }: { waiting: ReturnType<typeof useWaiting
               Allow code for this task
             </Button>
           ) : null}
-          {risk === "look" && !inside ? (
+          {risk === "look" && !inside && !program ? (
             <Button
               data-answer
               variant="outline"
@@ -584,10 +743,25 @@ export function ApprovalBar({ waiting }: { waiting: ReturnType<typeof useWaiting
               Allow for this task
             </Button>
           ) : null}
-          <Button data-answer disabled={busy || !settled} onClick={() => approve.mutate(action.id)}>
+          <Button
+            data-answer
+            variant={window || apps ? "outline" : "default"}
+            disabled={busy || !settled}
+            onClick={() => approve.mutate(action.id)}
+          >
             <Check aria-hidden="true" />
-            Allow once
+            {window ? "Ask for every action" : "Allow once"}
           </Button>
+          {window || apps ? (
+            <Button
+              data-answer
+              disabled={busy || !settled}
+              onClick={() => forTask.mutate(action.id)}
+            >
+              <Check aria-hidden="true" />
+              Allow for this task
+            </Button>
+          ) : null}
         </div>
       </div>
     </section>

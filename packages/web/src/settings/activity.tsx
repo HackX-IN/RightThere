@@ -1,7 +1,7 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { ShieldCheck } from "lucide-react";
 import { useState } from "react";
-import { deed, readable } from "../chat/actions.tsx";
+import { deed, Input, readable } from "../chat/actions.tsx";
 import { api } from "../lib/api.ts";
 import { separatorTime } from "../lib/time.ts";
 import { Button } from "../ui/button.tsx";
@@ -12,12 +12,12 @@ import { SettingsCard, SettingsGroup, SettingsRow } from "./rows.tsx";
 type Entry = Awaited<ReturnType<typeof api.audit.list>>[number];
 
 const DECISIONS: Record<Entry["decision"], string> = {
-  allowed: "Allowed by your rule",
+  allowed: "Allowed",
   auto: "Auto allowed it",
   asked: "Asked you",
   approved: "You approved",
   declined: "You declined",
-  blocked: "Blocked",
+  blocked: "Refused",
 };
 const RESULTS: Record<Entry["result"], { text: string; dot: string } | null> = {
   none: null,
@@ -25,6 +25,14 @@ const RESULTS: Record<Entry["result"], { text: string; dot: string } | null> = {
   done: { text: "Done", dot: "bg-success" },
   failed: { text: "Failed", dot: "bg-danger" },
   unknown: { text: "May have happened", dot: "bg-warning" },
+};
+
+const decided = ({ decision, by }: Entry) => {
+  if (decision === "allowed" && /^owner, .*(for this task|the window)$/.test(by)) {
+    return "You allowed it for this task";
+  }
+  if (by === "owner, who gave the link") return "You gave the link";
+  return `${DECISIONS[decision]}${/^owner, (in|by) /.test(by) ? by.slice("owner,".length) : ""}`;
 };
 
 export function ActivityLog({ of = "" }: { of?: string }) {
@@ -78,7 +86,27 @@ export function ActivityLog({ of = "" }: { of?: string }) {
             <li key={entry.id}>
               <SettingsRow
                 label={`${entry.bot}: ${deed(entry.source, entry.tool)}`}
-                description={`${readable(entry.source).replace(/^./, (letter) => letter.toUpperCase())} · ${DECISIONS[entry.decision]} · ${separatorTime(entry.at)}`}
+                description={
+                  <>
+                    {`${readable(entry.source).replace(/^./, (letter) => letter.toUpperCase())} · ${decided(entry)} · ${separatorTime(entry.at)}`}
+                    {entry.words ? (
+                      <span dir="auto" className="block wrap-anywhere text-ink">
+                        {entry.words}
+                      </span>
+                    ) : null}
+                    {entry.shown ? (
+                      <details className="mt-1">
+                        <summary className="cursor-pointer text-label">What you were shown</summary>
+                        <div className="mt-1.5 text-body-sm text-ink">
+                          <Input input={entry.shown} />
+                          <p className="mt-1.5 font-mono text-label text-ink-tertiary wrap-anywhere">
+                            SHA-256 {entry.hash}
+                          </p>
+                        </div>
+                      </details>
+                    ) : null}
+                  </>
+                }
                 control={
                   result ? (
                     <span className="flex items-center gap-2 text-body-sm text-ink-secondary">

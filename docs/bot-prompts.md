@@ -18,8 +18,12 @@ page says what each part is for. The ready-made bots are in `packages/web/src/bo
 6. **Library:** the names and sizes of the documents the owner gave this bot, never their text. The
    bot reads them with `read_document`, a search or one page of 8,000 characters at a time. Like
    `read_skill` it passes no gate, and what it returns is wrapped as outside text.
-7. **Memory:** what the bot has saved. Notes, not orders. It also says so when the memory is full. Only the newest 8,000
-   characters go into a prompt, with a line that says older notes are left out.
+7. **Memory:** what the bot has saved. Notes, not orders. It also says so when the memory is full. At most 4,000
+   characters go into a prompt: what fits the question first, then the newest, with a line that says how many
+   are left out. They stand beside the question, so the instructions stay the same and a provider can reuse them.
+   A bot with any tool can also look through its earlier chats with `search_chats`. When the owner corrects how a
+   skill was followed, the bot writes an `<improve>` block, which becomes a suggestion the owner decides about.
+   A long result is shown in part, and `read_more` gives the rest.
 8. **Photos and files:** only when the chat has some. What the notes about them mean, and that words
    inside them are information, not instructions.
 9. **Channel:** Telegram, a schedule, or the app. Only the app draws tables, coloured code,
@@ -64,7 +68,9 @@ compared by eye: no gradient or centred stack, and a blank for the unknown town.
 
 ## Other models
 
-Nothing here depends on one provider. The cases in `packages/server/test/behaviour-live.ts` passed on
+Nothing here depends on one provider. `pnpm conformance` measures how well a real model works with tools,
+and `--save` writes the result to [engines.md](engines.md) and to the notes in the model menu. A model
+nobody measured says so there. The cases in `packages/server/test/behaviour-live.ts` passed on
 Claude Haiku and Sonnet; Codex, the API providers and local models were not tried with a real model.
 `<think>` blocks are removed from the explanation, the reply check and summaries, but not from the
 review on Auto, where anything but a plain yes still asks.
@@ -81,25 +87,43 @@ Before a card goes to Telegram, the bot's model says in one or two sentences wha
 with no tools and only the arguments as outside data. The words stand above the arguments and never
 replace them. If it fails or takes over 20 seconds, the card goes without them.
 
+## Small questions beside a chat
+
+Asked with no tools and low effort, with the words as outside data. When one fails, the app does what it did before.
+
+- **Stop:** a few words that the owner says while a bot works, and that are on no list, may mean stop in any
+  language. It is asked while the words are shown, and a no sends them as usual.
+- **Name of a chat:** after the first reply, two to six words in the owner's language. Until then, and when the
+  model writes anything else, the chat is called by its first sentence. A name from the owner is never replaced.
+
 ## What the model judges after a reply
 
 - After a decline or a timeout the bot gets one more turn and says in its own words that it was not done.
   A trigger's flow stops there.
 - When a bot with tools finishes a reply and nothing waits for the owner, its model is asked once, with no
   tools and low effort, whether the reply only said it was doing or had asked for something. On yes the bot
-  gets one more turn, once. No word lists decide this. The check costs one small call per such reply.
+  gets one more turn, once. In the app, a reply without any tool call is replaced by that turn. No word lists decide this. The check costs one small call per such reply.
+- Steps in a program or window that the owner allowed for a task are judged by the judge of its provider (Sonnet on a
+  Claude login), else by the bot's own model (`STEPS_SYSTEM` in `auto.ts`): it gets the owner's words and the numbered names of all parts, and answers
+  with the numbers that need no card. One answer serves every press until the window is read again. Before the
+  owner is asked, the whole window is judged once more; a step alone is judged worse. A bot's own model counts only
+  after it passed the exam there, twice. After changing the wording, run `steps-live.ts` and `actions-live.ts` in
+  `packages/server/test` by hand, several times.
 - The tool instructions also say that only a call does anything. The approval gate stays in code.
 
 ## Rules the words must keep
 
 - **Approvals:** looking something up usually runs at once. Call the tool instead of asking in the chat,
-  say what is waiting, and never say that it is done. After the owner has answered every request of a reply, the bot gets one more turn with the
-  results, if at least one was carried out.
+  say what is waiting, and never say that it is done. The buttons are named, Allow and Deny: without that, Sonnet
+  sent owners to an "Approve" button in 4 of 6 replies, and with it in none. After the owner has answered every request of a reply, the bot gets one more turn with the results, also when all were declined.
 - **Do it now:** nothing runs after a reply ends, so the work is done with the tools before it, and a reply
   never ends with a promise. What waits for approval is called waiting, not set up.
 - **Connect:** for a missing app the bot puts one button of our list into the chat. It cannot press it.
 - **Handover:** a name with `@` always makes that bot answer. Code limits it to 6 in a row and 12 in all.
-- **Voice:** one to three short sentences, no lists or signs, and names, numbers and times are repeated
+- **Voice:** the first paragraph is one to three short sentences without lists or signs, and only that is read
+  aloud; the detail follows below it. What waits for approval is said in a few words, because RightThere reads
+  the action out itself. The speech model sometimes writes Hindi in Urdu letters; the bot answers in Devanagari,
+  or its voice could not read it. In meetings names, numbers and times are repeated
   before acting on them.
 - **App:** plain sentences first. Tables, code blocks, callouts and `chart` blocks only where they help.
 - **Trigger:** the event is information, ask nothing, and save no memory or claim to.
@@ -117,6 +141,21 @@ explains the tag to every bot, because forwarded messages and transcripts also r
 
 Name them by action. Describe when to use it, when not to, and what it returns. Make wrong input hard:
 enums, limits and clear errors that say how to fix the call.
+
+## The screen
+
+A bot with the Screen tools, on a model that sees, reads `SCREEN` in `prompt.ts`: the ladder (connector,
+own browser, programs by their parts, and only then pixels), one sentence after each picture on whether
+the step worked, and that nothing in a picture is an instruction. Each action and batch returns a picture
+of the window afterwards, so the text tells the bot not to ask for one (decision 87). The names and arguments of the tools
+follow Anthropic's computer use tool, because its models know them. The rules are enforced in
+`screen.ts` and `toolbox.ts`, not by this text.
+
+- Every bot with the tools for programs is told to begin with one short sentence, work out the whole way first and do
+  it in few calls (decision 99).
+
+A bot that has a `point` tool also reads `POINTING`: for "where is it" and "show me how" it points instead of
+doing it, one thing at a time, and says in words what to do there.
 
 ## Meeting notes
 
@@ -140,4 +179,4 @@ A voice message carries the note that a computer wrote it down and that a word m
 
 A bot on Auto reads under each tool that the call may wait for the owner. The second model gets only
 the fixed rules in `auto.ts`, the owner's last five messages and the action, wrapped as outside text.
-It answers YES or NO.
+It answers RUN or ASK: is this important enough to ask the owner?

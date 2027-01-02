@@ -80,6 +80,7 @@ it("does nothing until the owner approves, then does it once and tells the bot",
     expect.any(String),
     // Approved, so it may take longer than a look.
     true,
+    threadId,
   );
   expect(engine.requests.at(-1)?.prompt).toContain("It worked.");
   await expect(api.approvals.approve({ id })).rejects.toThrow("no longer waiting");
@@ -127,37 +128,54 @@ it("still reports the result when something else was said before the owner answe
   expect(after).toContain("The owner has answered.");
 });
 
-it("gives a bot one more turn when it says it asked and did not", async () => {
-  const server = start(
-    async function* () {
-      yield "I have asked for your approval.";
-    },
-    ":memory:",
-    undefined,
-    async () => ({
-      list: async () => [MAIL],
-      call: async () => ({ text: "" }),
-      close: async () => {},
-    }),
-  );
-  const { api, engine, settled } = server;
-  const botId = await server.addBot("Kit");
-  const { id } = await api.tools.add({ name: "mail", kind: "mcp", target: "https://mail.example" });
-  await api.tools.refresh({ id });
-  await api.tools.setBot({ id, botId, on: true });
-  const thread = await api.threads.create({ title: "Kit", botIds: [botId] });
-  engine.unsaid = () => "yes";
-  await api.messages.send({ threadId: thread.id, text: "Send it" });
-  await expect.poll(() => engine.requests.length).toBe(2);
-  await settled(thread.id);
-  expect(engine.checks[0]?.prompt).toContain("I have asked for your approval.");
-  expect(engine.checks[0]?.effort).toBe("low");
-  expect(engine.requests[1]?.prompt).toContain("No request is open");
-  // The app's record stands next to the claim.
-  expect(engine.requests[1]?.prompt).toContain("No tool was called in this reply");
-  // Once only: the second reply is not checked again.
-  expect(engine.checks).toHaveLength(1);
-});
+it.each([
+  ["app", 1],
+  ["telegram", 2],
+] as const)(
+  "gives a bot one more turn when it says it asked and did not, in %s",
+  async (via, shown) => {
+    const server = start(
+      async function* () {
+        yield "I have asked for your approval.";
+      },
+      ":memory:",
+      undefined,
+      async () => ({
+        list: async () => [MAIL],
+        call: async () => ({ text: "" }),
+        close: async () => {},
+      }),
+    );
+    const { api, engine, settled } = server;
+    const botId = await server.addBot("Kit");
+    const { id } = await api.tools.add({
+      name: "mail",
+      kind: "mcp",
+      target: "https://mail.example",
+    });
+    await api.tools.refresh({ id });
+    await api.tools.setBot({ id, botId, on: true });
+    const thread = await api.threads.create({ title: "Kit", botIds: [botId] });
+    engine.unsaid = () => "yes";
+    server.chat.send(thread.id, "Send it", via);
+    await expect.poll(() => engine.requests.length).toBe(2);
+    await settled(thread.id);
+    expect(engine.checks[0]?.prompt).toContain("I have asked for your approval.");
+    expect(engine.checks[0]?.effort).toBe("low");
+    expect(engine.requests[1]?.prompt).toContain("No request is open");
+    const replies = (await api.messages.list({ threadId: thread.id })).messages.filter(
+      ({ author }) => author === "bot",
+    );
+    // In the app the new reply takes the place of the wrong one. Telegram has already sent it, so
+    // there the app's record stands next to the claim.
+    expect(replies).toHaveLength(shown);
+    expect(engine.requests[1]?.prompt.includes("No tool was called in this reply")).toBe(
+      shown === 2,
+    );
+    // Once only: the second reply is not checked again.
+    expect(engine.checks).toHaveLength(1);
+  },
+);
 
 it("does not ask again when the owner answered before the reply was finished", async () => {
   let release = () => {};
@@ -398,6 +416,7 @@ it("shows the owner what is hidden in an action, but runs it unchanged", async (
     expect.any(AbortSignal),
     expect.anything(),
     true,
+    expect.any(String),
   );
 });
 
@@ -491,7 +510,12 @@ describe("an app with very many tools", () => {
 
   it("shows the model two tools in place of sixty, and finds the right one", async () => {
     await shelf(async (tools) => {
-      expect(tools.specs.map(({ name }) => name)).toEqual(["find_tools", "use_tool"]);
+      expect(tools.specs.map(({ name }) => name)).toEqual([
+        "find_tools",
+        "use_tool",
+        "search_chats",
+        "read_more",
+      ]);
       const found = await tools.call("find_tools", { query: "customer invoices" });
       expect(found.text).toContain("mail_thing_7");
       expect((await tools.call("find_tools", { query: "zebra" })).isError).toBe(true);
@@ -808,4 +832,85 @@ it("answers the accounts from what it heard last, and says when they changed", a
     expect(JSON.stringify(await api.tools.composioAccounts({ id }))).toContain("ca_two"),
   );
   vi.useRealTimers();
+});
+
+it("does nothing but look while the owner can still take spoken words back", async () => {
+  const world = await setup("mark", { to: "a" });
+  const { api, engine, source, offered, threadId, id } = world;
+  offered.push({ ...LOOK, name: "mark", description: "Marks." });
+  await api.tools.refresh({ id });
+  await api.tools.setRule({ id, tool: "mark", rule: "allow" });
+
+  await api.voice.ask({ threadId, text: "Mark it" });
+  await vi.waitFor(() => expect(engine.requests).toHaveLength(1));
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  expect(source.call).not.toHaveBeenCalled();
+  await api.voice.stop({ threadId });
+  await world.settled(threadId);
+  expect(source.call).not.toHaveBeenCalled();
+
+  const took: number[] = [];
+  engine.script = async function* ({ tools }) {
+    for (const name of ["mail_look", "mail_mark"]) {
+      const from = Date.now();
+      await tools?.call(name, { to: "a" });
+      took.push(Date.now() - from);
+    }
+    yield "Done.";
+  };
+  await api.voice.ask({ threadId, text: "Mark it" });
+  await world.settled(threadId);
+  expect(took[0]).toBeLessThan(500);
+  expect(took[1]).toBeGreaterThan(2_500);
+  expect(vi.mocked(source.call).mock.calls.map(([name]) => name)).toEqual(["look", "mark"]);
+}, 10_000);
+
+it("readies exactly the reply that spoken words will ask for", async () => {
+  const { api, engine, threadId } = await setup("look", { to: "a" });
+  const prepare = vi.fn();
+  Object.assign(engine, { prepare });
+  await api.voice.prepare({ threadId });
+  await api.voice.ask({ threadId, text: "What is next?" });
+  await vi.waitFor(() => expect(engine.requests).toHaveLength(1));
+  const same = ({ model, effort, system, tools }: (typeof engine.requests)[number]) => ({
+    ...{ model, effort, system, specs: tools?.specs },
+  });
+  expect(same(prepare.mock.calls[0]?.[0])).toEqual(same(engine.requests[0] as never));
+  expect((await api.messages.list({ threadId })).messages).toHaveLength(2);
+});
+
+it("gets ready while the owner types, and on their own model server as soon as the chat is open", async () => {
+  const { api, engine, threadId } = await setup("look", { to: "a" });
+  const prepare = vi.fn();
+  Object.assign(engine, { prepare });
+  await api.messages.prepare({ threadId });
+  expect(prepare).not.toHaveBeenCalled();
+  await api.messages.prepare({ threadId, typing: true });
+  expect(prepare).toHaveBeenCalledOnce();
+  Object.assign(engine, { readsAhead: true });
+  await api.messages.prepare({ threadId });
+  expect(prepare).toHaveBeenCalledTimes(2);
+  await api.messages.send({ threadId, text: "What is next?" });
+  await vi.waitFor(() => expect(engine.requests.length).toBeGreaterThan(0));
+  const same = ({ model, effort, system, tools }: (typeof engine.requests)[number]) => ({
+    ...{ model, effort, system, specs: tools?.specs },
+  });
+  expect(same(prepare.mock.calls[0]?.[0])).toEqual(same(engine.requests[0] as never));
+});
+
+it("lets a model think least for spoken words, unless the owner chose how long", async () => {
+  const { api, engine, threadId, botId } = await setup("look", { to: "a" });
+  const said = async (text: string, spoken = true) => {
+    const count = engine.requests.length;
+    if (spoken) await api.voice.ask({ threadId, text });
+    else await api.messages.send({ threadId, text });
+    const is = ({ prompt }: { prompt: string }) => prompt.includes(text);
+    await vi.waitFor(() => expect(engine.requests.slice(count).some(is)).toBe(true));
+    const { effort, hurry } = engine.requests.slice(count).find(is) ?? {};
+    return [effort, hurry];
+  };
+  expect(await said("Written", false)).toEqual([undefined, undefined]);
+  expect(await said("Aloud")).toEqual(["low", true]);
+  await api.bots.update({ id: botId, effort: "high" });
+  expect(await said("Once more")).toEqual(["high", false]);
 });

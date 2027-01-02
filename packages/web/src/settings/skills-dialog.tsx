@@ -1,8 +1,16 @@
 // Adapted from Rakazo (https://github.com/elie222/rakazo), commit a167bc0, and OpenMausBot (https://github.com/milind-soni/openmausbot), commit 5998f3b, both Apache-2.0. Changed for RightThere; see NOTICE.
-import { ChevronRight, Plus, ScrollText, Search, XIcon } from "lucide-react";
+import { ChevronRight, Plus, ScrollText, Search, Sparkles, XIcon } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import { Markdown } from "../chat/markdown.tsx";
-import { api, errorText, type Skill, useSave, useSkills } from "../lib/api.ts";
+import {
+  api,
+  errorText,
+  type Skill,
+  type SkillDraft,
+  useSave,
+  useSkillDrafts,
+  useSkills,
+} from "../lib/api.ts";
 import { desktop } from "../lib/desktop.ts";
 import { NAME } from "../lib/names.ts";
 import { READY_SKILLS, type ReadySkill } from "../skills/ready-skills.ts";
@@ -23,9 +31,19 @@ import { Textarea } from "../ui/textarea.tsx";
 import { IconTile } from "./rows.tsx";
 import { Subpage, SubpageHost } from "./subpage.tsx";
 
-export function SkillsDialog({ onClose }: { onClose: () => void }) {
+export function SkillsDialog({
+  draftId,
+  onClose,
+}: {
+  /** A suggestion to open at once. */
+  draftId?: string | undefined;
+  onClose: () => void;
+}) {
   const skills = useSkills();
+  const drafts = useSkillDrafts();
   const [editing, setEditing] = useState<Skill | "new" | null>(null);
+  const [reviewing, setReviewing] = useState(draftId ?? null);
+  const draft = drafts.data?.find(({ id }) => id === reviewing);
   const [reading, setReading] = useState<ReadySkill | null>(null);
   const [query, setQuery] = useState("");
   const needle = query.trim().toLowerCase();
@@ -44,7 +62,7 @@ export function SkillsDialog({ onClose }: { onClose: () => void }) {
   const [host, setHost] = useState<HTMLElement | null>(null);
   const back = useRef<(() => void) | null>(null);
   const subpages = useMemo(() => ({ host, back }), [host]);
-  const paged = editing !== null || reading !== null;
+  const paged = editing !== null || reading !== null || draft !== undefined;
   return (
     <Dialog
       open
@@ -105,6 +123,15 @@ export function SkillsDialog({ onClose }: { onClose: () => void }) {
                 onBack={() => setEditing(null)}
               />
             ) : null}
+            {draft ? (
+              <SkillPage
+                key={draft.id}
+                skill={null}
+                draft={draft}
+                others={skills.data ?? []}
+                onBack={() => setReviewing(null)}
+              />
+            ) : null}
             {reading ? <ReadySkillPage skill={reading} onBack={() => setReading(null)} /> : null}
           </SubpageHost>
           <div className={paged ? "hidden" : "px-6 pt-1 pb-8 sm:px-8"}>
@@ -118,6 +145,35 @@ export function SkillsDialog({ onClose }: { onClose: () => void }) {
                 className="min-w-0 flex-1 bg-transparent outline-none placeholder:text-placeholder"
               />
             </label>
+            {drafts.data?.length ? (
+              <section className="mb-7">
+                <SectionHeading variant="label" className="mb-2">
+                  Suggested by your bots
+                </SectionHeading>
+                {drafts.data.map((one) => (
+                  <Button
+                    key={one.id}
+                    variant="ghost"
+                    onClick={() => setReviewing(one.id)}
+                    className="-mx-2.5 flex h-auto w-[calc(100%+1.25rem)] justify-start gap-3.5 rounded-xl px-2.5 py-2.5 text-start whitespace-normal"
+                  >
+                    <IconTile>
+                      <Sparkles />
+                    </IconTile>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-body font-normal text-ink" dir="auto">
+                        {one.name}
+                      </span>
+                      <span className="mt-0.5 block text-body-sm font-normal text-ink-secondary">
+                        {one.skillId ? "A change to your skill" : "A new skill"}. Not in use until
+                        you save it.
+                      </span>
+                    </span>
+                    <ChevronRight className="text-ink-secondary" />
+                  </Button>
+                ))}
+              </section>
+            ) : null}
             <SectionHeading variant="label" className="mb-2">
               Your skills
             </SectionHeading>
@@ -260,32 +316,51 @@ function ReadySkillPage({ skill, onBack }: { skill: ReadySkill; onBack: () => vo
 
 function SkillPage({
   skill,
+  draft,
   others,
   onBack,
 }: {
   skill: Skill | null;
+  /** What a bot suggests. Saving it settles the suggestion. */
+  draft?: SkillDraft;
   others: Skill[];
   onBack: () => void;
 }) {
-  const [name, setName] = useState(skill?.name ?? "");
-  const [description, setDescription] = useState(skill?.description ?? "");
-  const [body, setBody] = useState(skill?.body ?? "");
+  const [name, setName] = useState((draft ?? skill)?.name ?? "");
+  const [description, setDescription] = useState((draft ?? skill)?.description ?? "");
+  const [body, setBody] = useState((draft ?? skill)?.body ?? "");
   const [deleting, setDeleting] = useState(false);
-  const save = useSave(
-    () => api.skills.save({ ...(skill && { id: skill.id }), name, description, body }),
-    onBack,
-  );
+  const save = useSave(async () => {
+    const fields = { name, description, body };
+    if (draft) await api.skills.settle({ id: draft.id, fields });
+    else await api.skills.save({ ...(skill && { id: skill.id }), ...fields });
+  }, onBack);
   const remove = useSave(async () => {
-    if (skill) await api.skills.delete({ id: skill.id });
+    if (draft) await api.skills.settle({ id: draft.id, fields: null });
+    else if (skill) await api.skills.delete({ id: skill.id });
   }, onBack);
   const typed = name.trim();
   const twin = others.some(
-    (one) => one.id !== skill?.id && one.name.trim().toLowerCase() === typed.toLowerCase(),
+    (one) =>
+      one.id !== (draft?.skillId ?? skill?.id) &&
+      one.name.trim().toLowerCase() === typed.toLowerCase(),
   );
   return (
     <Subpage
-      title={skill ? skill.name : "New skill"}
-      description="Explain a job once, the way you would to a new colleague."
+      title={
+        draft?.skillId
+          ? `Change ${draft.name}?`
+          : draft
+            ? "Save this skill?"
+            : (skill?.name ?? "New skill")
+      }
+      description={
+        draft?.skillId
+          ? "The bot suggests the last line. Change what you like. Nothing changes until you save."
+          : draft
+            ? "The bot wrote this down from its last task. Read it and take out what is private. Nothing uses it until you save."
+            : "Explain a job once, the way you would to a new colleague."
+      }
       leading={<AppLogo fallback={ScrollText} />}
       busy={save.isPending || remove.isPending}
       onBack={onBack}
@@ -297,7 +372,18 @@ function SkillPage({
         onSubmit={() => save.mutate(undefined)}
         onCancel={onBack}
         extra={
-          skill ? (
+          draft ? (
+            <Button
+              type="button"
+              variant="destructive-ghost"
+              size="lg"
+              className="-ms-3"
+              disabled={remove.isPending}
+              onClick={() => remove.mutate(undefined)}
+            >
+              Throw away
+            </Button>
+          ) : skill ? (
             <Button
               type="button"
               variant="destructive-ghost"
@@ -357,7 +443,13 @@ function SkillPage({
           </FormField>
           <FormField
             label="Instructions"
-            help="Turn it on for a bot in that bot's settings."
+            help={
+              draft
+                ? draft.skillId
+                  ? "Every bot with this skill follows it."
+                  : "The bot that wrote it gets it when you save."
+                : "Turn it on for a bot in that bot's settings."
+            }
             missing={!body.trim() && "Write what the bot should do."}
           >
             {(control) => (

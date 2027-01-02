@@ -1,4 +1,4 @@
-import type { Thread } from "../lib/api.ts";
+import type { Question, Thread } from "../lib/api.ts";
 import type { Meeting } from "../settings/meetings.tsx";
 
 export interface Line {
@@ -12,17 +12,33 @@ export interface World {
   threads?: Thread[] | undefined;
   meetings?: Meeting[] | undefined;
   telegram?: Line[] | undefined;
+  /** The bot that has the mouse and the keyboard. Null when none has. */
+  control?: Control | null | undefined;
+  questions?: Question[] | undefined;
+}
+
+export interface Control {
+  threadId: string;
+  botId: string;
+  bot: string;
+  status: "settling" | "acting" | "paused";
 }
 
 export type News =
-  /** A chat has new actions that wait for the owner. */
-  | { type: "asks"; threadId: string }
+  /** The owner took over, and the bot waits for their word. */
+  | { type: "paused"; control: Control }
+  /** A service that a bot is using wants to know something. */
+  | { type: "question"; question: Question }
+  /** A chat has new actions that wait for the owner, or with `fewer` some were answered and others still wait. */
+  | { type: "asks"; threadId: string; fewer?: true }
   /** A bot stopped working on a reply. `since` is the newest message that was there before. */
   | { type: "reply"; threadId: string; messageId: number; since: number }
   | { type: "meeting"; meeting: Meeting }
   | { type: "telegram"; line: Line };
 
 export const chatKey = (threadId: string) => `chat:${threadId}`;
+export const questionKey = (id: string) => `question:${id}`;
+export const pausedKey = "paused";
 export const meetingKey = (id: string) => `meeting:${id}`;
 export const telegramKey = (id: string) => `telegram:${id}`;
 
@@ -48,7 +64,10 @@ export function changes(before: World, now: World): { news: News[]; over: string
         news.push({ type: "asks", threadId: thread.id });
         continue;
       }
-      if (old?.asks.length && thread.asks.length === 0) over.push(chatKey(thread.id));
+      if (old && old.asks.length > thread.asks.length) {
+        if (thread.asks.length > 0) news.push({ type: "asks", threadId: thread.id, fewer: true });
+        else over.push(chatKey(thread.id));
+      }
       const { last } = thread;
       // The owner stopped it, so they know. What waits for an OK is told already.
       if (last?.author !== "bot" || working(thread) || last.status === "stopped") continue;
@@ -83,5 +102,15 @@ export function changes(before: World, now: World): { news: News[]; over: string
     }
     for (const id of known.keys()) over.push(telegramKey(id));
   }
+  if (now.questions) {
+    const known = new Set(before.questions?.map(({ id }) => id));
+    for (const question of now.questions) {
+      if (!known.delete(question.id)) news.push({ type: "question", question });
+    }
+    for (const id of known) over.push(questionKey(id));
+  }
+  if (now.control?.status === "paused") {
+    if (before.control?.status !== "paused") news.push({ type: "paused", control: now.control });
+  } else if (before.control?.status === "paused") over.push(pausedKey);
   return { news, over };
 }

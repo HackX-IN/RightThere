@@ -5,6 +5,12 @@ it("the first run leads to a first bot that answers", async () => {
   const { page, api, engine } = await openApp({ bots: [] });
   await page.getByRole("button", { name: "Create your first bot" }).click();
   const dialog = page.getByRole("dialog", { name: "New bot" });
+  // One of ours is chosen, so that somebody new only has to agree.
+  const name = dialog.getByRole("textbox", { name: "Name" });
+  expect(await name.inputValue()).toBe("Scout");
+  await dialog.getByRole("button", { name: "Plans your day" }).click();
+  expect(await name.inputValue()).toBe("Tempo");
+  await dialog.getByRole("button", { name: "Your own idea" }).click();
   // Pressed too early, the button says what is missing.
   await dialog.getByRole("button", { name: "Create" }).click();
   await dialog.getByText("Give your bot a name.").waitFor();

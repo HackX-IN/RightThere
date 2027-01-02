@@ -61,11 +61,7 @@ export function FlowStrip({ trigger, bots }: { trigger: Trigger; bots: Bot[] }) 
           <Fragment key={index}>
             {line(at)}
             {bot ? (
-              <BotAvatar
-                look={readLook(bot.avatar, bot.id)}
-                size={34}
-                mood={at ? "writing" : "idle"}
-              />
+              <BotAvatar look={readLook(bot)} size={34} mood={at ? "writing" : "idle"} />
             ) : (
               <CircleAlert aria-label="A deleted bot" className="size-5 text-danger" />
             )}

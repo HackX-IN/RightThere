@@ -63,7 +63,7 @@ function Card({
   notice: Notice;
   onOpen: (target: NoticeTarget) => void;
 }) {
-  const look = notice.bot ? readLook(notice.bot.avatar, notice.bot.id) : undefined;
+  const look = notice.bot ? readLook(notice.bot) : undefined;
   const Icon = notice.bad ? TriangleAlert : ICONS[notice.kind];
   const asks = notice.kind === "approval";
   const pressedAt = useRef({ x: 0, y: 0 });

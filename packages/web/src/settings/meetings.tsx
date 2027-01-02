@@ -83,7 +83,8 @@ export function MeetingSettings({
             title={meetings.isError ? "Could not load your meetings" : "No meetings yet"}
           >
             Paste a meeting link in a bot's chat and ask it to join. Tell it what to say for you,
-            and it attends in your place.
+            and it attends in your place. There, bots on Claude speak with Sonnet, on Codex with
+            Luna and on Gemini with Flash.
           </EmptyState>
         </SettingsCard>
       ) : (
@@ -95,9 +96,7 @@ export function MeetingSettings({
                 return (
                   <SettingsListRow
                     key={meeting.id}
-                    leading={
-                      bot ? <BotAvatar look={readLook(bot.avatar, bot.id)} size={32} /> : undefined
-                    }
+                    leading={bot ? <BotAvatar look={readLook(bot)} size={32} /> : undefined}
                     label={meeting.title}
                     onClick={() => (isLive(meeting) ? onStage(meeting.id) : setShownId(meeting.id))}
                   >
@@ -246,7 +245,7 @@ function MeetingPage({
     <Subpage
       title={meeting.title}
       description={`${MEETING_STATUS[meeting.status]} · ${new Date(meeting.startsAt).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}`}
-      leading={bot ? <BotAvatar look={readLook(bot.avatar, bot.id)} size={36} /> : undefined}
+      leading={bot ? <BotAvatar look={readLook(bot)} size={36} /> : undefined}
       busy={remove.isPending}
       onBack={onBack}
     >

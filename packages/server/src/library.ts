@@ -69,6 +69,7 @@ export function withLibrary(tools: Tools, db: Db, botId: string, names: string[]
       ...tools.specs,
       {
         name: READ_DOCUMENT,
+        reads: true,
         description:
           "Reads one of the documents in your library. Give search to get the passages with those words, or page to read it in order.",
         inputSchema: {

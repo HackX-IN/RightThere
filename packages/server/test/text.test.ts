@@ -84,13 +84,17 @@ describe("buildPrompt", () => {
     expect(buildPrompt(input).prompt).toMatch(/Tuesday.* 6 January 2026.*03:30, Asia\/Dubai/);
   });
 
-  it("keeps the newest memories when they are too long for one prompt", () => {
-    const memories = Array.from({ length: 40 }, (_, at) => `note ${at} ${"x".repeat(400)}`);
-    const text = system({ memories });
-    expect(text).toContain("note 39 ");
-    expect(text).not.toContain("note 0 ");
-    expect(text).toContain("Older notes are left out here");
-    expect(text.length).toBeLessThan(13_000);
+  it("shows the picked memories, and says how to find the others", () => {
+    const { prompt, system } = buildPrompt({
+      ...input,
+      memories: ["Likes tea"],
+      moreMemories: 12,
+      searchesChats: true,
+    });
+    expect(system).not.toContain("Likes tea");
+    expect(prompt).toContain(
+      "- Likes tea\n(12 more notes are not shown. search_chats finds them.)",
+    );
   });
 
   it("starts the next reply's prompt with the same text, so a provider can reuse it", () => {
@@ -132,4 +136,13 @@ describe("buildPrompt", () => {
     expect(text).toContain("- Ana. Its role: Plans trips. ");
     expect(text).not.toContain("x".repeat(200));
   });
+});
+
+it("hears a name at the start of a sentence, but not a name that is only talked about", () => {
+  const bots = [{ name: "Kit" }, { name: "Ada" }];
+  const names = (text: string) => findMentions(text, bots).map(({ name }) => name);
+  expect(names("Kit, name a fruit. Ada, name a vegetable.").sort()).toEqual(["Ada", "Kit"]);
+  expect(names("Hey Ada, are you there?")).toEqual(["Ada"]);
+  expect(names("Ask Ada, she knows it")).toEqual([]);
+  expect(names("Kitchen, please")).toEqual([]);
 });

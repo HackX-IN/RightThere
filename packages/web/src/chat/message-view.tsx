@@ -30,6 +30,7 @@ import { IconTooltip } from "../ui/icon-tooltip.tsx";
 import { Textarea } from "../ui/textarea.tsx";
 import { Actions } from "./actions.tsx";
 import { ArtifactCard } from "./artifact.tsx";
+import { Learned } from "./learned.tsx";
 import { Markdown } from "./markdown.tsx";
 import { MeetingAsk } from "./meeting-ask.tsx";
 import { OwnText } from "./own-text.tsx";
@@ -49,6 +50,7 @@ const VIA = {
   telegram: "Telegram",
   call: "Call",
   meeting: "Meeting",
+  voice: "Spoken",
 };
 
 interface Props {
@@ -65,6 +67,8 @@ interface Props {
   editable: boolean;
   onOpenModels: () => void;
   onOpenMemory: () => void;
+  /** Shows a skill that a bot suggests. */
+  onReviewSkill: (draftId: string) => void;
 }
 
 /** Drawn again only when something of its own changed, not with every word of another reply. */
@@ -79,6 +83,7 @@ export const MessageView = memo(function MessageView({
   editable,
   onOpenModels,
   onOpenMemory,
+  onReviewSkill,
 }: Props) {
   const own = message.author === "owner";
   const working = message.status === "queued" || message.status === "running";
@@ -95,7 +100,7 @@ export const MessageView = memo(function MessageView({
     [working, own, written],
   );
   const wide = useMemo(() => isWide(text), [text]);
-  const look = readLook(bot?.avatar ?? "", bot?.id ?? message.authorName);
+  const look = readLook(bot ?? { avatar: "", id: message.authorName, name: message.authorName });
   const structured = !own && /^(#{1,6} |[-*] |\d+[.)] |> |\||\s*[`~]{3})/m.test(text);
   // Headings, lists, tables and code need room: such a reply stands on the page, without a bubble.
   const free = structured || (!own && text.length > LONG);
@@ -175,9 +180,12 @@ export const MessageView = memo(function MessageView({
         </details>
       ) : null}
       {working && !waiting ? (
-        <Progress message={message} look={look} named={named} written={text !== ""} />
+        <Progress message={message} look={look} named={named} written={text} />
       ) : null}
       <Actions message={message} />
+      {message.status === "done" && message.error && TAKEN[message.error] ? (
+        <p className="mt-1.5 text-label text-ink-tertiary">{TAKEN[message.error]}.</p>
+      ) : null}
       {artifacts.length > 0 ? (
         <div className={cn("flex max-w-full flex-wrap items-start gap-2", text && "mt-2")}>
           {artifacts.map((artifact) => (
@@ -186,13 +194,16 @@ export const MessageView = memo(function MessageView({
         </div>
       ) : null}
       <Remembered memories={message.memories} onOpenMemory={onOpenMemory} />
+      {latest ? <Learned message={message} onReview={onReviewSkill} /> : null}
       {message.status === "failed" ? (
         <Failure message={message} canRetry={latest} onOpenModels={onOpenModels} />
       ) : null}
       {working || (!last && message.status !== "stopped") ? null : (
         <div className="mt-1 flex min-h-7 items-center gap-0.5 px-1 text-label text-ink-tertiary">
           {own ? null : <span className="me-1.5">{time}</span>}
-          {message.status === "stopped" ? <span className="me-1.5">Stopped</span> : null}
+          {message.status === "stopped" ? (
+            <span className="me-1.5">{TAKEN[message.error ?? ""] ?? "Stopped"}</span>
+          ) : null}
           {/* The same order everywhere: copy, then what changes the message. They stay in sight on
               the newest reply and on touch screens, and appear under the pointer elsewhere. */}
           <span
@@ -233,13 +244,14 @@ export const MessageView = memo(function MessageView({
   );
 }, same);
 
-/** The two callbacks are new every time and always do the same. */
+/** The callbacks are new every time and always do the same. */
 function same(before: Props, after: Props): boolean {
   const keys = Object.keys({ ...before, ...after }) as (keyof Props)[];
   return keys.every(
     (key) =>
       key === "onOpenModels" ||
       key === "onOpenMemory" ||
+      key === "onReviewSkill" ||
       Object.is(before[key], after[key]) ||
       (key === "artifacts" && sameItems(before.artifacts, after.artifacts)),
   );
@@ -247,6 +259,13 @@ function same(before: Props, after: Props): boolean {
 
 const sameItems = (before: Artifact[] = [], after: Artifact[] = []) =>
   before.length === after.length && before.every((item, index) => item === after[index]);
+
+/** Why a bot that used the mouse and the keyboard had to end its task. */
+const TAKEN: Record<string, string> = {
+  stopped_owner: "You stopped this task",
+  stopped_lost: "Stopped, because RightThere could not notice you taking over",
+  stopped_late: "Stopped, because it stayed paused for five minutes",
+};
 
 /** What the server records for a failure that has a known cause. */
 const REASONS: Record<string, string> = {

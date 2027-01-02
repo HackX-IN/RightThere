@@ -38,7 +38,9 @@ installer is Squirrel, made by `packages/desktop/pack/make.ts`.
   action that finished or may have finished.
 - **Engines only think.** RightThere owns history, memory, tools and approvals. CLI engines run with
   built-in tools, settings and session files turned off.
-- **Voice is a layer** over normal runs, so memory, tools and approvals work the same when spoken.
+- **Voice is a layer** over normal runs, so memory, tools and approvals work the same when spoken. Talking
+  with held keys is `voice/talk.ts` in the web app, the window in `desktop/src/talk.ts`, and `aloud.ts` in the
+  server, which gives a reply sentence by sentence while it is written.
 - **Meeting audio stays on the device that captured it** when local transcription is chosen; only
   text goes to a remote backend.
 - **Clients re-read.** The server announces that something changed; clients fetch the new state.
@@ -57,6 +59,19 @@ against the plan: tell the owner and stop. Never switch to paid billing by itsel
 `packages/server/src/providers.ts` lists the engines: Claude Code and Codex through their own programs,
 Anthropic through its SDK, and OpenAI, Gemini, OpenRouter and local servers through the chat
 completions API they share.
+
+## The screen, the mouse and the keyboard
+
+`screen.ts` offers the tools and holds the grant of one window; `screen-rules.ts` has the rules without
+side effects. `hands.ts` starts a helper (`hands-windows.*` or `hands-mac.js`) and checks every line it
+says. `control.ts` decides who has the mouse: a bot settles, acts, is paused by a touch, and goes on or
+stops. The toolbox asks `judge` of the screen before each step, also inside a batch, and runs the steps
+of a chat one after another. Nothing here is saved but the names of the steps.
+
+`guide.ts` in the server asks the desktop app over their pipe to draw a box, and waits for its answer;
+`guide.ts` in the desktop app draws it in a window that lets the mouse through. The helpers say places as
+their system counts them, pixels on Windows and points on macOS, and only the desktop app converts them.
+Without the desktop app the `point` tools are not offered.
 
 ## Project folders
 

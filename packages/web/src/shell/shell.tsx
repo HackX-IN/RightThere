@@ -1,15 +1,19 @@
 // Adapted from Rakazo (https://github.com/elie222/rakazo), commit a167bc0, and OpenMausBot (https://github.com/milind-soni/openmausbot), commit 5998f3b, both Apache-2.0. Changed for RightThere; see NOTICE.
+
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ShowBot } from "../bots/bot-card.tsx";
 import type { ReadyBot } from "../bots/ready-bots.ts";
 import { SeeActivity } from "../chat/actions.tsx";
 import { ChatColumn } from "../chat/chat-column.tsx";
 import { api, type Bot, isLive, useMeetings, useSave, useThreads } from "../lib/api.ts";
+import { desktop } from "../lib/desktop.ts";
 import { hasMod, shortcutKey } from "../lib/keys.ts";
 import { Lazy, lazyPart, loadParts } from "../lib/lazy-part.tsx";
 import { useLive } from "../lib/live.ts";
+import { setPreference } from "../lib/preferences.ts";
 import type { SettingsSection } from "../settings/sections.ts";
 import { useShowBrowser, useWork } from "../work/work.ts";
+import { KeyLock } from "./key-lock.tsx";
 import { openThread, useOpenThreadId } from "./route.ts";
 import { SidePanel } from "./side-panel.tsx";
 import { Offline, Sidebar } from "./sidebar.tsx";
@@ -33,6 +37,7 @@ const SkillsDialog = lazyPart(
 const MeetingStage = lazyPart(
   async () => (await import("../voice/meeting-stage.tsx")).MeetingStage,
 );
+const PageTalk = lazyPart(async () => (await import("../voice/talk-panel.tsx")).PageTalk);
 const Notices = lazyPart(async () => (await import("../notices/cards.tsx")).Notices);
 const LiveMeetingBar = lazyPart(
   async () => (await import("../voice/meeting-stage.tsx")).LiveMeetingBar,
@@ -53,7 +58,8 @@ export function Shell({ bots, onSignOut }: { bots: Bot[]; onSignOut: () => void 
   const liveMeetings = meetings.data?.filter(isLive) ?? [];
   const shownMeeting = meetings.data?.find(({ id }) => id === stage);
   const [settings, setSettings] = useState<SettingsSection | null>(null);
-  const [skillsOpen, setSkillsOpen] = useState(false);
+  /** Open on the list, or on one that a bot suggests. */
+  const [skillsOpen, setSkillsOpen] = useState<boolean | { draft: string }>(false);
   const [activityOf, setActivityOf] = useState("");
   const seeActivity = useCallback((bot: string) => {
     setActivityOf(bot);
@@ -68,6 +74,12 @@ export function Shell({ bots, onSignOut }: { bots: Bot[]; onSignOut: () => void 
     return () => clearTimeout(timer);
   }, [ready]);
   const thread = list?.find(({ id }) => id === openId);
+  useEffect(() => {
+    // Only spares the first action a wait, so nothing is said when it fails.
+    if (openId) void api.threads.opened({ id: openId }).catch(() => {});
+    // The talk window of the desktop app is a page of its own.
+    if (openId) setPreference("talk-chat", openId);
+  }, [openId]);
   const newest = list?.[0]?.id;
   const missing = list !== undefined && !thread;
   useEffect(() => {
@@ -234,18 +246,24 @@ export function Shell({ bots, onSignOut }: { bots: Bot[]; onSignOut: () => void 
             onToggleWork={() => toggle("work")}
             onOpenModels={() => setSettings("models")}
             onOpenMemory={() => setSettings("memory")}
+            onReviewSkill={(draft) => setSkillsOpen({ draft })}
             onOpenSkills={() => setSkillsOpen(true)}
             onOpenTools={() => setSettings("tools")}
             onNewChat={startChat}
-            live={liveMeetings.map((meeting) => (
-              <Lazy
-                part={LiveMeetingBar}
-                key={meeting.id}
-                meeting={meeting}
-                bot={bots.find(({ id }) => id === meeting.botId)}
-                onOpen={() => setStage(meeting.id)}
-              />
-            ))}
+            live={
+              <>
+                <KeyLock />
+                {liveMeetings.map((meeting) => (
+                  <Lazy
+                    part={LiveMeetingBar}
+                    key={meeting.id}
+                    meeting={meeting}
+                    bot={bots.find(({ id }) => id === meeting.botId)}
+                    onOpen={() => setStage(meeting.id)}
+                  />
+                ))}
+              </>
+            }
           />
           <SidePanel
             open={panel === "create-group" || (panel !== null && thread !== undefined)}
@@ -324,6 +342,10 @@ export function Shell({ bots, onSignOut }: { bots: Bot[]; onSignOut: () => void 
                 setSettings(null);
                 setStage(id);
               }}
+              onReviewSkill={(draft) => {
+                setSettings(null);
+                setSkillsOpen({ draft });
+              }}
             />
           ) : null}
           {shownMeeting ? (
@@ -335,7 +357,14 @@ export function Shell({ bots, onSignOut }: { bots: Bot[]; onSignOut: () => void 
               onMinimize={() => setStage(null)}
             />
           ) : null}
-          {skillsOpen ? <Lazy part={SkillsDialog} onClose={() => setSkillsOpen(false)} /> : null}
+          {skillsOpen ? (
+            <Lazy
+              part={SkillsDialog}
+              draftId={skillsOpen === true ? undefined : skillsOpen.draft}
+              onClose={() => setSkillsOpen(false)}
+            />
+          ) : null}
+          {desktop?.talkWindow ? null : <Lazy part={PageTalk} chat={thread?.id} />}
           <Lazy
             part={Notices}
             threads={list}

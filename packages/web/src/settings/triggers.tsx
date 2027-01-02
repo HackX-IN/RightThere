@@ -593,7 +593,7 @@ function TriggerPage({
                   icon={
                     bot ? (
                       <BotAvatar
-                        look={readLook(bot.avatar, bot.id)}
+                        look={readLook(bot)}
                         size={36}
                         mood={progress === "running" ? "writing" : "idle"}
                       />

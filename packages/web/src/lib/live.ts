@@ -47,7 +47,12 @@ function refresh(threadId: string | undefined): void {
     void queryClient.invalidateQueries({ predicate: ({ queryKey }) => !SLOW.has(queryKey[0]) });
     return;
   }
-  for (const queryKey of [["threads"], ["messages", threadId], ["artifacts", threadId]]) {
+  for (const queryKey of [
+    ["threads"],
+    ["questions"],
+    ["messages", threadId],
+    ["artifacts", threadId],
+  ]) {
     void queryClient.invalidateQueries({ queryKey });
   }
 }
@@ -90,6 +95,7 @@ export function useLive(): boolean {
               draw(text.length);
             } else if (event.type === "working") {
               void queryClient.invalidateQueries({ queryKey: ["work", event.threadId] });
+              void queryClient.invalidateQueries({ queryKey: ["control"] });
             } else soon(event.threadId);
           }
         } catch (error) {

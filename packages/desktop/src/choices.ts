@@ -5,16 +5,26 @@ import { loginProgram } from "./installer.ts";
 
 export const HIDDEN = "--hidden";
 
+/** Keys as Electron names them, always with one that nobody types with. */
+const shortcut = z
+  .string()
+  .regex(
+    /^$|^(?=.*(?:Control|Alt|Super)\+|(?:Shift\+)?F\d)(?:Control\+)?(?:Alt\+)?(?:Shift\+)?(?:Super\+)?(?:[A-Z\d]|F(?:[1-9]|1\d|2[0-4])|Space)$/,
+  );
+
 const saved = z.object({
   background: z.boolean(),
   zoom: z.number().min(0.5).max(2),
   /** The daily question to GitHub whether there is a newer version. */
   updates: z.boolean().default(true),
+  /** The keys to talk with from any program. None until the owner chooses them. */
+  talk: shortcut.default(""),
 });
 export const changedChoices = z.strictObject({
   background: saved.shape.background.optional(),
   zoom: saved.shape.zoom.optional(),
   updates: z.boolean().optional(),
+  talk: shortcut.optional(),
   login: z.boolean().optional(),
 });
 
@@ -69,7 +79,7 @@ export class Choices {
     } catch {
       // Nothing chosen yet.
       // Schedules, Telegram and meetings need the app to go on when its window is closed.
-      return { background: true, zoom: 1, updates: true };
+      return { background: true, zoom: 1, updates: true, talk: "" };
     }
   }
 

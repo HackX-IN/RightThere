@@ -4,6 +4,7 @@ import {
   FolderGit2,
   Globe,
   type LucideIcon,
+  MousePointer2,
   MousePointerClick,
   Plug,
   SquareTerminal,
@@ -24,6 +25,7 @@ const ICONS: Record<string, LucideIcon> = {
   browser: Globe,
   code: SquareTerminal,
   apps: MousePointerClick,
+  screen: MousePointer2,
   schedules: CalendarClock,
   meetings: Video,
   projects: FolderGit2,
@@ -130,7 +132,7 @@ export function WorkPanel({
       ) : shown ? null : (
         <EmptyState
           className="pt-[18dvh]"
-          look={readLook(first?.avatar ?? "", first?.id ?? "")}
+          look={readLook(first ?? { avatar: "", id: "", name: "" })}
           icon={Globe}
           title="Watch the work happen"
           action={open}

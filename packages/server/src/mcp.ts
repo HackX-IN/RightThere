@@ -2,8 +2,11 @@ import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { setTimeout } from "node:timers/promises";
 import {
+  type CallToolResult,
   Client,
+  isInputRequiredResult,
   type OAuthClientProvider,
   ProtocolError,
   ProtocolErrorCode,
@@ -13,12 +16,16 @@ import {
   UnauthorizedError,
 } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
-import { cliEnv, findCli } from "@rightthere/llm";
+import { cliEnv, findCli, type ToolImage } from "@rightthere/llm";
 import { z } from "zod";
 import { guardedFetch, isLocalHost } from "./guarded-fetch.ts";
+import { type Reply, readAsked } from "./questions.ts";
+import { readImage } from "./tool-images.ts";
 import {
   AnsweredError,
+  type AskOwner,
   type CallResult,
+  findInputError,
   LateError,
   NotStartedError,
   SignInError,
@@ -33,6 +40,9 @@ const APPROVED_TIMEOUT_MS = 10 * 60_000;
 /** A server that reports progress keeps its time, but not for ever. */
 const MAX_CALL_MS = 15 * 60_000;
 const MAX_ERROR = 1_000;
+/** How long an old server may think about whether it knows the newest protocol. */
+const PROBE_MS = 10_000;
+const MAX_ROUNDS = 5;
 const IDLE_MS = 5 * 60_000;
 const MAX_TOOLS = 200;
 const MAX_TEXT = 100_000;
@@ -56,6 +66,16 @@ export interface ProgramServer {
 
 type Transport = Parameters<Client["connect"]>[0];
 
+type Definition = Pick<
+  Awaited<ReturnType<Client["listTools"]>>["tools"][number],
+  "name" | "inputSchema"
+>;
+
+/** A call that is running, and whom to ask when the server wants to know something. */
+interface Running {
+  ask(params: unknown): Promise<Reply>;
+}
+
 /** Keeps one connection to an MCP server while it is in use. */
 export class McpSource implements ToolSource {
   readonly #open: () => Transport;
@@ -64,10 +84,18 @@ export class McpSource implements ToolSource {
   #idle: NodeJS.Timeout | undefined;
   #busy = 0;
   #changed: (() => void) | undefined;
+  #askOwner: AskOwner | undefined;
+  readonly #running = new Set<Running>();
+  readonly #definitions = new Map<string, Definition>();
+  readonly #answers = new Map<string, Record<string, unknown>>();
+  /** Whether to try the protocol of 2026, which has no session and no handshake. */
+  #modern: boolean;
+  listMs: number | undefined;
 
-  constructor(open: () => Transport, connectMs = CONNECT_TIMEOUT_MS) {
+  constructor(open: () => Transport, connectMs = CONNECT_TIMEOUT_MS, modern = false) {
     this.#open = open;
     this.#connectMs = connectMs;
+    this.#modern = modern;
   }
 
   static http({ url, headers, auth }: HttpServer, connectMs?: number): McpSource {
@@ -83,9 +111,11 @@ export class McpSource implements ToolSource {
           ...(auth && { authProvider: auth }),
         }),
       connectMs,
+      true,
     );
   }
 
+  /** Speaks the older protocol, because trying the newest would start the program twice. */
   static program({ command, args, env }: ProgramServer): McpSource {
     return new McpSource(() => {
       const program = findProgram(command);
@@ -105,23 +135,40 @@ export class McpSource implements ToolSource {
     this.#changed = listener;
   }
 
+  onQuestion(ask: AskOwner): void {
+    this.#askOwner = ask;
+  }
+
+  async warm(): Promise<void> {
+    await this.#use(async () => {});
+  }
+
   async list(signal?: AbortSignal): Promise<ToolInfo[]> {
     return this.#use(async (client) => {
-      const { tools } = await client.listTools(undefined, {
+      const listed = await client.listTools(undefined, {
         timeout: CONNECT_TIMEOUT_MS,
+        // Asking is always on purpose. How long the answer keeps is for the caller to use.
+        cacheMode: "refresh",
         ...(signal && { signal }),
       });
-      return tools
-        .filter(isUsable)
-        .slice(0, MAX_TOOLS)
-        .map((tool) => ({
-          name: tool.name,
-          description: (tool.description ?? tool.title ?? "").slice(0, 4000),
-          inputSchema: tool.inputSchema as Record<string, unknown>,
-          changes:
-            tool.annotations?.readOnlyHint === false || tool.annotations?.destructiveHint === true,
-          safe: tool.annotations?.readOnlyHint === true && !tool.annotations.destructiveHint,
-        }));
+      this.listMs = typeof listed.ttlMs === "number" ? listed.ttlMs : undefined;
+      const tools = listed.tools.filter(isUsable).slice(0, MAX_TOOLS);
+      this.#definitions.clear();
+      this.#answers.clear();
+      for (const { name, inputSchema, outputSchema } of tools) {
+        this.#definitions.set(name, { name, inputSchema });
+        if (outputSchema && JSON.stringify(outputSchema).length <= MAX_SCHEMA) {
+          this.#answers.set(name, outputSchema as Record<string, unknown>);
+        }
+      }
+      return tools.map((tool) => ({
+        name: tool.name,
+        description: (tool.description ?? tool.title ?? "").slice(0, 4000),
+        inputSchema: tool.inputSchema as Record<string, unknown>,
+        changes:
+          tool.annotations?.readOnlyHint === false || tool.annotations?.destructiveHint === true,
+        safe: tool.annotations?.readOnlyHint === true && !tool.annotations.destructiveHint,
+      }));
     }, signal);
   }
 
@@ -129,25 +176,79 @@ export class McpSource implements ToolSource {
     tool: string,
     input: Record<string, unknown>,
     signal?: AbortSignal,
-    _botId?: string,
+    botId?: string,
     long?: boolean,
+    threadId?: string,
   ): Promise<CallResult> {
+    const about = botId && threadId ? { botId, threadId, tool } : undefined;
     return this.#use(async (client) => {
-      const options = {
-        timeout: long ? APPROVED_TIMEOUT_MS : CALL_TIMEOUT_MS,
-        // Asking for progress is what lets a busy server start the clock again.
-        onprogress: () => {},
-        resetTimeoutOnProgress: true,
-        maxTotalTimeout: MAX_CALL_MS,
-        ...(signal && { signal }),
+      const clock = new Clock(long ? APPROVED_TIMEOUT_MS : CALL_TIMEOUT_MS, signal);
+      const running: Running = {
+        ask: async (params) => {
+          const asked = readAsked(params);
+          if (!asked) return { action: "decline" };
+          if (!about || !this.#askOwner) return { action: "cancel" };
+          clock.pause();
+          try {
+            return await this.#askOwner(about, asked, clock.signal);
+          } finally {
+            clock.restart();
+          }
+        },
       };
-      const result = await client
-        .callTool({ name: tool, arguments: input }, options)
-        .catch((error: unknown) => {
-          throw explained(error);
-        });
-      return { text: readContent(result), isError: result.isError === true };
+      this.#running.add(running);
+      try {
+        const result = await this.#rounds(client, { name: tool, arguments: input }, running, clock);
+        const schema = this.#answers.get(tool);
+        return { ...readContent(result, schema), isError: result.isError === true };
+      } catch (error) {
+        throw clock.late ? new LateError("Too slow.") : explained(error);
+      } finally {
+        this.#running.delete(running);
+        clock.pause();
+      }
     }, signal);
+  }
+
+  /** A server of 2026 answers with a question, and wants the same call again with what was said. */
+  async #rounds(
+    client: Client,
+    call: { name: string; arguments: Record<string, unknown> },
+    running: Running,
+    clock: Clock,
+  ): Promise<CallToolResult> {
+    const definition = this.#definitions.get(call.name);
+    let more = {};
+    for (let round = 0; round <= MAX_ROUNDS; round++) {
+      const result: unknown = await client.callTool({ ...call, ...more } as typeof call, {
+        timeout: MAX_CALL_MS,
+        // Asking for progress is what lets a busy server start the clock again.
+        onprogress: () => clock.restart(),
+        maxTotalTimeout: MAX_CALL_MS,
+        signal: clock.signal,
+        allowInputRequired: true,
+        // Without the schema of the answer: the SDK throws one that does not fit away, and reports it
+        // like a call that was never carried out.
+        ...(definition && { toolDefinition: definition }),
+      });
+      if (!isInputRequiredResult(result)) return result as CallToolResult;
+      const replies: Record<string, Reply> = {};
+      for (const [key, { method, params }] of Object.entries(result.inputRequests ?? {})) {
+        if (method !== "elicitation/create") {
+          throw new AnsweredError("It asked for something that RightThere does not give.", false);
+        }
+        replies[key] = await running.ask(params);
+      }
+      clock.signal.throwIfAborted();
+      const { requestState } = result;
+      more = {
+        ...(Object.keys(replies).length > 0 && { inputResponses: replies }),
+        ...(requestState !== undefined && { requestState }),
+      };
+      // It only asked to come back later.
+      if (Object.keys(replies).length === 0) await setTimeout(1000, undefined, clock);
+    }
+    throw new AnsweredError("It kept asking questions and never finished.", false);
   }
 
   async close(): Promise<void> {
@@ -185,26 +286,50 @@ export class McpSource implements ToolSource {
       this.#busy--;
       if (this.#busy === 0) {
         clearTimeout(this.#idle);
-        this.#idle = setTimeout(() => void this.close(), IDLE_MS).unref();
+        this.#idle = globalThis.setTimeout(() => void this.close(), IDLE_MS).unref();
       }
     }
   }
 
   async #connect(closed: () => void): Promise<Client> {
-    // No capabilities: a server may not ask us for a model, files or answers from the owner.
+    if (!this.#modern) return this.#connectAs("legacy", closed);
+    try {
+      const client = await this.#connectAs("auto", closed);
+      this.#modern = client.getProtocolEra() === "modern";
+      return client;
+    } catch (error) {
+      if (error instanceof SignInError) throw error;
+      // Some older servers break on a question they do not know. Connecting changes nothing there.
+      const client = await this.#connectAs("legacy", closed);
+      this.#modern = false;
+      return client;
+    }
+  }
+
+  async #connectAs(mode: "auto" | "legacy", closed: () => void): Promise<Client> {
     const client = new Client(
       { name: "RightThere", version: "0.0.0" },
       {
-        capabilities: {},
+        // A server may ask the owner something. It may not ask us for a model or for files.
+        capabilities: this.#askOwner ? { elicitation: { form: {}, url: {} } } : {},
+        versionNegotiation: { mode, probe: { timeoutMs: Math.min(PROBE_MS, this.#connectMs) } },
+        inputRequired: { autoFulfill: false },
         listChanged: { tools: { autoRefresh: false, onChanged: () => this.#changed?.() } },
       },
     );
+    if (this.#askOwner) {
+      client.setRequestHandler("elicitation/create", async ({ params }) => {
+        // An older server does not say which action it asks for, so with two running nobody knows.
+        const [running, another] = this.#running;
+        return running && !another ? running.ask(params) : { action: "cancel" };
+      });
+    }
     client.onclose = closed;
     let timer: NodeJS.Timeout | undefined;
     try {
       // The SDK's own limit covers only the first of the messages that open a connection.
       const late = new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new Error("Too slow.")), this.#connectMs);
+        timer = globalThis.setTimeout(() => reject(new Error("Too slow.")), this.#connectMs);
       });
       await Promise.race([client.connect(this.#open(), { timeout: this.#connectMs }), late]);
       return client;
@@ -217,6 +342,33 @@ export class McpSource implements ToolSource {
     } finally {
       clearTimeout(timer);
     }
+  }
+}
+
+/** The time that a call may stay silent. It stands still while the owner is asked something. */
+class Clock {
+  readonly #ms: number;
+  readonly #stop = new AbortController();
+  readonly signal: AbortSignal;
+  #timer: NodeJS.Timeout | undefined;
+  late = false;
+
+  constructor(ms: number, signal?: AbortSignal) {
+    this.#ms = ms;
+    this.signal = signal ? AbortSignal.any([signal, this.#stop.signal]) : this.#stop.signal;
+    this.restart();
+  }
+
+  pause(): void {
+    clearTimeout(this.#timer);
+  }
+
+  restart(): void {
+    this.pause();
+    this.#timer = globalThis.setTimeout(() => {
+      this.late = true;
+      this.#stop.abort(new LateError("Too slow."));
+    }, this.#ms);
   }
 }
 
@@ -264,19 +416,39 @@ function isRefusal(error: unknown): boolean {
   return status === 401 || status === 403;
 }
 
-function readContent(result: { content?: unknown; structuredContent?: unknown }): string {
-  const blocks = Array.isArray(result.content) ? result.content : [];
+/** The part of an answer that a tool described before, or undefined when it does not keep to that. */
+function structured(result: CallToolResult, schema?: Record<string, unknown>): string | undefined {
+  const { structuredContent: data, isError } = result;
+  if (data === undefined || isError || !schema) return undefined;
+  return findInputError(schema, data) === undefined ? JSON.stringify(data) : undefined;
+}
+
+function readContent(result: CallToolResult, schema?: Record<string, unknown>): CallResult {
+  const blocks = (Array.isArray(result.content) ? result.content : []) as Record<string, unknown>[];
+  const images: ToolImage[] = [];
+  let pictures = 0;
   const text = blocks
-    .map((block: Record<string, unknown>) => {
+    .map((block) => {
       if (block.type === "text") return String(block.text);
       if (block.type === "resource_link") return `[Link: ${String(block.uri)}]`;
+      if (block.type === "image") {
+        const { image, note } = readImage(block.data, ++pictures);
+        if (image) images.push(image);
+        return note;
+      }
       const resource = block.resource as { text?: unknown } | undefined;
       if (typeof resource?.text === "string") return resource.text;
       return `[${String(block.type)}: not shown]`;
     })
     .join("\n\n");
-  const answer = text || (result.structuredContent ? JSON.stringify(result.structuredContent) : "");
-  return answer.slice(0, MAX_TEXT) || "(empty answer)";
+  const answer =
+    structured(result, schema) ||
+    text ||
+    (result.structuredContent ? JSON.stringify(result.structuredContent) : "");
+  return {
+    text: answer.slice(0, MAX_TEXT) || "(empty answer)",
+    ...(images.length > 0 && { images }),
+  };
 }
 
 /**

@@ -497,3 +497,20 @@ describe("voice notes", () => {
     expect(heard).toEqual([]);
   });
 });
+
+it("shows that the bot thinks, then the reply as it grows, and nothing after the message", async () => {
+  const { fake } = await connect(async function* () {
+    await new Promise((resolve) => setTimeout(resolve, 1_000));
+    yield "**One** moment, ";
+    await new Promise((resolve) => setTimeout(resolve, 1_800));
+    yield "here it is.";
+  });
+  fake.write("hello");
+  await expect.poll(() => fake.texts(), { timeout: 6_000 }).toEqual(["One moment, here it is."]);
+  await new Promise((resolve) => setTimeout(resolve, 1_600));
+  const drafts = fake.sent.filter(({ method }) => method === "sendMessageDraft");
+  expect(drafts.map(({ body }) => body.text)).toEqual(["", "One moment, "]);
+  expect(new Set(drafts.map(({ body }) => body.draft_id)).size).toBe(1);
+  expect(fake.sent.some(({ body }) => body.action === "typing")).toBe(true);
+  expect(fake.sent.at(-1)?.method).toBe("sendMessage");
+}, 12_000);

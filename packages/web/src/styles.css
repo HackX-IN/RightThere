@@ -398,6 +398,15 @@ body,
 #root {
   isolation: isolate;
 }
+/* The small window for talking: only its panel is seen. */
+[data-talk],
+[data-talk] body,
+[data-talk] #root {
+  background: transparent;
+}
+[data-talk] .splash {
+  display: none;
+}
 
 .header-fade {
   background: linear-gradient(
@@ -1315,5 +1324,23 @@ body,
 @keyframes flow-across {
   to {
     background-position-x: 6px;
+  }
+}
+
+/* What a bot is doing now. A light runs over the words for as long as it works. */
+.shimmer {
+  color: var(--ink-secondary);
+  animation: shimmer 1.8s ease-in-out infinite;
+}
+
+@keyframes shimmer {
+  50% {
+    opacity: 0.5;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .shimmer {
+    animation: none;
   }
 }

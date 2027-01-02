@@ -53,7 +53,7 @@ function Card({ bot, close }: { bot: Bot; close: () => void }) {
   return (
     <>
       <div className="flex items-center gap-3">
-        <BotAvatar look={readLook(bot.avatar, bot.id)} size={40} />
+        <BotAvatar look={readLook(bot)} size={40} />
         <div className="min-w-0">
           <p dir="auto" className="truncate text-body-lg font-semibold">
             {bot.name}

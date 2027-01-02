@@ -10,7 +10,10 @@ if (args[0] === "--version") {
   if (process.env.CLAUDE_CONFIG_DIR === "broken") console.log("not json");
   else print({ loggedIn: true, email: "owner@example.com", subscriptionType: "pro" });
 } else if (args.includes("WebSearch")) {
-  const query = readFileSync(0, "utf8");
+  const input = readFileSync(0, "utf8");
+  // Started ahead and then not needed.
+  if (!input) process.exit();
+  const query = JSON.parse(input).message.content[0].text;
   const pages = [
     { title: `About ${query}`, url: "https://example.com/a" },
     { title: "Not a page", url: "javascript:alert(1)" },
@@ -101,7 +104,9 @@ if (args[0] === "--version") {
       type: "stream_event",
       event: { type: "content_block_start", content_block: { type: "text" } },
     });
-    text(`${stranger} ${content[0].text}`);
+    text(
+      `${stranger} ${content[0].text}${prompt.startsWith("tool image") ? JSON.stringify(content.slice(1)) : ""}`,
+    );
   } else if (prompt === "email-error") {
     fail("Something failed for owner@example.com");
   } else if (prompt === "hang") {

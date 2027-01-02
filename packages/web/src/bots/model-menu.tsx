@@ -19,7 +19,12 @@ import { EngineLogo } from "../ui/engine-logo.tsx";
 import { effortName, SEARCH_FROM } from "./model-picker.tsx";
 
 type Model = NonNullable<ReturnType<typeof useModels>["data"]>[number];
-type Choice = { engine?: string; model?: string; effort?: string | null };
+type Choice = {
+  engine?: string;
+  model?: string;
+  effort?: string | null;
+  screenModel?: string | null;
+};
 
 /** A provider can offer hundreds. More than this in one menu helps nobody: search narrows it. */
 const MOST_SHOWN = 60;
@@ -46,6 +51,15 @@ export function ModelMenu({ bot, inPanel = false }: { bot: Bot; inPanel?: boolea
   const first = models.filter(({ id, older }) => id === bot.model || (!older && !isLong));
   const more = models.filter((model) => !first.includes(model));
   const efforts = current?.efforts ?? [];
+
+  // Its steps are chosen from pictures of the window.
+  const seeing = models
+    .filter(
+      ({ id, accepts, tools }) =>
+        id !== bot.model && accepts?.includes("image") && tools.fitsScreen,
+    )
+    .slice(0, MOST_SHOWN);
+  const screen = models.find(({ id }) => id === bot.screenModel);
 
   const pick = (engine: string, model: string) => {
     if (engine !== bot.engine || model !== bot.model) {
@@ -120,7 +134,9 @@ export function ModelMenu({ bot, inPanel = false }: { bot: Bot; inPanel?: boolea
             onPick={() => pick(bot.engine, model.id)}
           />
         ))}
-        {efforts.length > 0 || more.length > 0 ? <DropdownMenuSeparator /> : null}
+        {efforts.length > 0 || more.length > 0 || (bot.usesScreen && seeing.length > 0) ? (
+          <DropdownMenuSeparator />
+        ) : null}
         {efforts.length > 0 ? (
           <DropdownMenuSub>
             <DropdownMenuSubTrigger>
@@ -148,6 +164,32 @@ export function ModelMenu({ bot, inPanel = false }: { bot: Bot; inPanel?: boolea
                     </Tag>
                   ) : null}
                   {effort === bot.effort ? <Check /> : null}
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuSubContent>
+          </DropdownMenuSub>
+        ) : null}
+        {bot.usesScreen && seeing.length > 0 ? (
+          <DropdownMenuSub>
+            <DropdownMenuSubTrigger>
+              Screen steps
+              <span className="grow truncate text-end text-ink-tertiary">
+                {bot.screenModel ? (screen?.label ?? bot.screenModel) : "Same model"}
+              </span>
+            </DropdownMenuSubTrigger>
+            <DropdownMenuSubContent side="left" className="w-72">
+              <Note>
+                Once you allow a window, this model looks and clicks. A smaller one uses less of
+                your allowance, and makes more mistakes.
+              </Note>
+              {[null, ...seeing].map((model) => (
+                <DropdownMenuItem
+                  key={model?.id ?? ""}
+                  aria-current={(model?.id ?? null) === bot.screenModel || undefined}
+                  onClick={() => save.mutate({ screenModel: model?.id ?? null })}
+                >
+                  <span className="truncate">{model?.label ?? "Same model"}</span>
+                  {(model?.id ?? null) === bot.screenModel ? <Check /> : null}
                 </DropdownMenuItem>
               ))}
             </DropdownMenuSubContent>
@@ -245,8 +287,15 @@ function ModelItem({
   onPick: () => void;
 }) {
   return (
-    <DropdownMenuItem title={model.hint} aria-current={isChosen || undefined} onClick={onPick}>
+    <DropdownMenuItem
+      title={[model.hint, model.tools.text].filter(Boolean).join(". ")}
+      aria-current={isChosen || undefined}
+      onClick={onPick}
+    >
       <span className="truncate">{model.label}</span>
+      {model.tools.warns ? (
+        <TriangleAlert aria-label={model.tools.text} className="size-3.5 shrink-0 text-warning!" />
+      ) : null}
       {isChosen ? (
         <Check />
       ) : number ? (

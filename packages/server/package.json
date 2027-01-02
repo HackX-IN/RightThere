@@ -1,12 +1,13 @@
 {
   "name": "@rightthere/server",
-  "version": "1.0.2",
+  "version": "1.1.0",
   "private": true,
   "license": "Apache-2.0",
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
     "./app-catalog": "./src/app-catalog.ts",
+    "./plain-words": "./src/plain-words.ts",
     "./server-origin": "./src/server-origin.ts"
   },
   "scripts": {

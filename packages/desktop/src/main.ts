@@ -3,7 +3,9 @@ import { join } from "node:path";
 import {
   app,
   BrowserWindow,
+  desktopCapturer,
   dialog,
+  globalShortcut,
   type IpcMainInvokeEvent,
   ipcMain,
   Menu,
@@ -12,6 +14,7 @@ import {
   net,
   powerSaveBlocker,
   safeStorage,
+  screen,
   session,
   shell,
   systemPreferences,
@@ -28,9 +31,12 @@ import {
   savedRemote,
 } from "./connection.ts";
 import { dueLine } from "./due.ts";
+import { GuideOverlay } from "./guide.ts";
 import { handleInstaller } from "./installer.ts";
 import { LocalServer, ServerError } from "./local-server.ts";
+import { macAccess, macAccessAsk } from "./mac-access.ts";
 import { Restarts } from "./restarts.ts";
+import { TalkWindow, talkChange } from "./talk.ts";
 import { Updates } from "./updates.ts";
 
 const windowAction = z.enum(["close", "minimize", "maximize", "show"]);
@@ -55,7 +61,33 @@ function stayAwake(on: boolean): void {
     awake = undefined;
   }
 }
-const server = new LocalServer(() => void afterCrash(), stayAwake);
+const guide = new GuideOverlay({
+  platform: process.platform,
+  create: (options) => new BrowserWindow(options),
+  // Windows says places in real pixels, over monitors that may each have a scale of their own.
+  toDip: (box) => (process.platform === "win32" ? screen.screenToDipRect(null, box) : box),
+  screenAt: (box) => screen.getDisplayMatching(box).bounds,
+  onEscape: (pressed) => {
+    // Not when something else has the key: the box then goes by itself.
+    if (!globalShortcut.register("Escape", pressed)) return () => {};
+    return () => globalShortcut.unregister("Escape");
+  },
+});
+const talk = new TalkWindow({
+  platform: process.platform,
+  create: (options) => new BrowserWindow(options),
+  preload: join(import.meta.dirname, "preload.cjs"),
+  room: () => screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea,
+  onKeys: (keys, pressed) => {
+    if (!globalShortcut.register(keys, pressed)) return undefined;
+    return () => globalShortcut.unregister(keys);
+  },
+});
+const server = new LocalServer(
+  () => void afterCrash(),
+  stayAwake,
+  (request) => guide.show(request),
+);
 
 // Windows shows notifications and groups windows by this. The installer gives the shortcut the same.
 // A Store package brings its own, and another one would break its notifications.
@@ -87,6 +119,8 @@ if (!installing && app.requestSingleInstanceLock()) {
         asking = false;
         if (!yes) return;
         quitting = true;
+        guide.hide();
+        talk.close();
         void server.stop().finally(() => app.quit());
       });
   });
@@ -143,9 +177,11 @@ async function start(): Promise<void> {
   session.defaultSession.setPermissionRequestHandler((contents, permission, answer, details) => {
     // The handler below decides what "display-capture" gives: sound, never the screen.
     const allowed = PERMISSIONS.includes(permission) || permission === "display-capture";
-    const main = contents === window?.webContents && details.isMainFrame;
-    if (!(allowed && main && own(details.requestingUrl))) return answer(false);
     const types = "mediaTypes" in details ? (details.mediaTypes ?? []) : [];
+    // The talk window needs the microphone and nothing else.
+    const isTalk = contents === talk.contents && permission === "media" && types.join() === "audio";
+    const main = (contents === window?.webContents || isTalk) && details.isMainFrame;
+    if (!(allowed && main && own(details.requestingUrl))) return answer(false);
     void allowedByMac(permission, types).then(answer, () => answer(false));
   });
   session.defaultSession.setPermissionCheckHandler((_contents, permission, origin) => {
@@ -162,7 +198,15 @@ async function start(): Promise<void> {
     answer(allowed && request.audioRequested ? { video: main, audio: "loopback" } : {});
   });
 
-  handle("connection", ({ kind, origin, key }) => ({ kind, origin, key }));
+  handle("connection", ({ kind, origin, key }) => ({ kind, origin, key }), true);
+  handle(
+    "talk-window",
+    (_from, input) => {
+      talk.change(talkChange.parse(input));
+      return null;
+    },
+    true,
+  );
   handle("use-server", async (from, input) => {
     // Another server's page must not be able to send the owner somewhere else.
     if (from.kind !== "local") return "Go back to this computer first.";
@@ -203,18 +247,22 @@ async function start(): Promise<void> {
   });
 
   // Windows has no round buttons of its own, so the page draws them and asks for the action here.
-  handle("window", (_from, input) => {
-    const action = windowAction.parse(input);
-    if (action === "close") window?.close();
-    else if (action === "show") {
-      if (window?.isMinimized()) window.restore();
-      window?.show();
-      window?.focus();
-    } else if (action === "minimize") window?.minimize();
-    else if (window?.isMaximized()) window.unmaximize();
-    else window?.maximize();
-    return null;
-  });
+  handle(
+    "window",
+    (_from, input) => {
+      const action = windowAction.parse(input);
+      if (action === "close") window?.close();
+      else if (action === "show") {
+        if (window?.isMinimized()) window.restore();
+        window?.show();
+        window?.focus();
+      } else if (action === "minimize") window?.minimize();
+      else if (window?.isMaximized()) window.unmaximize();
+      else window?.maximize();
+      return null;
+    },
+    true,
+  );
 
   const updates = new Updates({
     file: join(app.getPath("userData"), "updates.json"),
@@ -233,6 +281,27 @@ async function start(): Promise<void> {
     return { version: app.getVersion(), newer };
   });
 
+  handle("mac-access", (_from, input) =>
+    macAccess(
+      {
+        platform: process.platform,
+        status: (kind) => systemPreferences.getMediaAccessStatus(kind),
+        isTrusted: (ask) => systemPreferences.isTrustedAccessibilityClient(ask),
+        askMicrophone: () => systemPreferences.askForMediaAccess("microphone"),
+        askScreen: () =>
+          desktopCapturer.getSources({
+            types: ["screen"],
+            thumbnailSize: { width: 1, height: 1 },
+          }),
+        openPane: (pane) =>
+          void shell.openExternal(
+            `x-apple.systempreferences:com.apple.preference.security?${pane}`,
+          ),
+      },
+      macAccessAsk.parse(input),
+    ),
+  );
+
   // Only for this computer: a server has folders of its own.
   handle("choose-folder", async () => {
     if (!window || (await loadRemote())) return null;
@@ -243,10 +312,11 @@ async function start(): Promise<void> {
   handle("choices", (_from, input) => {
     if (input !== undefined) choices.save(changedChoices.parse(input));
     showTray();
+    talk.use(choices.read().talk, current?.origin);
     const { zoom, ...rest } = choices.read();
     window?.webContents.setZoomFactor(zoom);
     // Without it the page offers no check for new versions.
-    return { zoom, ...rest, ...(fromStore && { updates: undefined }) };
+    return { zoom, ...rest, talkTaken: talk.isTaken, ...(fromStore && { updates: undefined }) };
   });
   showTray();
 
@@ -267,11 +337,16 @@ function zoomTo(next: (now: number) => number): void {
 function handle(
   channel: string,
   answer: (from: Current, input: unknown) => unknown | Promise<unknown>,
+  /** Also for the talk window, whose page needs only a few of them. */
+  forTalk = false,
 ): void {
   ipcMain.handle(channel, (event: IpcMainInvokeEvent, input: unknown) => {
     const frame = event.senderFrame;
     const sender = {
-      isMainFrame: frame !== null && frame === window?.webContents.mainFrame,
+      isMainFrame:
+        frame !== null &&
+        (frame === window?.webContents.mainFrame ||
+          (forTalk && frame === talk.contents?.mainFrame)),
       origin: frame?.origin ?? "",
     };
     if (!isTrusted(sender, current)) throw new Error("Not allowed.");
@@ -303,6 +378,7 @@ async function open(next: Current): Promise<void> {
   window ??= createWindow();
   try {
     await window.loadURL(next.origin);
+    talk.use(choices.read().talk, next.origin);
   } catch {
     // Closing the window while it loads also ends here.
     if (quitting || !window || current !== next) return;

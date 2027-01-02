@@ -129,7 +129,7 @@ export function ScheduleSettings({ onOpen }: { onOpen: (threadId: string) => voi
               const bot = bots.data?.find(({ id }) => id === schedule.botId);
               return (
                 <div key={schedule.id} className="flex min-h-[58px] items-center gap-3 px-4 py-2">
-                  {bot ? <BotAvatar look={readLook(bot.avatar, bot.id)} size={32} /> : null}
+                  {bot ? <BotAvatar look={readLook(bot)} size={32} /> : null}
                   <button
                     type="button"
                     onClick={() => setEditing(schedule)}

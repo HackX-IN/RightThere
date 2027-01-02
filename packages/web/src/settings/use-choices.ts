@@ -9,8 +9,10 @@ export function useChoices() {
     queryFn: async () => (await desktop?.choices()) ?? null,
     enabled: desktop !== undefined,
   });
-  const choose = useSave(async (change: Partial<Omit<Choices, "canLogin" | "store">>) => {
-    queryClient.setQueryData(["choices"], await desktop?.choices(change));
-  });
+  const choose = useSave(
+    async (change: Partial<Omit<Choices, "canLogin" | "store" | "talkTaken">>) => {
+      queryClient.setQueryData(["choices"], await desktop?.choices(change));
+    },
+  );
   return { own: choices.data, choose };
 }

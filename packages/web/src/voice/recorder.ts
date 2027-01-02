@@ -7,6 +7,10 @@ export interface Recording {
   seconds: () => number;
   /** Ends the recording and gives it as a file. */
   finish: () => File;
+  /** What was recorded until now, while it goes on. */
+  soFar: () => File;
+  /** Forgets all but the end, for a microphone that only waits for somebody to speak. */
+  keepLast: (seconds: number) => void;
   /** Lets go of the microphone. What was said is thrown away. */
   cancel: () => void;
 }
@@ -40,6 +44,12 @@ export async function record(heard: (level: number) => void): Promise<Recording>
   }
   return {
     seconds: () => length / RATE,
+    keepLast: (seconds) => {
+      while (pieces[0] && length - pieces[0].length >= seconds * RATE) {
+        length -= pieces.shift()?.length ?? 0;
+      }
+    },
+    soFar: () => wav(pieces, length),
     finish: () => {
       cancel();
       return wav(pieces, length);

@@ -39,6 +39,8 @@ export async function readVoice(file: File): Promise<VoiceMessage> {
   return { name: "Voice message.wav", type: VOICE_TYPE, data };
 }
 
+export const secondsOf = ({ data }: VoiceMessage) => (data.length - HEADER) / 2 / RATE;
+
 /** Writes it down on this computer. */
 export async function writeDown(
   { data }: VoiceMessage,

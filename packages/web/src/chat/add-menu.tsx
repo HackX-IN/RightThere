@@ -34,7 +34,7 @@ const MODES = {
   smart: {
     label: "Auto",
     about:
-      "Looks on its own, and makes small changes you clearly asked for. Always asks before sending, deleting, buying or publishing.",
+      "Does what you ask, in your programs too. Asks before it sends, deletes, pays, or changes access and security.",
     icon: Zap,
   },
   auto: {

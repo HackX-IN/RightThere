@@ -1,6 +1,6 @@
 {
   "name": "rightthere",
-  "version": "1.0.2",
+  "version": "1.1.0",
   "private": true,
   "description": "RightThere: a free, open-source personal AI teammate. I'm there, for anything.",
   "license": "Apache-2.0",
@@ -16,6 +16,7 @@
     "format": "biome check --write .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "conformance": "node packages/server/test/conformance/run.ts",
     "e2e": "vitest run --config packages/web/e2e/vitest.config.ts",
     "package": "pnpm --filter @rightthere/desktop run package"
   },

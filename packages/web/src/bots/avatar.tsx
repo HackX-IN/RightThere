@@ -1,5 +1,6 @@
 import type { CSSProperties, ReactNode } from "react";
 import { useEffect, useId, useRef, useState } from "react";
+import { usePreference } from "../lib/preferences.ts";
 import { cn } from "../lib/utils.ts";
 import { type Art, drawArt, drawnArt, readArt } from "./art.ts";
 import "./blink.ts";
@@ -25,7 +26,7 @@ export const chatColors = ({ color }: Look) =>
   ({ "--bot-hue": color, "--bot-button": SHADES[color] }) as CSSProperties;
 
 /** What the eyes, paws and body are doing. The movements are in peeker.css. */
-export type Mood = "idle" | "thinking" | "writing" | "sad" | "asleep";
+export type Mood = "idle" | "thinking" | "writing" | "sad" | "asleep" | "listening" | "speaking";
 
 const INK = "#13211e";
 const BODY = "var(--peek)";
@@ -114,6 +115,8 @@ export interface Look {
   kind: Kind;
   /** A drawn avatar in place of the Peeker. */
   art?: Art;
+  /** Whose first letter stands in for the character, for owners who want none. */
+  name?: string;
 }
 
 const seedOf = (text: string) =>
@@ -122,7 +125,8 @@ const seedOf = (text: string) =>
 const pick = <T,>(list: readonly T[], seed: number) => list[seed % list.length] as T;
 
 /** Saved as `kind:color`, and `:style:seed` for a drawn one. Anything else, such as an old backup, gets a look from the bot's id. */
-export function readLook(avatar: string, id: string): Look {
+export function readLook(bot: { avatar: string; id: string; name: string }): Look {
+  const { avatar, id, name } = bot;
   const [kind = "", color = "", style, drawing] = avatar.split(":");
   const seed = seedOf(id);
   const art = readArt(style, drawing);
@@ -130,6 +134,7 @@ export function readLook(avatar: string, id: string): Look {
     kind: KINDS.find((known) => known === kind) ?? pick(KINDS, seed),
     color: COLORS.find((known) => known === color) ?? pick(COLORS, seed >>> 4),
     ...(art && { art }),
+    name,
   };
 }
 
@@ -224,7 +229,45 @@ interface AvatarProps {
 }
 
 export function BotAvatar(props: AvatarProps) {
+  if (usePreference("avatars") === "plain") return <Monogram {...props} />;
   return props.look.art ? <Drawn {...props} art={props.look.art} /> : <Peeker {...props} />;
+}
+
+const letters = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+export const initialOf = (name = "") =>
+  [...letters.segment(name.trim())][0]?.segment.toLocaleUpperCase() ?? "";
+
+/** The first letter on the bot's colour. An svg, because notifications make a picture of it. */
+function Monogram({ look, size, mood = "idle", className }: AvatarProps) {
+  const initial = initialOf(look.name);
+  return (
+    <span
+      aria-hidden="true"
+      data-mood={mood}
+      className={cn("drawn-avatar", className)}
+      style={{ width: size, height: size, backgroundColor: SHADES[look.color] }}
+    >
+      <svg viewBox="0 0 32 32" width={size} height={size} aria-hidden="true">
+        <circle cx="16" cy="16" r="16" fill={SHADES[look.color]} />
+        {initial ? (
+          <text
+            x="16"
+            y="16.5"
+            textAnchor="middle"
+            dominantBaseline="central"
+            fill="#fff"
+            fontSize="15"
+            fontWeight="600"
+            fontFamily="system-ui, sans-serif"
+          >
+            {initial}
+          </text>
+        ) : (
+          <circle cx="16" cy="16" r="5" fill="none" stroke="#fff" strokeWidth="2.5" />
+        )}
+      </svg>
+    </span>
+  );
 }
 
 function Drawn({ art, look, size, mood = "idle", className }: AvatarProps & { art: Art }) {

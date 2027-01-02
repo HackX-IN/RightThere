@@ -6,6 +6,7 @@ import {
   localAddress,
   openAiAccepts,
 } from "../src/providers.ts";
+import type { Vault } from "../src/vault.ts";
 import { start } from "./helpers.ts";
 
 const quiet = async function* () {};
@@ -127,4 +128,25 @@ test("OpenRouter never reads a PDF itself for a fee", async () => {
   const run = createEngines(vault).openrouter?.run({ model: "m", system: "", prompt: "", files });
   await expect(run?.[Symbol.asyncIterator]().next()).rejects.toThrow("may not take photos");
   expect(body).toMatchObject({ plugins: [{ id: "file-parser", pdf: { engine: "native" } }] });
+});
+
+test("speaks in meetings with the newest quick model of Claude, Codex and Gemini, and the owner's own elsewhere", () => {
+  const engines = createEngines({ get: () => undefined } as unknown as Vault);
+  const listed = (...ids: string[]) => ids.map((id) => ({ id, label: id }));
+  const pick = (id: string, ...ids: string[]) => engines[id]?.forMeetings?.(listed(...ids));
+  expect(pick("claude", "opus")).toBe("sonnet");
+  expect(pick("codex", "gpt-6.3-astra", "gpt-5.6-luna", "gpt-6-luna", "gpt-6-sol")).toBe(
+    "gpt-6-luna",
+  );
+  expect(
+    pick(
+      "gemini",
+      ...["gemini-3.8-flash", "gemini-3.10-flash", "gemini-3.5-flash-lite"],
+      ...["gemini-4-flash-preview", "gemini-4-pro"],
+    ),
+  ).toBe("gemini-3.10-flash");
+  expect(pick("gemini", "gemini-4-pro")).toBeUndefined();
+  for (const own of ["local", "anthropic", "openai", "openrouter"]) {
+    expect(engines[own]?.forMeetings).toBeUndefined();
+  }
 });

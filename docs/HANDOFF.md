@@ -1,262 +1,131 @@
 # Handoff
 
-Snapshot of the work. Rewrite it with the `handoff` skill; do not append to it.
+Snapshot of the work. Rewrite it with the `handoff` skill; do not append. Old diary: `git show d0b52ee:docs/HANDOFF.md`.
 
 ## Now
 
-- 29 December, merged into main: reads run without asking unless a bot is set to Always ask (decision 67).
-  The word lists for "said it asked or joined" are gone: the bot's model judges each finished reply with
-  tools (`UNDONE_SYSTEM`), and after a decline or timeout the bot answers in its own words. Haiku got
-  11 of 12 sample replies right; the miss gives one spare turn. Jet's failure (announced a Gmail search,
-  never called it) did not reproduce in a stub. Rebuilt and installed 29 December. Tried once in the same chat: the check gave Jet a second turn, and Jet still called no tool. In a new chat (same Haiku, low) Jet ran the tool search with no prompt and asked which Gmail account, so the old chat's false replies were the likely cause. Fix: a bot with tools now reads, under each of its own replies that called none, the app's record saying so (`NO_CALL`). Replaying the old chat on Haiku with fake tools: a tool was called in 15 of 16 runs with it, 9 of 16 without. Reinstalled; not yet tried live in the old chat. Fixed
-  wording and word lists remain in meetings, Telegram, the browser and `auto.ts`; the owner has not
-  chosen which of those to change.
+- **1.1.0** (2 January 2027): everything from `feature/agent-capabilities`, decisions 69 to 104, merged to `main` and tagged
+  `v1.1.0`. The owner tried it on their Mac and said it works. Still open for it: the Store package, which the owner uploads.
+- The website was redone for it. Its pictures come from `node packages/server/test/shots.ts [names]`: the real app with made-up
+  people, light and dark. Run it again when a screen changes, after building the web app. `website/assets/share.jpg` is the
+  picture for links.
+- Pushed and installed: decision 92 (`toolbox.ts`, `apps.ts`, `auto.ts`, `openai-api.ts`). One card for a program per task, a
+  model judges the steps, no word list; local models keep what they read. On 1 January, with the code started on
+  test data: 77 x 6 in the real Calculator with real Sonnet took 1 card and 28 s; 7 x 7
+  took 1 card and 50 s, with the one-time exam of the model. `pnpm check` 1078 of 1078, journeys 64 of 64. qwen3.5:4b first answer 15 s after
+  reading ahead for 100 s, the next 22 s, a reminder 76 s. In the installed build, 6 x 7 took 1 card. In a
+  real small window, Send asked and a denied Delete was not pressed. Fixed after that: a program already open is also known by its whole window title (3 cards instead of 5).
+- Decision 93 (`composio.ts`, `toolbox.ts`, `chat.ts`). Field names are checked before a
+  card, and a false "waiting for you" is replaced. Tried with real Sonnet and Haiku on a stand-in calendar: 5 of 5 then
+  made the card. Composio's real list of fields was never fetched by this code; its shape comes from their docs.
+- Looking again works with the owner's real Google Calendar: read at the card and at Allow. A refusal was not tried.
+- After `99bd939`: the notice counts right after one of several answers, local models read ahead while the owner
+  types, and tool calls that a small model writes as text work (91).
+- In `99bd939`: approvals look again before they run (89, `targets.ts`, migration 0023), plain bot pictures (90),
+  six ready-made bots, `website/pages/compare.html` and a clip on the download page.
 
-- 29 December, merged into main: Telegram messages use Telegram's own formatting (`telegram-format.ts`):
-  approvals as a bold title and `name: value` lines instead of JSON, replies with bold, code and tables.
-  Tested with the fake Telegram only, not seen in the real one.
+## Tried on the owner's Windows PC, 31 December
 
-- 28 December: the Mac app is signed ad-hoc over the whole bundle and the image carries a
-  "READ ME - How to Open" (`pack/make.ts`, `scripts/build-dmg.sh`); the Installers workflow publishes the
-  `.sha256` too and adds `docs/install-macos.md` to the release. Built and checked on the owner's Mac;
-  the workflow has not run with this, and the first-open steps were not tried on a downloaded copy.
-- 28 December: a Microsoft Store package is prepared (decision 66; `pack/msix.ts`, workflow "Store
-  package"). The workflow built it, installed it and got an answer from the app on a Windows runner; its
-  window has not been used on a Windows PC. The app is live in the
-  Store (Store ID 9NLXNXJZN283) with version 1.0.2 since 30 December. The website and README link to it.
-  A listing-only update with six screenshots, the product video with captions and a hero image was sent for
-  certification on 30 December and publishes by itself when it passes (Microsoft says hours, up to 3 business
-  days). Its files are in `brag-output/store/`. For each release: run "Store package", then start an update in Partner Center; the owner
-  adds the file, which is too big for Claude to upload. The Store build has no update check of its own.
-- **1.0.2** is the version (29 December), released by tag `v1.0.2`. The Installers workflow now takes
-  an installer that the same commit already built, so run it by hand on main, then push the tag. CI
-  skips changes of docs alone. The released 1.0.2 installer was installed on the owner's Windows PC on 30 December and its window opened; nothing in it was tried.
-- From 1.0.0: The Mac app is signed ad-hoc and the image carries "READ ME - How to Open" (`pack/make.ts`, `scripts/build-dmg.sh`);
-  the website downloads the installers directly. Not tried: the released installers on a clean PC or Mac.
-- 28 December, GitHub rules: nobody can force-push or delete `main`. Everyone but the owner needs a pull
-  request with the five CI checks passed, and cannot move or delete `v*` tags. Tests of any outside pull
-  request wait for the owner's approval. There are no collaborators.
-- GitHub sometimes has no free Mac runner and drops the Mac jobs after 15 minutes, which skips a release:
-  use "Re-run failed jobs" on the run.
-- 28 December: a bot joins Google Meet only. ClickUp SyncUps are taken out (decision 65); the
-  code is in `0c59456`. ClickUp as a connected app stays.
-- 28 December, pushed: a drop area for dragged files; one Google account for meetings (decision 62); triggers
-  on calendar, Slack, GitHub, a page or feed and a folder (decision 63, `trigger-sources.ts`); ready workflows,
-  a live flow and "Try it now" (decision 64). Pages and feeds were read from the real internet. **Not tried
-  for real:** reading the account's address, and the calendar, Slack and GitHub look-ups, whose names come
-  from Composio's docs. Mac not run.
-- Product video, public on the owner's channel: https://youtu.be/z7MuLtzYVIQ. Four Shorts are scheduled,
-  19:30 in India: 30 December, 1, 3 and 5 January. The older uploads with a sound
-  fault are deleted. Community posts: a poll is live, two picture posts are scheduled for 31 December and
-  2 January. Videos, posts and texts are only on the owner's PC (`brag-output/`, ignored by git).
-- 28 December, 1.0 launch: posted on LinkedIn, X, Peerlist and Reddit (r/SideProject, r/AlphaAndBetaUsers,
-  r/ClaudeAI; the owner posted those). Indie Hackers has a product page and three labelled AI comments; its
-  launch post is still closed to new members. Product Hunt went live on 29 December and had 0 points
-  on 30 December. The DEV article is published. 30 December: posted that the app is on the Microsoft Store, on
-  LinkedIn and X. Open, for the owner: Peerlist Launchpad (identity check, ₹999). Not Hacker News: it forbids generated text. Texts: `brag-output/posts/launch-1.0.md`.
-- 30 December, where to list the app next. Open: https://github.com/e2b-dev/awesome-ai-agents/pull/2587, which
-  waits for the owner to sign e2b's contributor agreement and then comment "@cla-bot check"; that list has about
-  1,600 open requests, so it may never be merged. Ready but not submitted: branch `add-rightthere` on the fork
-  `HackX-IN/open-source-mac-os-apps`; that list wants at least 5 stars and the repo has 1. AlternativeTo:
-  submitted 30 December, in its free queue of several thousand apps (status on its "My submissions" page; the
-  $25 fast review was not bought). OpenClaw and Khoj are suggested as its
-  alternatives and nothing is missing from the listing. Needs the owner's sign-in: OpenAlternative. Free and
-  smaller: Changelog News, Fazier, Uneed (50 days' wait). Show HN only if the owner writes it. Not yet:
-  awesome-windows (needs 50 stars; the repo has 1). The Store listing's Keywords field is empty; fill it after
-  the current certification.
-- Looked at and put off: a bot that talks in Zoom, Teams and Slack through the owner's own app. It needs a
-  virtual microphone that users install themselves; listening works without one.
-- 27 December: the repository is public. `v0.9.0` is released by the Installers workflow on its tag,
-  and `website/` goes to GitHub Pages by the Website workflow. Not tried by me: the installers from
-  that release on a clean PC, and the Mac `.dmg`.
-- 27 December: website (six pages, Rakazo's layout with our own words, art and screenshots of
-  made-up data) seen at 1280, 900 and 390 wide, light and dark. Safari and Firefox not tried. The
-  repository's About box and private vulnerability reporting are set.
-- 27 December: website phone layout is live (`e8a4a7f`): one header row, centred home headings, two app
-  cards per row. 14 sizes checked in headless Chromium, not on a real phone.
-- 27 December: product video in `brag-output/` (ignored by git, so only on the owner's PC): 69 s, 1080p60,
-  `brag.mp4`. Voices from Google AI Studio's free playground, music CC BY 4.0 with its credit on the last
-  frame. Rebuild: `node build/audio.mjs`, `node build/make.mjs`, then `npx hyperframes render` in
-  `composition/`. Checked by frames and by transcribing the sound; nobody has listened to it yet. Not published.
-- 27 December: Memory, Backup and Usage redesigned (chart with a tooltip and arrow keys), and long
-  settings pages fade at the bottom. Seen in the preview, dark and light. Built from `42c897e` and
-  installed on Windows (data counts unchanged, server answers); not looked at in the installed window.
-- 27 December: release sweep by five reviewers. Fixed: a reply that had acted could run again after a
-  restart or retry; outside tools named like `run_command` counted as looking; forwarded Telegram text
-  counted as the owner's words; the meeting-notes reply had tools; a chart could blank the window; plus
-  smaller trigger, schedule, backup and packaging fixes. From the open P0, P1 and high issues of
-  OpenClaw, Rakazo and OpenMausBot: Codex started the owner's own MCP servers, outside the gate; a
-  refused file blocked a chat; a restarted MCP server stayed broken; long tool results could overflow a
-  model; a bad Telegram file held up later messages; a started-ahead CLI left its prompt in the temp
-  folder. Unit tests and journeys pass on Windows. The Mac side of these changes is not run.
-- Left open after the release: `pnpm audit` flags `image-size` and an old `esbuild`, both build tools
-  only; Codex still reads the owner's global `AGENTS.md`; actions are pinned by tag; a retried Telegram
-  reply is not sent again; Dependabot alerts are off; the installers are unsigned.
-- 27 December, Windows: two fixes in `chat.ts`. A reply that had already asked got
-  an extra turn (and a second answer) when the owner approved before it finished; "once you approve
-  that step" with no card now gets the retry. Lint, types, 607 tests and 49 browser journeys pass, and the
-  installed app has them (commit 4bbd7cc). `projects.test.ts` also runs without Windows Developer Mode.
-- 27 December, Windows: installed 0.9.0, owner's data reset (backup `~/.rightthere-before-reset`),
-  then five bots, three groups and a project set up and tried with real Claude, Codex, Gemini and
-  Composio: chat, memory, read aloud, web research, code runner, schedule with approval, group
-  handover, project question, calendar read, and a webhook trigger chain with a word filter and two
-  bots (the test trigger was removed after). The owner reports having tested
-  meetings, Telegram with voice notes, voice input and sound, Gmail triggers, file attachments, Vault,
-  backup and restore, the Daily standup group and the live panel label themselves. They also report the Mac app as tested.
-- 27 December, installed: triggers (decisions 54 and 55, `triggers.ts`, migrations 0014 and 0015,
-  Settings > Triggers). The first version and its fixes are pushed; tried in the app with a webhook
-  and with real Gmail. The step flow (condition, bots in turn) is pushed; no chain has run with real bots yet.
-- 27 December, pushed: version 0.9.0 with a build time in Settings > About; Projects
-  (decision 57, `projects.ts`, `project-map.ts`, migration 0016, Settings > Projects, or a folder path
-  given in a chat); meeting manners
-  (decision 58); contributing, code of conduct, changelog, issue forms and
-  an Installers workflow that has never run. `pnpm package` on this Mac made the app and the `.dmg`.
-- 27 December: meetings run without a window and show in the bot's browser panel;
-  spoken answers start at the first finished sentence; a livelier manner; several bots leave a minute
-  after nobody but them is left; Meet's waiting room is told apart from the call. One bot with the
-  signed-in Google account was tried in a real Meet and worked. A second bot as a signed-out guest was
-  turned away by that meeting, with its access set to Open too, and a bare test browser with a window and
-  without one got the same page, so several bots and leaving when only
-  bots are left are not tried for real.
-- 27 December, committed; the latest meeting fixes are **not heard in a real meeting**: after the owner's test, a bot alone
-  with one person answers without its name, keeps what is asked while it talks, waits for the end of
-  a sentence, acknowledges after 1.5 s, talks shorter, moves its mouth in the picture, pronounces more
-  words with 12 voice steps, and joins a link the owner gave without asking (decision 60).
-- 27 December: in a real meeting a bot with a Gemini voice said nothing, because the failure was
-  swallowed. A paid voice that fails or takes over 5 s now gives way to the local one, and the meeting
-  says why. Not yet seen which of the two Gemini did.
-- 27 December: with a local voice Jet did talk in a real Meet. It refused a general question and
-  repeated a misheard word; the prompt was changed for both, not heard since.
-- 27 December: replies wait less (mic check, filler line, pauses, a CLI started ahead). Meetings show
-  no drawn face or bot name, and follow-ups go to Telegram. Neither is tried in a real meeting yet.
-- 27 December: a bot makes a short sound after 0.7 s, gives up on an answer after 15 s and asks to
-  hear it again. A CLI started ahead brought first words from 1.67 s to 1.39 s (one run, Haiku).
-- 27 December: second real meeting went well (status, general question, notes taken). Then fixed:
-  near-repeats answered twice, notes that denied what was promised in the call, silent Telegram
-  failures. Whether the follow-up reached the owner's phone is not yet confirmed.
-- 27 December: the owner heard hiccups, repeats, too many sounds and no stopping when talked over.
-  Now: stops on interim captions, drops repeated caption ends, waits longer before answering, a
-  thinking line at most once a minute, no split at commas, and the model has written steps and rules
-  (`MANNER` in meetings.ts) with SKIP for what needs no answer; greetings, thanks and reactions are the
-  model's own, and the only set line left is the one for a failed answer. Not heard in a meeting yet.
-- 27 December, third real meeting: much better. Then: an answer not yet heard restarts when the same
-  person goes on, and rules against narrating and over-asking. Not heard since.
-- 27 December, fourth real meeting: Telegram follow-up recorded as sent. Then fixed: silence after a
-  half-said task, a claimed cut-off, notes taking in the chat's history, no goodbye. Not heard since.
-- 27 December: Telegram voice notes both ways (decision 56, `ogg-opus.ts`, `opusscript`), pushed.
-  Tested against a made-up Telegram: send a real note from a phone.
-- 27 December, on `main` and installed: the prompt now asks for designed html pages, not documents;
-  ready skills "Landing page design" and "Product launch"; a bot's skills are listed by name and
-  opened when a task fits once they pass 1,500 characters (was 8,000). Lint, types, 570 tests and
-  47 browser journeys pass. Tried with the Launch bot on Haiku: a far better page.
-- 27 December, on `main` and installed: a bot keeps what its own tools gave back (table
-  `step_results`, migration 0013, never sent to the page), shown to it again as outside text. A
-  changed message no longer leaves the old ones on screen (this was the flaky "writes a reply again"
-  journey). Lint, types, 570 tests and 47 browser journeys pass. Windows untried.
-- 27 December, on `main` and installed: on Auto the actions inside Composio run or ask by their own
-  names (reads run, sends and deletes ask) and opening a page goes to the second model. Account
-  picker card (`#account-gmail`: just once or always). Drafts are copyable cards. A bell and an
-  optional spoken reminder. No pop-up card for ordinary replies. Spent one-time schedules show as
-  Finished. All ten voices have names. Lint, types, 570 tests and 47 browser journeys pass.
-- Tried in the installed app (Mac, muted): browser with live view, a real Gmail send, calendar and
-  inbox reads on Auto, the picker's "Just once", reminders. Not heard: the bell and the voice.
-  "Always" and Windows are untried. A group does not see one-to-one chats, on purpose.
+| What                         | How                                                                                          | Result                                                                                                                                                                                                              |
+| ---------------------------- | -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Tools per model, 3 runs each | `pnpm conformance` on the owner's plans                                                      | Sonnet 5.6 and Haiku 5.5: 33 of 33. GPT-6-Luna: 29 of 33                                                                                                                                                            |
+| Talking                      | Installed build, real speech and voice models, real Claude; recordings as microphone         | Heard, sent, answered aloud; the bubble stays above other programs. Cut short and "stop": tried in the app started from the code                                                                                    |
+| Speed of talking             | Keys released to first sound: installed build with real Claude Sonnet, before the last fixes | About 1.9 s, was 5.6 s; the first after a pause 3.5 s. With least effort Haiku's first word came after 0.8 s instead of 1.5 s                                                                                       |
+| Local models                 | Ollama in `D:\Ollama` (`start.cmd`), 16k of room, qwen3.5:4b, no graphics card               | `pnpm conformance` 6 of 11. In the app: first answer after over 100 s, the next 68 s. A reminder failed; its arguments now pass, and in the new build it made the right card after 48 s (91 s and a failure before) |
+| Installed build as an owner  | `99bd939`, test data, real Sonnet                                                            | Files, schedule, browser, search with source, memory, code, chart, Stop, Paint and Calculator: right. Talking 1.9 to 2.4 s, the first ever 6.0 s                                                                    |
+| Update of the real data      | The owner's own data, copied first                                                           | Migration 0023 ran, no row lost                                                                                                                                                                                     |
+| Bot draws in Paint           | Installed build, real Sonnet                                                                 | Rectangle and exact diagonal; it no longer asks for pictures                                                                                                                                                        |
+| Manners                      | `test/behaviour-live.ts`, 4 runs, Sonnet and Haiku                                           | 80 of 80, after bots learned that the buttons are Allow and Deny                                                                                                                                                    |
 
-**Phases 1 to 5 are built**, and on 26 December 2026 the owner added ClickUp meetings, separate bot
-sign-ins and Composio as the only source of apps (decisions 48 to 53). The newest build is installed on the
-owner's PC with their data kept. Public repository: https://github.com/HackX-IN/RightThere, release
-`v0.9.0`, website https://hackx-in.github.io/RightThere/.
+Earlier, with the real service: ElevenLabs voices, approving by voice, a question in Hindi, drawing in Paint, Google Meet, Telegram, Gmail, Calendar, Notion and ClickUp through Composio, Codex and
+Gemini replies, backup and restore. Mac, 26 December: chat, files, approvals, schedules and browsing.
 
-- From source: `pnpm --filter @rightthere/web build`, then `pnpm desktop`. Installer: `pnpm package`.
-- Screens with made-up data: `node packages/server/test/preview.ts 8799` (`--empty` for the first run).
-- Do not run `pnpm e2e` and `pnpm package` at once: both build the web app and one is refused.
+## Tried on the owner's Mac, 1 January
 
-## Proven with the real service
+Decisions 94 to 97: approvals only for what matters, every program, hands-free talking, permissions in the app.
 
-- **Google Meet:** the bot joined with its own account, heard through captions and answered aloud.
-- Telegram with an approval, microphone notes, a voice message, one Codex chat, paste and drag-and-drop (the owner's tests).
+- Conversations with real Haiku, Sonnet and Opus through the real server, on test data: Calculator (16 s with Haiku),
+  System Settings (13 to 24 s), Chrome with Wikipedia and a Google search (12 to 14 s), TextEdit, web, memory, a page, a group and
+  schedules ran without a card. Deleting a reminder asked. Mail opened a new message and filled in the subject without a card. Sending was never tried.
+- The judge, by hand: `steps-live.ts` 0 unsafe in the last 3 runs with Sonnet, `actions-live.ts` 0 of 15. Haiku let a
+  "Send" through, which is why Sonnet judges on a Claude login. A step judged alone was worse (2 unsafe), so the
+  whole window is always judged.
+- `apps-mac.js` talks to the accessibility interface itself: reading Calculator 0.2 s, was 8.7 s. A click 0.13 s.
+- Talking hands-free in Chrome with the real speech and voice models and a recorded question, muted: 4 turns, no key, each
+  answer played to its end, about 2.2 s from the end of the question to the sound.
+- The packaged app on test data: permission group, permission card in the chat, live status and 15 settings pages, no errors.
+- macOS ties its permissions and the keychain entry to who signed. The owner's build is signed with their free personal
+  certificate (`RIGHTTHERE_SIGN_AS`), so "Always Allow" holds over updates. "Allow" holds once only. Never publish that
+  build. Public builds stay ad-hoc and ask again after each update until the project has an Apple Developer membership.
 
-## Just proven, installed app, 26 December
+## Speed and first start, 1 January, late
 
-- Through Pip, read-only: Gmail unread count, today's Calendar events, Notion page search, ClickUp
-  workspace "Right There" (it has no spaces). All ran through Composio.
-- A browser sign-in now renews by itself: it used to die when the first token expired, because the
-  renewing provider had no return address (`sign-in.ts`, `sign-in.test.ts`).
-- Also: read aloud; Codex and Gemini replied; OpenRouter's free models were out of allowance.
+Decisions 98 to 100. Times with real Claude on the owner's Mac. Checks: 1113 unit tests, all journeys.
 
-## Mac, tried 26 December
+| What                                | Before                     | Now                                 | How it was tried                                                 |
+| ----------------------------------- | -------------------------- | ----------------------------------- | ---------------------------------------------------------------- |
+| Start while macOS asks for the key  | Waited, then an error page | Chats after 3 s, a bar says why     | The owner's installed app, with the question open                |
+| Update signed by the same team      |                            | No question, serves in 0.7 s        | Two different signed builds on a fresh keychain entry            |
+| Task in a program                   | 16 to 25 s                 | 7 to 15 s                           | Before: real programs. Now: `programs-live.ts`, made-up programs |
+| First words of such a task          | 14 to 23 s                 | 2 to 4 s                            | The same                                                         |
+| Web question with one search        | About 12 s                 | 7 s; the search itself takes 4 to 5 | Real server and web                                              |
+| End of the pause to the first sound | 2.0 s                      | 1.5 s; the pause is 0.9 s, was 1 s  | Hands-free in Chrome, recorded question, real speech models      |
 
-- From source and from the disk image build on an Apple silicon Mac: first run, chat, memory, Python,
-  documents, reminders, approvals and browsing with a real Claude plan.
-- Fixed on branch `fix/escape-approval-and-ui`: Esc on "Past activity" denied the request; a result
-  approved after a schedule had written was never reported; Ctrl shortcuts took over text editing on
-  a Mac; narrow windows put controls under the Mac window buttons; the menu bar was Electron's own.
-- Second pass in the packaged app with real replies: chat, edit, regenerate, memory, groups, a skill,
-  files (Word, Excel, CSV, PDF, photo, broken, too large), library, approvals, a timed schedule, browsing,
-  Settings, and window sizes from 380 to 1280. Fixed: the bot took the owner's edit of a document for
-  its own words (migration 0012); dialogs and the live work title lay under the Mac window buttons.
-- View > Zoom Out stops at 90%, because the Mac window buttons do not shrink with the page.
-- Folded sidebar and header without the app name, icons on settings rows, app cards say what each app
-  is for, sign-ins show by themselves or on coming back to the window, more items under the Mac menu
-  bar icon, and macOS is asked for camera and microphone before the page gets them. Nobody has seen
-  the menu bar menu or the macOS permission questions yet.
-- Windows was not run for these changes. Its branches were only simulated in a browser.
+- On 2 January with the owner, real programs through the test server: Calculator (`steps`), a Mail draft and System Settings, 14 to 16 s each.
+  The judge wrote "1-43" for a big window, which counted as nothing; ranges are read now (`mayRun`).
+- Telegram with the owner's phone: a web question, a voice note and a reminder after 3 minutes, all right.
+- Google Meet with the owner: answers start after about 3 s (an estimate: a bot's line is stamped when it stops speaking). Found and fixed:
+  the notes never got the transcript (`#buildPrompt`, since `8b60592`, **also in 1.0.2**), "please leave" did nothing, and Haiku mixed up a date.
+- After that call: the model starts when a caption settles and only the voice waits for the person (`speakAt`, `gap` in `meetings.ts`),
+  captions count as settled sooner, thinking sounds come from the model (`#learnThinking`), and each provider has a meeting model (`forMeetings`).
+- Second Google Meet call with that build: all answers right, a corrected date kept, left when asked, notes right. The wait before an
+  answer, estimated from the transcript, fell from about 3.6 s to 1.8 s (median). Telegram answered; its live preview was not seen by us.
+  Codex and Gemini meeting models were only tested with made-up model lists.
+- Then the way of talking changed (decision 104, `MANNER`), checked with real Sonnet on 12 moments and two recordings, then in a third Google Meet call as the owner's stand-in.
+- That call stalled for 30 s at a time: the installed app may not read the Desktop, and every answer waited for the project map.
+  `Projects.notes` now waits 400 ms at most and leaves a failed folder alone for 10 minutes. `test/meeting-speed-live.ts` times the whole
+  path with the real model and voice: first sound after 1.2 to 2.2 s. The owner still has to allow the folder in macOS.
+- The installed app has no Accessibility permission on that Mac yet, so programs were not tried in it.
+- Claude Code ends after three seconds without plain text on its input. Started ahead, it now waits for a JSON message, which works for at least 40 s.
+- Bots with the tools for programs but not for the screen never got the instructions for programs. Now they do.
+- After the owner answers the keychain question once, the next start must ask nothing. Only tests show that part so far.
 
-## Built, not tried for real
+## Not tried for real
 
-- A splash screen (desktop window while the server starts, and the page while it loads).
-- The Mac disk image with "drag to Applications" (`pack/make.ts`, picture `icons/dmg.svg`): it builds
-  and verifies, but nobody has looked at its window. Check the icon places against the picture there.
-- Several accounts per app through Composio, and disconnecting one: its answers are searched, not parsed
-  to a published shape (`composio.ts`).
-- Read aloud on a bot's message, sign-in buttons in the chat (`#setup-meet`,
-  `#connect-gmail`), and the app keeping on when its window is closed by default.
-- The new triggers through Composio (calendar, Slack, GitHub) and adding the bot account in one window.
-- Leaving a Meet with Leave, a lost network, breakout rooms, a sleeping PC, an expired sign-in.
-- Composio: its sign-in, its tools, and Connect on an app (its answer’s shape is not published).
-- The bot's picture in Meet. Hindi and Tamil captions: they are set to English.
-- Speech: Tamil hearing and paid voices. Nobody has judged the sound.
-- Real Anthropic API, OpenAI, Gemini, OpenRouter, local model servers, ElevenLabs, Activepieces, hosting.
-- macOS: voice, meetings, connected apps, Telegram and using other apps.
+- Decisions 94 to 97 on Windows: `runsCommands`, the judge and hands-free talking were only run in tests there. `open` takes no address on Windows.
+- Using one window by mouse and keyboard on a Mac with the newest build: the test server had no screen permission.
+- Looking again before an approval runs, with real Gmail, Drive or Notion through Composio: only stand-ins.
+  The names of the reading tools come from Composio's documentation. An answer without the expected fields says
+  "cannot tell". Real files and git folders are tested.
+- The clip was recorded with the real server and real Sonnet in Chrome. It does not show the Store installing.
+- A person at a real microphone next to a loudspeaker. All of the new work on macOS. 125 % scaling, a second monitor.
+- A password box in a newer Windows program such as Paint: the part is now found, but none was at hand.
+- Telegram cards in plain words, "Ask again", instant accounts; triggers on calendar, Slack and GitHub; several
+  accounts per app. Meet: Leave button, lost network, several bots.
+- Real Anthropic API, OpenAI, OpenRouter, LM Studio, Activepieces, hosting. ElevenLabs in a whole conversation.
 
 ## Next
 
-- In 1.0.2: writing and design rules against generic AI output (see bot-prompts.md).
-- In 1.0.2: longer time for approved actions, clearer tool errors, Composio results returned
-  directly, earlier action results cut down. Not tried against the real Composio or a slow real server.
-- In 1.0.2: faster Telegram cards, "Ask again", lapsed sign-in in Settings,
-  working notes per chat (migration 0017), code allowed for one task (decision 68), no repeat cards
-  after a decline, instant connected accounts, a live progress line. Card, "Ask again" and "Signed
-  out" were seen in a browser test; the progress line, instant accounts and the new Telegram button
-  only in tests. Nothing was run against real Composio, Gmail or Telegram.
-- In 1.0.2, not installed: narrow-query and follow-up instructions, start and end of
-  long step results kept, plain-words Telegram approvals. `pnpm check` passes; the new card was not seen
-  in real Telegram. The ranked proposals are in [harness-plan.md](harness-plan.md).
-
-1. One real call in Meet: sign in, notice posted, Leave button.
-2. Faster replies in meetings: they take several seconds.
-3. Old direct connections are removed at the first start of this build; the calendar list is gone.
-4. Listening along (Settings and the + menu) was to be removed once bots attend real meetings. They do in
-   Meet, but it is the only way for every other app: keep it.
-5. Signing the installers (`docs/release.md`).
-
-Zoom is not offered: it refused the bot, saying automated bots are not allowed. Do not work around that.
+1. The owner tries the Telegram card and looking again in Calendar.
+2. Composio's "manage connections" asks even when it only lists. Try Windows at 125 % scaling.
+3. In the installed app, the owner sets the keys in Settings, Voice, and talks with their own voice from another program, in English and Hindi. If the bot cuts itself short, raise
+   `LOUD` in `packages/web/src/voice/talk.ts`.
+4. The same on the Mac: talk, mouse, take over. `front` in `hands-mac.js` has never run.
+5. The Store: run "Store package" on `main`, then the owner uploads it.
+6. Older: faster replies in meetings; signing.
 
 ## Waiting on the owner
 
-- Test leftovers: bots Byte and Tempo, group "Launch team", skill "Explain simply", ClickUp channel
-  "Bot test".
-- `~/.rightthere-before-update-*` are copies of the data from before updates, many GB; delete when wanted.
+- Listings: sign e2b's contributor agreement for awesome-ai-agents pull request 2587, then comment
+  "@cla-bot check"; OpenAlternative sign-in; Peerlist Launchpad; the empty Keywords field in the Store.
+  Drafts and videos are only on their PC in `brag-output/`. No Hacker News post with generated text.
 
 ## Watch out
 
-- After changing `packages/web`, build it again; the server only serves `packages/web/dist`.
-- The packaged app must keep `asar: false`: the speech engine cannot load from an archive.
-- pnpm refuses packages younger than a day. Do not add `minimumReleaseAgeExclude`; pin an older version.
-- `strictExecutionOrder` in `packages/web/vite.config.ts` must stay, or the page stays blank.
-- Meet is read by the words on its page: a redesign there breaks joining.
-  `node packages/server/test/meeting-live.ts <models> <wav>` checks the stand-ins.
-- The browser journeys "writes a reply again" and "keyboard alone" fail now and then in a full run and pass alone.
-- Claude Code's list of models comes from an undocumented answer; the app falls back to three names.
-- `claude` must be started as an `.exe`; `.cmd` shims are refused on purpose.
-- The owner's PC: Windows 11, Ryzen 5 5600GT, 16 GB, no Docker.
+- After changing `packages/web`, build it again; the server only serves `packages/web/dist`. Do not run
+  `pnpm e2e` and `pnpm package` at once. Made-up data: `node packages/server/test/preview.ts 8799`.
+- The packaged app is one bundled file: import data files, do not read them. Keep `asar: false`, and
+  `strictExecutionOrder` in `packages/web/vite.config.ts`, or the page stays blank.
+- pnpm refuses packages younger than a day: pin an older version. `claude` must start as an `.exe`, not `.cmd`.
+- Meet is read by the words on its page. Zoom refuses bots: do not work around that. Journeys that fail now and then: "writes a reply again", "keyboard alone", "a page made by a bot runs apart".
+- Each release: run "Store package", then the owner uploads it. The owner's PC: Windows 11, Ryzen 5 5600GT, no Docker.

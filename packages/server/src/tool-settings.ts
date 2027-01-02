@@ -4,10 +4,11 @@ import type { Db } from "./db.ts";
 import { guardedFetch, isLocalHost } from "./guarded-fetch.ts";
 import { McpSource, readPrograms } from "./mcp.ts";
 import { OpenApiSource, readOpenApi } from "./openapi.ts";
+import { type ShownProgram, showProgram, unpinnedPackage } from "./program-look.ts";
 import { bots, botToolSources, settings, toolSources, tools } from "./schema.ts";
 import type { SignIns } from "./sign-in.ts";
 import { NotStartedError, type ToolSource } from "./tool-source.ts";
-import { type SourceRow, type Toolbox, ToolboxError } from "./toolbox.ts";
+import { GIVEN, type SourceRow, type Toolbox, ToolboxError } from "./toolbox.ts";
 import type { Vault } from "./vault.ts";
 
 export const MAX_DESCRIPTION = 5 * 1024 * 1024;
@@ -43,7 +44,7 @@ export function sourceOpener(
   };
 }
 
-/** Makes our own tools known. A new one is on for every bot. The gate treats them like all others. */
+/** Makes our own tools known. A new one is on for every bot, unless it is one of `GIVEN`. The gate treats them like all others. */
 export async function addBuiltins(db: Db, toolbox: Toolbox, names: string[]): Promise<void> {
   for (const target of names) {
     const old = db
@@ -60,7 +61,8 @@ export async function addBuiltins(db: Db, toolbox: Toolbox, names: string[]): Pr
           .values({ name: taken ? `rightthere_${target}` : target, kind: "builtin", target })
           .returning()
           .get();
-        for (const bot of tx.select({ id: bots.id }).from(bots).all()) {
+        const given = GIVEN.has(target) ? [] : tx.select({ id: bots.id }).from(bots).all();
+        for (const bot of given) {
           tx.insert(botToolSources).values({ botId: bot.id, sourceId: row.id }).run();
         }
         return row.id;
@@ -128,12 +130,17 @@ export class ToolSettings {
   }
 
   /** Programs the owner allowed in the file, and what is wrong with that file. */
-  async programs(): Promise<{ folder: string; names: string[]; problem?: string }> {
+  async programs(): Promise<{ folder: string; programs: ShownProgram[]; problem?: string }> {
     const folder = this.#dataDir;
     try {
-      return { folder, names: Object.keys(await readPrograms(folder)) };
+      const found = Object.entries(await readPrograms(folder));
+      return { folder, programs: found.map(([name, program]) => showProgram(name, program)) };
     } catch (error) {
-      return { folder, names: [], problem: error instanceof Error ? error.message : "Unreadable." };
+      return {
+        folder,
+        programs: [],
+        problem: error instanceof Error ? error.message : "Unreadable.",
+      };
     }
   }
 
@@ -148,6 +155,15 @@ export class ToolSettings {
     if (input.kind === "openapi") readOpenApi(input.description ?? "");
     if (input.kind === "program" && !Object.hasOwn(await readPrograms(this.#dataDir), target)) {
       throw new ToolboxError("This program is not in the list of allowed programs.");
+    }
+    if (input.kind === "program") {
+      const program = (await readPrograms(this.#dataDir))[target];
+      const loose = program && unpinnedPackage(program.command, program.args);
+      if (loose !== undefined) {
+        throw new ToolboxError(
+          `Write a version for ${loose || "the package"} in programs.json first.`,
+        );
+      }
     }
     const row = this.#db
       .insert(toolSources)

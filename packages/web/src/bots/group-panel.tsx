@@ -89,7 +89,7 @@ export function CreateGroupPanel({
                       key={bot.id}
                       className="flex min-h-[50px] w-full cursor-pointer items-center gap-3 px-3.5 py-2 first:rounded-t-xl last:rounded-b-xl hover:bg-ink/[0.03]"
                     >
-                      <BotAvatar look={readLook(bot.avatar, bot.id)} size={32} />
+                      <BotAvatar look={readLook(bot)} size={32} />
                       <span className="min-w-0 flex-1 truncate text-body" dir="auto">
                         {bot.name}
                       </span>
@@ -138,7 +138,7 @@ export function GroupPanel({
     <>
       <PanelHeader onClose={onClose} />
       <div className="flex flex-col items-center gap-4 pb-5 text-center">
-        <GroupAvatar members={members.map(({ avatar, id }) => readLook(avatar, id))} size={76} />
+        <GroupAvatar members={members.map(readLook)} size={76} />
         <InlineName value={thread.title} maxLength={120} onSave={(title) => rename.mutate(title)} />
         {rename.isError ? (
           <p role="alert" className="text-body-sm text-danger">
@@ -217,7 +217,7 @@ function Member({ bot, replies }: { bot: Bot; replies: number }) {
         onClick={() => show(bot.id, true)}
         className="group/member flex w-full items-center gap-3 rounded-lg text-start outline-none focus-visible:outline-2 focus-visible:outline-focus"
       >
-        <BotAvatar look={readLook(bot.avatar, bot.id)} size={34} />
+        <BotAvatar look={readLook(bot)} size={34} />
         <span className="min-w-0 flex-1">
           <span dir="auto" className="block truncate text-body font-medium">
             {bot.name}

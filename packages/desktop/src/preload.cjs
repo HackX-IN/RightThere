@@ -10,5 +10,11 @@ contextBridge.exposeInMainWorld("desktop", {
   choices: (change) => ipcRenderer.invoke("choices", change),
   saveKey: (key) => ipcRenderer.invoke("save-key", key),
   update: (open) => ipcRenderer.invoke("update", open),
+  onTalk: (press) => {
+    ipcRenderer.removeAllListeners("talk");
+    ipcRenderer.on("talk", (_event, keys) => press(keys));
+  },
+  talkWindow: (change) => ipcRenderer.invoke("talk-window", change),
+  macAccess: (ask) => ipcRenderer.invoke("mac-access", ask),
   chooseFolder: () => ipcRenderer.invoke("choose-folder"),
 });

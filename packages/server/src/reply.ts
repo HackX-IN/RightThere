@@ -3,12 +3,14 @@ export type ReplyPart =
   | { type: "text"; text: string }
   | { type: "remember"; text: string }
   | { type: "notes"; text: string }
+  /** What to add to a skill, after the owner corrected how it was followed. */
+  | { type: "improve"; skill: string; text: string }
   | { type: "artifact"; kind: ArtifactKind; title: string; content: string };
 
 export const ARTIFACT_KINDS = ["document", "table", "chart", "html"] as const;
 export type ArtifactKind = (typeof ARTIFACT_KINDS)[number];
 
-const OPENERS = ["<remember>", "<notes>", "<artifact "];
+const OPENERS = ["<remember>", "<notes>", "<improve ", "<artifact "];
 
 /** Splits a streamed reply into the text to show and the blocks to act on. */
 export class ReplyParser {
@@ -59,6 +61,11 @@ function toPart(block: string, close: string): ReplyPart {
   }
   if (block.startsWith("<remember>")) {
     return { type: "remember", text: block.slice("<remember>".length).trim() };
+  }
+  if (block.startsWith("<improve ")) {
+    const found = /^<improve\s+skill="([^"\n]{1,60})"\s*>([\s\S]*)$/.exec(block);
+    if (!found) return { type: "text", text: block + close };
+    return { type: "improve", skill: found[1] ?? "", text: (found[2] ?? "").trim() };
   }
   const match = /^<artifact ((?:\s*[a-z]+="[^"\n]*")+)\s*>([\s\S]*)$/.exec(block);
   // Models do not always keep the order of the two.
