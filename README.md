@@ -12,6 +12,8 @@
 [Guide](https://hackx-in.github.io/RightThere/docs.html) ·
 [Changelog](CHANGELOG.md)
 
+![Making a first bot in RightThere, 30 seconds. Real app, made-up data.](docs/assets/first-bot-demo.gif)
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="website/assets/app-dark.webp">
   <img src="website/assets/app-light.webp" alt="RightThere with six bots on the left, and an email that waits for the owner's approval">
