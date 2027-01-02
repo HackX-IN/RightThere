@@ -5,7 +5,8 @@ Snapshot of the work. Rewrite it with the `handoff` skill; do not append. Old di
 ## Now
 
 - **1.1.0** (2 January 2027): everything from `feature/agent-capabilities`, decisions 69 to 104, merged to `main` and tagged
-  `v1.1.0`. The owner tried it on their Mac and said it works. Still open for it: the Store package, which the owner uploads.
+  `v1.1.0`. The owner tried it on their Mac and said it works. The Store update was submitted
+  for certification on 2 January (submission 4) and publishes itself when it passes.
 - The website was redone for it. Its pictures come from `node packages/server/test/shots.ts [names]`: the real app with made-up
   people, light and dark. Run it again when a screen changes, after building the web app. `website/assets/share.jpg` is the
   picture for links.
@@ -114,7 +115,8 @@ Decisions 98 to 100. Times with real Claude on the owner's Mac. Checks: 1113 uni
 3. In the installed app, the owner sets the keys in Settings, Voice, and talks with their own voice from another program, in English and Hindi. If the bot cuts itself short, raise
    `LOUD` in `packages/web/src/voice/talk.ts`.
 4. The same on the Mac: talk, mouse, take over. `front` in `hands-mac.js` has never run.
-5. The Store: run "Store package" on `main`, then the owner uploads it.
+5. The Store: look whether submission 4 (1.1.0) passed certification. The answer about `runFullTrust` has room for 500
+   characters, and the owner drags the package in, because browser tools stop at 10 MB.
 6. Older: faster replies in meetings; signing.
 
 ## Waiting on the owner
